@@ -94,3 +94,8 @@ run = '''
 response=$(curl --fail-with-body --silent --show-error -H "Authorization: Bearer ${TRIPO_API_KEY:?Set TRIPO_API_KEY}" "https://openapi.tripo3d.ai/v3/tasks/$usage_task_id") || exit $?
 printf '%s\n' "$response" | jq -e 'if .code == 0 then . else error("Tripo API code " + (.code | tostring)) end'
 '''
+
+[tasks.skills-export]
+description = "Generate portable Agent Skills and Gemini Apps ZIPs into a new directory"
+raw_args = true
+run = "uv run --no-project skills/canonicalize/scripts/export-skills.py"

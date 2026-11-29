@@ -14,6 +14,10 @@ Orcaは受付・起動・通信を担当する。案件の選定・実装・公�
 
 OrcaのSettingsからCLIを有効化し、既存Skillsを使う。Botsで受付を設定し、認可されたGitHub Connectorを接続する。公式手順は[Orca Docs](https://orca.dev/docs)を使う。
 
+## 共通Skillsの導入
+
+[共通配布手順](../../README.md#プラグインの使い方)で標準Agent Skillsを生成・導入する。Orcaは公式の[探索対象](https://orca.dev/docs/cli/skills#discovery-sources)を利用し、起動するCLIとSkill配置を共有する。Orca専用のSkill複製や起動ジョブを作らない。既存プラグインが提供する同名Skillは二重登録しない。
+
 ## Botの最初のメッセージ
 
 KafstylerのAGENTS.mdとMISSION.mdに従い、必要なSkillだけ使用する。既存mainを一担当に割り当て、別worktree・ブランチ・重複ジョブを作らない。権限外では停止する。

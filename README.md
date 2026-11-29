@@ -122,6 +122,28 @@ agy plugin install https://github.com/KAFKA2306/kafstyler
 
 [接続手順](integrations/orca/README.md)から既存のAgents・Skills・Automations・Botsを利用する。main一本・単一書き手を守る。
 
+### Muse Code・Orca・その他のAgent Skills対応ハーネス
+
+既存checkoutから配布物を生成する。共通規約・参照文書・他Skillへの参照も同梱し、配置先で相対リンクが壊れないようにする。
+
+```sh
+mise run skills-export --output ../kafstyler-export
+```
+
+生成先の `agents/skills/<name>/SKILL.md` は標準Agent Skills形式。Vercel Skillsなど既存のインストーラーで、利用するハーネスとスコープを選択する。Muse Code・Orca共通のユーザー配置先は `~/.agents/skills/`（プロジェクト単位なら `.agents/skills/`）。Orcaから起動するCLIも同じSkillを利用する。
+
+```sh
+npx skills add ../kafstyler-export/agents --skill '*' --copy
+```
+
+インストーラーの選択画面で対象を指定する。グローバル導入には `--global` を付ける。Cursor、OpenCode、Gemini CLI、GitHub Copilotなどの配置は[対応ハーネス一覧](https://github.com/vercel-labs/skills/blob/main/docs/agents.md)に従う。Muse Codeは共通配置先または[公式の配置先](https://meta-models.github.io/muse-code-sdk/1.4/guides/extend/skills/)へ導入する。Orcaは[接続手順](integrations/orca/README.md)と[公式のSkill探索仕様](https://orca.dev/docs/cli/skills)を使う。
+
+### Gemini Apps（チャット版）
+
+同じ生成先の `gemini/<name>.zip` を、[Gemini](https://gemini.google.com/) のカスタマイズ → スキル → 作成 → アップロードから1件ずつ登録する。ZIP直下にSKILL.mdを置き、Markdownの参照資料だけを同梱する。[Google公式の移行仕様](https://support.google.com/gemini/answer/18977944)。
+
+Gemini Appsに外部API用スクリプトやCLIは導入しない。認可された接続・ツールがない操作は実行できない。更新時は正本を更新して別の出力先へ再生成し、既存Skillを更新する。生成物は正本・Git管理の対象にしない。ネイティブプラグインが使える場合は既存の導入経路を優先し、同名Skillを二重登録しない。
+
 ### 依頼を送って使う
 
 Claude Codeでは `/kafstyler:autocatalyze`、Codexでは `$autocatalyze`、Antigravity CLIでは `/autocatalyze` を使う。
