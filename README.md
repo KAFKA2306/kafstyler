@@ -124,25 +124,29 @@ agy plugin install https://github.com/KAFKA2306/kafstyler
 
 ### Muse Code・Orca・その他のAgent Skills対応ハーネス
 
-既存checkoutから配布物を生成する。共通規約・参照文書・他Skillへの参照も同梱し、配置先で相対リンクが壊れないようにする。
+[最新の配布物](https://github.com/KAFKA2306/kafstyler/releases/latest) はmainの正本から自動生成・公開される。生成コマンドを利用者が実行する必要はない。
 
-```sh
-mise run skills-export --output ../kafstyler-export
-```
-
-生成先の `agents/skills/<name>/SKILL.md` は標準Agent Skills形式。Vercel Skillsなど既存のインストーラーで、利用するハーネスとスコープを選択する。Muse Code・Orca共通のユーザー配置先は `~/.agents/skills/`（プロジェクト単位なら `.agents/skills/`）。Orcaから起動するCLIも同じSkillを利用する。
-
-```sh
-npx skills add ../kafstyler-export/agents --skill '*' --copy
-```
-
-インストーラーの選択画面で対象を指定する。グローバル導入には `--global` を付ける。Cursor、OpenCode、Gemini CLI、GitHub Copilotなどの配置は[対応ハーネス一覧](https://github.com/vercel-labs/skills/blob/main/docs/agents.md)に従う。Muse Codeは共通配置先または[公式の配置先](https://meta-models.github.io/muse-code-sdk/1.4/guides/extend/skills/)へ導入する。Orcaは[接続手順](integrations/orca/README.md)と[公式のSkill探索仕様](https://orca.dev/docs/cli/skills)を使う。
+[標準Agent Skills一式（ZIP）](https://github.com/KAFKA2306/kafstyler/releases/latest/download/agent-skills.zip) を既存のインストーラー・導入先の管理機能に渡す。展開後の `agents/skills/<name>/SKILL.md` は標準形式。Muse Code・Orcaの共通配置先は `~/.agents/skills/`（プロジェクト単位なら `.agents/skills/`）。Cursor、OpenCode、Gemini CLI、GitHub Copilot等は[対応ハーネス一覧](https://github.com/vercel-labs/skills/blob/main/docs/agents.md)に従う。ネイティブプラグインが利用できる場合は既存の導入・更新経路を優先し、二重登録しない。
 
 ### Gemini Apps（チャット版）
 
-同じ生成先の `gemini/<name>.zip` を、[Gemini](https://gemini.google.com/) のカスタマイズ → スキル → 作成 → アップロードから1件ずつ登録する。ZIP直下にSKILL.mdを置き、Markdownの参照資料だけを同梱する。[Google公式の移行仕様](https://support.google.com/gemini/answer/18977944)。
+以下の完成済みZIPを[Gemini](https://gemini.google.com/) のカスタマイズ → スキル → 作成 → アップロードから個別にインポートする。
 
-Gemini Appsに外部API用スクリプトやCLIは導入しない。認可された接続・ツールがない操作は実行できない。更新時は正本を更新して別の出力先へ再生成し、既存Skillを更新する。生成物は正本・Git管理の対象にしない。ネイティブプラグインが使える場合は既存の導入経路を優先し、同名Skillを二重登録しない。
+| Skill | ZIP |
+| --- | --- |
+| autocatalyze | [autocatalyze.zip](https://github.com/KAFKA2306/kafstyler/releases/latest/download/autocatalyze.zip) |
+| reconceptualize | [reconceptualize.zip](https://github.com/KAFKA2306/kafstyler/releases/latest/download/reconceptualize.zip) |
+| canonicalize | [canonicalize.zip](https://github.com/KAFKA2306/kafstyler/releases/latest/download/canonicalize.zip) |
+| adjudicate | [adjudicate.zip](https://github.com/KAFKA2306/kafstyler/releases/latest/download/adjudicate.zip) |
+| disprove | [disprove.zip](https://github.com/KAFKA2306/kafstyler/releases/latest/download/disprove.zip) |
+| didactization | [didactization.zip](https://github.com/KAFKA2306/kafstyler/releases/latest/download/didactization.zip) |
+| decommission | [decommission.zip](https://github.com/KAFKA2306/kafstyler/releases/latest/download/decommission.zip) |
+
+[Google公式の移行仕様](https://support.google.com/gemini/answer/18977944)。ZIP直下にSKILL.mdとMarkdown参照資料を収録する。外部API用スクリプト・CLIは同梱しない。登録・更新はGeminiの公式機能に従う（公開配布とアカウント内インストールは別操作）。
+
+### 配布物の保守
+
+main上の配布対象の変更でGitHub Actionsが `mise run skills-export` を実行し、正本のコミットに対応したリリースを公開する。生成物はGitに重複保存しない。公開処理であり検証専用CIではない。手動生成は開発時のみ。
 
 ### 依頼を送って使う
 
