@@ -25,6 +25,10 @@ tags:
 - [Chip Huyen・AI Engineering](https://www.oreilly.com/library/view/ai-engineering/9781098166298/)：AIシステムの目的、制約、構成を考える。
 - [Manning・Agent Engineering](https://www.manning.com/books/agent-engineering)：エージェントシステムの設計方法を参照する。
 
+## 改善の判断
+- [Anthropic・Demystifying evals for AI agents](https://www.anthropic.com/research/demystifying-evals-for-ai-agents)：回答の自己申告と環境に残った結果を区別し、総合成績だけでなく既存能力の喪失にも注意する。
+- [Anthropic・Harness design for long-running application development](https://www.anthropic.com/research/harness-design-long-running-apps)：生成と判断の責務を分け、目的に沿う具体的な判断条件を設ける。複数エージェント構成は必要な場合に限る。
+
 ## 監督と障害
 - [Erlang/OTP・Supervisor Principles](https://www.erlang.org/doc/system/sup_princ.html)：実行者と監督者を分離し、再起動の範囲を制御する。
 - [AWS・Making retries safe with idempotent APIs](https://aws.amazon.com/builders-library/making-retries-safe-with-idempotent-APIs/)：再試行による二重反映を防ぐ。

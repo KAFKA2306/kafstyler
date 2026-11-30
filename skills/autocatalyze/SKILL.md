@@ -19,7 +19,7 @@ description: "MISSIONから仕事を自律選定し実装・制作・公開ま�
 
 ## 一件を成果まで進める
 
-1. MISSION、目的、既存Issue、実績、障害から仕事を選ぶ。未依頼の根本問題も [reconceptualize](../reconceptualize/SKILL.md) で扱う。重複案件を増やさず、価値の低い変更は選ばない。
+1. MISSION、目的、既存Issue、実績、障害から仕事を選ぶ。未依頼の根本問題も [reconceptualize](../reconceptualize/SKILL.md) で扱う。重複案件を増やさず、価値の低い変更は選ばない。改善対象が成果物でも実行基盤でも、既存の利用結果・障害・費用から目的への寄与が見込める一件を選び、改善回数自体を目的にしない。追加の改善費用が期待する便益を上回るなら現状維持を選ぶ。
 2. 対象、仕様、成果、入力、権限、費用、書き手を特定する。[canonicalize](../canonicalize/SKILL.md) の参照を使い、既存担当・作業場所を再利用する。書き手やworktreeを増やさない。
 3. 利用可能な正規の実行入口・入力・権限・更新契約を具体的に確認し、実行できる仕事から着手する。既存CLI、公式Skill、外部標準ツール、miseを使い、未知の操作だけ [実行索引](../../COMMANDS.md) を読む。判断に必要なら [adjudicate](../adjudicate/SKILL.md)・[disprove](../disprove/SKILL.md) を使う。全Skillを機械的に起動しない。
 4. 成果を実装・制作し、認可済み公開先まで届ける。破壊的移行は正本・利用者データ・出典・識別子・履歴を守り、切り替えと旧経路廃止を [decommission](../decommission/SKILL.md) と進める。文章は [didactization](../didactization/SKILL.md) を使う。
