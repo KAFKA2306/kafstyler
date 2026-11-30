@@ -15,6 +15,7 @@ tags:
 - [Anthropic・Measuring AI agent autonomy in practice](https://www.anthropic.com/research/measuring-agent-autonomy)：自律性を稼働時間だけでなく介入条件から捉える。
 
 ## ハーネスと状態の継承
+- [Lauren Tan・pstack: Steer with principle names](https://github.com/cursor/plugins/blob/main/pstack/docs/guide/08-principles.md)：目的に応じた原則の選択、追加前の削減、決定的処理の外部化、可逆的な作業の自律実行を判断する。個別の検証・並列実行手順は共通規約に優先しない。
 - [Anthropic・Effective harnesses for long-running agents](https://www.anthropic.com/research/effective-harnesses-for-long-running-agents)：セッションの外に進捗と成果を保持する。
 - [OpenAI・Harness engineering](https://openai.com/index/harness-engineering/)：エージェントが必要な文脈を環境から得られる構造を作る。
 - [Anthropic・Effective context engineering for AI agents](https://www.anthropic.com/research/effective-context-engineering-for-ai-agents)：文脈の選択、圧縮、引き継ぎを設計する。
