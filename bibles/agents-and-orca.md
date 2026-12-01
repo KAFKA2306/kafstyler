@@ -7,6 +7,8 @@ tags:
 # エージェント設計
 
 ## 実行と停止
+- [Google Cloud・Choose a design pattern for your agentic AI system](https://docs.cloud.google.com/architecture/choose-design-pattern-agentic-ai-system)：単体から始め、固定順序・独立処理・専門分担・条件分岐・反復に必要な構成だけ選ぶ。
+- [Google Cloud・Graph Workflows in ADK](https://cloud.google.com/blog/topics/developers-practitioners/graph-workflows-in-adk-everything-you-need-to-know)：確定条件の分岐、依存関係、並列処理の合流、承認待ちと再開を実行基盤に委ねる。
 - [Anthropic・Building effective AI agents](https://www.anthropic.com/research/building-effective-agents)：最小の構成から始め、決定的な手順と自律判断を分ける。
 - [Anthropic・Trustworthy agents in practice](https://www.anthropic.com/research/trustworthy-agents)：自律性と委任範囲を区別する。
 - [Chenほか・Knowing When to Stop: The Evidence-Action Gap in Coding Agents](https://arxiv.org/abs/2610.31895)：障害の証拠と再試行・引き継ぎの判断を結ぶ。
@@ -15,6 +17,7 @@ tags:
 - [Anthropic・Measuring AI agent autonomy in practice](https://www.anthropic.com/research/measuring-agent-autonomy)：自律性を稼働時間だけでなく介入条件から捉える。
 
 ## ハーネスと状態の継承
+- [Google Cloud・Choose your agentic AI architecture components](https://docs.cloud.google.com/architecture/choose-agentic-ai-architecture-components)：セッション内の状態とセッションを越える記憶を分離し、必要な情報だけ取得する。
 - [Lauren Tan・pstack: Steer with principle names](https://github.com/cursor/plugins/blob/main/pstack/docs/guide/08-principles.md)：目的に応じた原則の選択、追加前の削減、決定的処理の外部化、可逆的な作業の自律実行を判断する。個別の検証・並列実行手順は共通規約に優先しない。
 - [Anthropic・Effective harnesses for long-running agents](https://www.anthropic.com/research/effective-harnesses-for-long-running-agents)：セッションの外に進捗と成果を保持する。
 - [OpenAI・Harness engineering](https://openai.com/index/harness-engineering/)：エージェントが必要な文脈を環境から得られる構造を作る。
