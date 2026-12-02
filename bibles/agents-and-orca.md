@@ -24,6 +24,7 @@ tags:
 人間の統治対象は、単体LLMへの作業委任、複数担当の役割分担、オーケストレータによるモデルと順序の選択、群体の目標と資源制約、次段階の目的と評価基準へ移りうる。これは固定の導入順や製品構成ではなく、各仕事の目的・受入条件・資源範囲に合わせて担当と実行環境を選び直すための発展軸である。
 
 ## ハーネスと状態の継承
+- [黒澤・Claude たちの伝書鳩になっていたので、ハーネスを1から作り直してみた](https://zenn.dev/trust/articles/claude-code-harness-redesign)：人間や単一の統括役への伝言の集中を避け、認可された共有状態と担当間の直接連携を使う。再開時は最新の役割・手順を取得し、訂正は適用範囲に応じた正本に戻す。実践事例であり、状態の陳腐化と長期記憶は未解決。新規の監視・検証工程を義務づけない。
 - [Google Cloud・Choose your agentic AI architecture components](https://docs.cloud.google.com/architecture/choose-agentic-ai-architecture-components)：セッション内の状態とセッションを越える記憶を分離し、必要な情報だけ取得する。
 - [Lauren Tan・pstack: Steer with principle names](https://github.com/cursor/plugins/blob/main/pstack/docs/guide/08-principles.md)：目的に応じた原則の選択、追加前の削減、決定的処理の外部化、可逆的な作業の自律実行を判断する。個別の検証・並列実行手順は共通規約に優先しない。
 - [Anthropic・Effective harnesses for long-running agents](https://www.anthropic.com/research/effective-harnesses-for-long-running-agents)：セッションの外に進捗と成果を保持する。
