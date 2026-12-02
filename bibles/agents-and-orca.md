@@ -16,6 +16,11 @@ tags:
 - [Jeongほか・TIDE: Proactive Multi-Problem Discovery via Template-Guided Iteration](https://arxiv.org/abs/2606.04743)：複数の問題を発見する探索の原理を参照する。
 - [Anthropic・Measuring AI agent autonomy in practice](https://www.anthropic.com/research/measuring-agent-autonomy)：自律性を稼働時間だけでなく介入条件から捉える。
 
+## 資源制約と動的な仕事の配分
+- [Smith・The Contract Net Protocol (1980)](https://doi.org/10.1109/TC.1980.1675516)：仕事の募集・能力や負荷に応じた応札・割当によって、固定担当に依存しない分散配分を設計する。
+- [Ye・Tan・Agent Contracts (2026)](https://arxiv.org/abs/2601.08815v3)：入出力・成功条件・時間・資源上限を委譲契約として扱い、再委譲の合計が親の資源制約を超えないようにする。限定的な実験に基づく提案であり、全環境での削減効果は保証しない。
+- [Ongほか・RouteLLM (2025)](https://arxiv.org/abs/2406.18665v4)：品質要件と費用の関係から実行時にモデルを選ぶ。評価対象のモデルとタスクに依存するため、固定順位や汎用的な性能保証と見なさない。
+
 ## ハーネスと状態の継承
 - [Google Cloud・Choose your agentic AI architecture components](https://docs.cloud.google.com/architecture/choose-agentic-ai-architecture-components)：セッション内の状態とセッションを越える記憶を分離し、必要な情報だけ取得する。
 - [Lauren Tan・pstack: Steer with principle names](https://github.com/cursor/plugins/blob/main/pstack/docs/guide/08-principles.md)：目的に応じた原則の選択、追加前の削減、決定的処理の外部化、可逆的な作業の自律実行を判断する。個別の検証・並列実行手順は共通規約に優先しない。
