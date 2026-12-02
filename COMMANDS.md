@@ -18,6 +18,8 @@ tags:
 [エージェント・MCP・Skill](commands/agents.md)。
 ### エージェントの起動・再開・拡張
 [起動・再開](commands/agents.md#エージェントの起動再開拡張)。
+### モデル・実行担当の動的選択
+[割当・切替・引き継ぎ](commands/agents.md#モデルと実行担当の動的割当)。
 ### Orcaの操作契約
 [Orca](commands/agents.md#orcaの操作契約)。
 

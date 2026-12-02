@@ -18,9 +18,24 @@ tags:
 | Codex | [プラグイン](https://developers.openai.com/plugins/build/plugins) · [Skills](https://learn.chatgpt.com/docs/build-skills) |
 | Antigravity | [CLI](https://antigravity.google/docs/getting-started?tab=cli) · [Headless](https://antigravity.google/docs/cli/headless/) |
 | Orca | [接続入口](../integrations/orca/README.md) · [CLI](https://orca.dev/docs/cli/reference) · [Skills](https://orca.dev/docs/cli/skills)。導入済みなら `orca skills get orchestration --full` で契約を取得 |
-| モデル選定 | `mise run model-select --policy PATH`。利用先の設定を正本とする |
+| モデル候補の比較 | `mise run model-select --policy PATH`。利用先の設定を正本とする。候補比較は動的割当の一入力 |
 
 既存実行基盤の単一書き手・認可・再開条件を守る。製品ごとの常駐実装やコマンド構文を自作しない。
+
+## モデルと実行担当の動的割当
+
+役割を特定モデル名やハーネスへ固定せず、仕事ごとに目的・受入条件・資源範囲（利用枠、費用、権限、期限）を定める。実行IDと利用可能枠を確認し、受入条件を満たす最小の計算資源から始め、残量・進捗・待ち時間に応じて切り替える。
+
+| 状況 | 割当・切替 |
+| --- | --- |
+| 決定的に処理できる | OS・CLI・スクリプトで実行し、LLM利用を避ける（Tier 0） |
+| 定型・小さな判断 | 受入条件を満たす利用可能なローカルまたは軽量・高速モデルを選ぶ |
+| 設計・重要な仲裁・高摩擦の復旧 | 下位層で受入条件を満たせない場合に限り、高能力モデルへ渡す |
+| 利用枠の残量が継続に足りなくなる見込み | 提供元の残量・上限表示を監視し、強制停止前に認可済み担当へ引き継ぐか、チェックポイントで一時停止する。上限・拒否は迂回しない |
+| スロットル、長い待ち、進捗停滞、作業に対する過剰性能 | 残る仕事を分割するか、受入条件を満たす別の利用可能な担当へ移す |
+| 担当を切り替える | 目的・受入条件、正本とチェックポイント、確定成果、未完了箇所・判断待ち、残る枠・権限を渡す。受領後に旧担当を止め、累積消費を資源範囲内に保つ |
+
+利用枠が見えないことを枯渇と見なさず、推測した閾値で運用しない。既存の実行ID・利用計測・案件正本を使い、新しい割当台帳を設けない。
 
 ## エージェントの起動・再開・拡張
 
