@@ -33,6 +33,7 @@ tags:
 - [Anthropic・Harness design for long-running application development](https://www.anthropic.com/research/harness-design-long-running-apps)：生成と判断の責務を分け、目的に沿う具体的な判断条件を設ける。複数エージェント構成は必要な場合に限る。
 
 ## 監督と障害
+- [METR・Takeaways from practicing incident investigation](https://metr.org/notes/2026-12-01-takeaways-from-practicing-incident-investigation/)：実行権限と基盤の認証情報の分離、独立した履歴による事実把握、事後の自己正当化と原因・意図・深刻さの判断を区別する。限定的な事例に基づく予備的研究ノートであり、意図的欺瞞の一般的証明ではない。既存の事故調査・判断に適用し、新規監査や常時記録を義務づけない。
 - [Erlang/OTP・Supervisor Principles](https://www.erlang.org/doc/system/sup_princ.html)：実行者と監督者を分離し、再起動の範囲を制御する。
 - [AWS・Making retries safe with idempotent APIs](https://aws.amazon.com/builders-library/making-retries-safe-with-idempotent-APIs/)：再試行による二重反映を防ぐ。
 - [Google SRE・Monitoring Distributed Systems](https://sre.google/sre-book/monitoring-distributed-systems/)：内部の稼働と利用者に現れる症状を区別する。
