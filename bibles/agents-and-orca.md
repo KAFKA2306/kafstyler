@@ -37,6 +37,7 @@ tags:
 - [Manning・Agent Engineering](https://www.manning.com/books/agent-engineering)：エージェントシステムの設計方法を参照する。
 
 ## 改善の判断
+- [Agent Management Science（原文）](https://agent-sciences.org/blog/ams/)・[公開実験資料](https://github.com/agent-sciences/agent-management-science-results)：探索時の独立性と協調時の情報共有を区別し、課題・依存関係・費用に応じて組織構造を選ぶ。数学・プログラム再構築の限定的な実験であり、単一試行、計算費用の差、モデルによる証明判定、自己改善ログ未公開という制約がある。普遍的な性能保証や独立検証工程の義務としない。
 - [Anthropic・Demystifying evals for AI agents](https://www.anthropic.com/research/demystifying-evals-for-ai-agents)：回答の自己申告と環境に残った結果を区別し、総合成績だけでなく既存能力の喪失にも注意する。
 - [Anthropic・Harness design for long-running application development](https://www.anthropic.com/research/harness-design-long-running-apps)：生成と判断の責務を分け、目的に沿う具体的な判断条件を設ける。複数エージェント構成は必要な場合に限る。
 
