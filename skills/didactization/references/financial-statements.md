@@ -1,3 +1,10 @@
+---
+type: reference
+description: "財務3表の固定表示仕様"
+tags:
+  - kafstyler/finance
+---
+
 # 財務諸表の固定表示仕様
 
 - 実例の型を使い、PL→BS→CFを必ず本文に掲載。PL・CFは前年同期、BSは原則前年度末。期間・会計基準・通貨・単位を明記。
