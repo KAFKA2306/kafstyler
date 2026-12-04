@@ -54,5 +54,3 @@ Anthropic, PBC｜2026年Q3累計｜連結｜US GAAP｜10億米ドル（USD B、�
 | 期末現金等 | 98 | 18 |
 
 出典：[Form 424B4 F-13–14](https://www.sec.gov/Archives/edgar/data/2130357/000162828026074944/anthropicpbc-424b4.htm)
-
-補足：IPO前の実績。2026年中間値は未監査。CF現金は使途制限付きを含む。短期投資純購入は計算値。償還可能転換優先株は負債・株主資本と別区分。
