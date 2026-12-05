@@ -9,9 +9,9 @@ description: "依頼・実績・失敗から解くべき問題を自律発見し
 
 ## 判断の根拠
 
-- [使命・評価・執筆](../../bibles/mission-eval-writing.md)：Schön・Dorst・Argyrisに基づき問題の枠組みと前提を問い直し、AckoffらのIdealized Designで望ましい状態から逆算する。Hamming・Teresa Torresに基づき重要な問題と利用者の機会を優先する。
-- [設計とUI](../../bibles/design-and-ui.md)：Double Diamondで問題探索と解決案探索を区別し、GOV.UKに基づき利用者の目的全体を扱う。
-- [かふかの原典](../../bibles/kafka-zenn.md)：実装量より次に解くべき問題の価値を優先する。
+- [使命・評価・執筆](../../BIBLES.md#使命評価執筆)：Schön・Dorst・Argyrisに基づき問題の枠組みと前提を問い直し、AckoffらのIdealized Designで望ましい状態から逆算する。Hamming・Teresa Torresに基づき重要な問題と利用者の機会を優先する。
+- [設計とUI](../../BIBLES.md#設計とui)：Double Diamondで問題探索と解決案探索を区別し、GOV.UKに基づき利用者の目的全体を扱う。
+- [かふかの原典](../../BIBLES.md#かふかの原典)：実装量より次に解くべき問題の価値を優先する。
 
 その他は [聖典台帳](../../BIBLES.md) の該当原典を適用条件と限界に応じて参照する。
 

@@ -10,14 +10,14 @@ tags:
 
 | 判断対象 | 原典 |
 | --- | --- |
-| 問題・目的・意思決定・文章 | [使命・評価・執筆](bibles/mission-eval-writing.md) |
-| 意味・分類・来歴・正本 | [知識とデータ](bibles/knowledge-and-obsidian.md) |
-| 自律実行・監督・動的配分・引き継ぎ | [エージェント設計](bibles/agents-and-orca.md) |
-| 開発・運用の構造 | [開発の原理](bibles/dev-infra-and-3d.md) |
-| 利用者の目的・情報設計 | [設計とUI](bibles/design-and-ui.md) |
-| 資産配分・リスク・信用 | [金融と市場](bibles/finance-and-markets.md) |
+| 問題・目的・意思決定・文章 | [使命・評価・執筆](#使命評価執筆) |
+| 意味・分類・来歴・正本 | [知識とデータ](#知識とデータ) |
+| 自律実行・監督・動的配分・引き継ぎ | [エージェント設計](#エージェント設計) |
+| 開発・運用の構造 | [開発の原理](#開発の原理) |
+| 利用者の目的・情報設計 | [設計とUI](#設計とui) |
+| 資産配分・リスク・信用 | [金融と市場](#金融と市場) |
 
-[かふかの原典](bibles/kafka-zenn.md)は横断的な著者別索引とする。
+[かふかの原典](#かふかの原典)は横断的な著者別索引とする。
 
 ## 採否の境界
 
@@ -26,3 +26,169 @@ tags:
 - 事例研究は、事例自体ではなく、適用条件を伴う再利用可能な判断原理を説明する原典に限る。
 - 同じ原典を別分野に複製しない。外部原典の手順を一律の実行義務にしない。
 - 新規採用は既存の原理を補う場合に限り、重複・用途を失った資料は削除する。
+
+## 使命・評価・執筆
+
+### 問題の再定義
+- [Donald A. Schön・The Reflective Practitioner](https://books.google.com/books?id=oYNHAAAAMAAJ)：行動中の振り返りから問題設定を更新する。
+- [Kees Dorst・Frame Innovation](https://mitpress.mit.edu/9780262328852/frame-innovation/)：解決策の前に問題の枠組みを変える。
+- [Ackoff、Magidson、Addison・Idealized Design](https://www.oreilly.com/library/view/idealized-design-creating/0131963635/ch01.html)：望ましい状態から現状を再構成する。
+- [Chris Argyris・Double Loop Learning in Organizations](https://hbr.org/1977/09/double-loop-learning-in-organizations)：行動だけでなく前提と規則を問い直す。
+- [Richard Hamming・You and Your Research](https://www.cs.virginia.edu/~robins/YouAndYourResearch)：重要な問題の選択を優先する。
+- [Teresa Torres・Prioritize Opportunities, Not Solutions](https://www.producttalk.org/prioritize-opportunities/)：解決手段より利用者の機会を優先する。
+- [熊井悠・Project as Code](https://qiita.com/kumai_yu/items/0aa2fc294f8e1347e36c)：意図・仕様・成果を区別し、引き継げる形にする。
+
+### 減算による解決
+- [Adamsほか・People systematically overlook subtractive changes](https://www.nature.com/articles/s41586-021-03380-y)：追加に偏る認知傾向を踏まえ、削除を候補にする。
+- [Martin Fowler・YAGNI](https://martinfowler.com/bliki/Yagni.html)：現在必要でない機能を先回りして実装しない。
+- [登大遊・論理的思考の放棄](https://softether.hatenadiary.org/entry/20070324/p1)：思考の前提を吟味する。
+
+### 根拠と判断
+- [Maierほか・LLMs Reproduce Human Purchase Intent via Semantic Similarity Elicitation of Likert Ratings](https://arxiv.org/abs/2510.08338)：合成回答の利用可能性を実験条件に限定する。
+- [Bisbeeほか・Synthetic Replacements for Human Survey Data?](https://www.cambridge.org/core/journals/political-analysis/article/synthetic-replacements-for-human-survey-data-the-perils-of-large-language-models/B92267DC26195C7F36E63EA04A47D2FE)：合成回答と人間の観測を区別する。
+- [AAPOR・Making Good Choices—and Explaining Them](https://aapor.org/announcements/making-good-choices/)：調査方法の選択と限界を説明する。
+- [Meinckeほか・ChatGPT decreases idea diversity in brainstorming](https://www.nature.com/articles/s41562-025-02173-x)：生成案の多様性低下を考慮する。
+- [Huangほか・Large Language Models Cannot Self-Correct Reasoning Yet](https://proceedings.iclr.cc/paper_files/paper/2024/hash/8b4add8b0aa8749d80a34ca5d941c355-Abstract-Conference.html)：独立した根拠のない自己修正を過信しない。
+
+### 文章
+- [imoz・日本語の文章編集ガイド](https://imoz.jp/humanizer.ja.txt)：具体的な根拠と直接的な表現を優先する。
+- [GOV.UK・Understand content design](https://guidance.publishing.service.gov.uk/writing-to-gov-uk-standards/plan-manage-content/understand-content-design/)：読者の必要から内容を決める。
+- [George Mason University・White Papers](https://writingcenter.gmu.edu/writing-resources/different-genres/white-papers)：問題と根拠から技術的な提案を組み立てる。
+- [NIST・Technical Series Publications Author Instructions](https://www.nist.gov/nist-research-library/nist-technical-series-publications-author-instructions)：技術文書の根拠と明確さを重視する。
+
+## 知識とデータ
+
+### 知識の構造
+- [Diátaxis](https://diataxis.fr/how-to-use-diataxis/)：学習、実践、参照、理解の目的を分ける。
+- [Noy / McGuinness・Ontology Development 101](https://protege.stanford.edu/publications/ontology_development/ontology101-noy-mcguinness.html)：概念、関係、対象範囲を明示する。
+- [W3C・SKOS Reference](https://www.w3.org/TR/skos-reference/)：概念の識別、階層、関連、別名を区別する。
+- [Industrial Ontologies Foundry・Ontology Portal](https://spec.industrialontologies.org/portal/)：産業分野の共通概念を整合させる。
+- [W3C・PROV-O](https://www.w3.org/TR/prov-o/)：実体、活動、主体を区別して来歴を表す。
+- [W3C・DCAT 3](https://www.w3.org/TR/vocab-dcat-3/)：データセットとその配布形態を区別する。
+
+### データの設計と保守
+- [Graefe・Query Evaluation Techniques for Large Databases（1993）](https://doi.org/10.1145/152610.152611)：結合・集計・ソートの実行方式、逐次処理、分割、並列処理とメモリ配分をデータ量・資源制約に応じて選ぶ。
+- [Aggarwal・Vitter・The Input/Output Complexity of Sorting and Related Problems（1988）](https://research.ibm.com/publications/the-inputoutput-complexity-of-sorting-and-related-problems)：外部ソート等では主記憶容量とブロック単位の入出力回数を考慮し、外部記憶との転送を減らす。
+- [Kimball Group・Grain](https://www.kimballgroup.com/data-warehouse-business-intelligence-resources/kimball-techniques/dimensional-modeling-techniques/grain/)：一行が表す事実の粒度を先に定める。
+- [Microsoft・Star schema guidance](https://learn.microsoft.com/en-us/power-bi/guidance/star-schema)：事実と分析軸を分離する。製品固有の操作ではなくモデル構造の原理を参照する。
+- [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.html)：公開契約の変更と互換性の意味を区別する。
+- [GOV.UK・Retire outdated content](https://guidance.publishing.service.gov.uk/writing-to-gov-uk-standards/plan-manage-content/retire-content/)：用途を失った情報の退役と利用者への影響を扱う。
+
+## エージェント設計
+
+### 実行と停止
+- [Google Cloud・Choose a design pattern for your agentic AI system](https://docs.cloud.google.com/architecture/choose-design-pattern-agentic-ai-system)：単体から始め、固定順序・独立処理・専門分担・条件分岐・反復に必要な構成だけ選ぶ。
+- [Google Cloud・Graph Workflows in ADK](https://cloud.google.com/blog/topics/developers-practitioners/graph-workflows-in-adk-everything-you-need-to-know)：確定条件の分岐、依存関係、並列処理の合流、承認待ちと再開を実行基盤に委ねる。
+- [Anthropic・Building effective AI agents](https://www.anthropic.com/research/building-effective-agents)：最小の構成から始め、決定的な手順と自律判断を分ける。
+- [Anthropic・Trustworthy agents in practice](https://www.anthropic.com/research/trustworthy-agents)：自律性と委任範囲を区別する。
+- [Chenほか・Knowing When to Stop: The Evidence-Action Gap in Coding Agents](https://arxiv.org/abs/2610.31895)：障害の証拠と再試行・引き継ぎの判断を結ぶ。
+- [Gloaguenほか・Coding Agents Don't Know When to Act](https://www.sri.inf.ethz.ch/publications/gloaguen2026coding)：介入すべき条件を考える。
+- [Jeongほか・TIDE: Proactive Multi-Problem Discovery via Template-Guided Iteration](https://arxiv.org/abs/2606.04743)：複数の問題を発見する探索の原理を参照する。
+- [Anthropic・Measuring AI agent autonomy in practice](https://www.anthropic.com/research/measuring-agent-autonomy)：自律性を稼働時間だけでなく介入条件から捉える。
+
+### 資源制約と動的な仕事の配分
+- [Smith・The Contract Net Protocol (1980)](https://doi.org/10.1109/TC.1980.1675516)：仕事の募集・能力や負荷に応じた応札・割当によって、固定担当に依存しない分散配分を設計する。
+- [Ye・Tan・Agent Contracts (2026)](https://arxiv.org/abs/2601.08815v3)：入出力・成功条件・時間・資源上限を委譲契約として扱い、再委譲の合計が親の資源制約を超えないようにする。限定的な実験に基づく提案であり、全環境での削減効果は保証しない。
+- [Ongほか・RouteLLM (2025)](https://arxiv.org/abs/2406.18665v4)：品質要件と費用の関係から実行時にモデルを選ぶ。評価対象のモデルとタスクに依存するため、固定順位や汎用的な性能保証と見なさない。
+
+人間の統治対象は、単体LLMへの作業委任、複数担当の役割分担、オーケストレータによるモデルと順序の選択、群体の目標と資源制約、次段階の目的と評価基準へ移りうる。これは固定の導入順や製品構成ではなく、各仕事の目的・受入条件・資源範囲に合わせて担当と実行環境を選び直すための発展軸である。
+
+### ハーネスと状態の継承
+- [黒澤・Claude たちの伝書鳩になっていたので、ハーネスを1から作り直してみた](https://zenn.dev/trust/articles/claude-code-harness-redesign)：人間や単一の統括役への伝言の集中を避け、認可された共有状態と担当間の直接連携を使う。再開時は最新の役割・手順を取得し、訂正は適用範囲に応じた正本に戻す。実践事例であり、状態の陳腐化と長期記憶は未解決。新規の監視・検証工程を義務づけない。
+- [Google Cloud・Choose your agentic AI architecture components](https://docs.cloud.google.com/architecture/choose-agentic-ai-architecture-components)：セッション内の状態とセッションを越える記憶を分離し、必要な情報だけ取得する。
+- [Lauren Tan・pstack: Steer with principle names](https://github.com/cursor/plugins/blob/main/pstack/docs/guide/08-principles.md)：目的に応じた原則の選択、追加前の削減、決定的処理の外部化、可逆的な作業の自律実行を判断する。個別の検証・並列実行手順は共通規約に優先しない。
+- [Anthropic・Effective harnesses for long-running agents](https://www.anthropic.com/research/effective-harnesses-for-long-running-agents)：セッションの外に進捗と成果を保持する。
+- [OpenAI・Harness engineering](https://openai.com/index/harness-engineering/)：エージェントが必要な文脈を環境から得られる構造を作る。
+- [Anthropic・Effective context engineering for AI agents](https://www.anthropic.com/research/effective-context-engineering-for-ai-agents)：文脈の選択、圧縮、引き継ぎを設計する。
+- [Anthropic・The components of agent memory](https://www.anthropic.com/research/components-of-agent-memory)：記憶の役割と保持条件を区別する。
+- [Anthropic・Scaling Managed Agents with stable interfaces](https://www.anthropic.com/research/managed-agents)：状態と実行環境の分離という設計原理を参照する。
+- [Anthropic・Building always-on agents](https://claude.com/resources/articles/building-always-on-agents)：イベント、記憶、権限、通知を分離する。
+- [Chip Huyen・AI Engineering](https://www.oreilly.com/library/view/ai-engineering/9781098166298/)：AIシステムの目的、制約、構成を考える。
+- [Manning・Agent Engineering](https://www.manning.com/books/agent-engineering)：エージェントシステムの設計方法を参照する。
+
+### 改善の判断
+- [Agent Management Science（原文）](https://agent-sciences.org/blog/ams/)・[公開実験資料](https://github.com/agent-sciences/agent-management-science-results)：探索時の独立性と協調時の情報共有を区別し、課題・依存関係・費用に応じて組織構造を選ぶ。数学・プログラム再構築の限定的な実験であり、単一試行、計算費用の差、モデルによる証明判定、自己改善ログ未公開という制約がある。普遍的な性能保証や独立検証工程の義務としない。
+- [Anthropic・Demystifying evals for AI agents](https://www.anthropic.com/research/demystifying-evals-for-ai-agents)：回答の自己申告と環境に残った結果を区別し、総合成績だけでなく既存能力の喪失にも注意する。
+- [Anthropic・Harness design for long-running application development](https://www.anthropic.com/research/harness-design-long-running-apps)：生成と判断の責務を分け、目的に沿う具体的な判断条件を設ける。複数エージェント構成は必要な場合に限る。
+
+### 監督と障害
+- [METR・Takeaways from practicing incident investigation](https://metr.org/notes/2026-12-01-takeaways-from-practicing-incident-investigation/)：実行権限と基盤の認証情報の分離、独立した履歴による事実把握、事後の自己正当化と原因・意図・深刻さの判断を区別する。限定的な事例に基づく予備的研究ノートであり、意図的欺瞞の一般的証明ではない。既存の事故調査・判断に適用し、新規監査や常時記録を義務づけない。
+- [Erlang/OTP・Supervisor Principles](https://www.erlang.org/doc/system/sup_princ.html)：実行者と監督者を分離し、再起動の範囲を制御する。
+- [AWS・Making retries safe with idempotent APIs](https://aws.amazon.com/builders-library/making-retries-safe-with-idempotent-APIs/)：再試行による二重反映を防ぐ。
+- [Google SRE・Monitoring Distributed Systems](https://sre.google/sre-book/monitoring-distributed-systems/)：内部の稼働と利用者に現れる症状を区別する。
+
+## 開発の原理
+
+- [McIlroy・Pinson・Tague・UNIX Time-Sharing System: Foreword（1978）](https://doi.org/10.1002/j.1538-7305.1978.tb02135.x)：小さな責務と組み合わせ可能な入出力を選ぶ。
+- [DORA・Trunk-based development](https://dora.dev/capabilities/trunk-based-development/)：長期分岐を避け、小さな変更を共通の主線へ統合する。
+- [Google SRE・Eliminating Toil](https://sre.google/workbook/eliminating-toil/)：反復的で永続的価値を生まない運用作業を減らす。
+
+### ドメイン・型・境界
+
+- [Eric Evans・DDD Reference](https://www.domainlanguage.com/ddd/reference/)：業務概念をモデルに対応させ、不変条件を守る整合性境界を定める。
+- [Alexis King・Parse, don’t validate（2019）](https://lexi-lambda.github.io/blog/2019/11/05/parse-don-t-validate/)：外部入力を境界で型へ変換し、確定した制約を型に保持して不正状態と重複判定を減らす。
+- [Bertrand Meyer・Applying Design by Contract（1992）](https://doi.org/10.1109/2.161279)：操作の事前条件・事後条件・不変条件で責務を定義する。
+
+### 3D制作と意味ベースの操作
+
+- [Forma・公式設計と比較資料](https://github.com/wrong-nebula/forma)：AIが形状を生成する場合は、頂点番号やGUI状態への依存を減らし、寸法・単位・意味ベースの面／辺選択・宣言的な形状演算を優先する。形状処理は専用の決定的なエンジンに委ね、必要な成果形式と軽量な可視化を直接出力する。公開比較は寸法指定の多面体モデルに限られ、制作全般での優位やBlender全体の代替を示さない。
+
+個別の開発ツールや制作手法は案件の目的と制約に合わせて選び、必要時に公式資料を直接参照する。
+
+## 設計とUI
+
+- [Design Council・Double Diamond](https://www.designcouncil.org.uk/resources/the-double-diamond/)：問題の探索と解決案の探索を分け、各段階で選択肢を絞る。
+- [GOV.UK・Solve a whole problem for users](https://www.gov.uk/service-manual/service-standard/point-2-solve-a-whole-problem)：単独機能でなく利用者が達成したい目的全体を扱う。
+- [英国国家統計局・Designing content to meet user needs](https://service-manual.ons.gov.uk/content/writing-for-users/user-needs)：提供者の都合でなく利用者の情報需要から設計する。
+- [Nielsen Norman Group・The Layer-Cake Pattern of Scanning Content on the Web](https://www.nngroup.com/articles/layer-cake-pattern-scanning/)：見出しを使って必要な情報へ到達しやすくする。
+
+### 色彩・アクセシビリティ・デザインシステム
+
+- [JIS Z 8721:1993（日本規格協会）](https://webdesk.jsa.or.jp/books/W11M0090/index/?bunsyo_id=JIS+Z+8721%3A1993)：表面色の色相・明度・彩度による表示。マンセル値とCSSのOKLCH座標は同一ではない。
+- [W3C CSS Color Module Level 4](https://www.w3.org/TR/css-color-4/)：知覚に近い色空間で明度・彩度・色相を扱う。OKLCHの明度はWCAGコントラスト比そのものではない。
+- [WCAG 2.2](https://www.w3.org/TR/WCAG22/)：色単独依存（1.4.1）、文字コントラスト（1.4.3）、拡大・リフロー・文字間隔（1.4.4・1.4.10・1.4.12）、非文字コントラスト（1.4.11）、キーボードとフォーカス（2.1・2.4）、最小ターゲット（2.5.8）。各達成基準の例外と適合レベルを区別する。
+- [W3C Using ARIA](https://www.w3.org/TR/using-aria/)・[ARIA APG](https://www.w3.org/WAI/ARIA/apg/)：ネイティブ要素を優先し、複合操作は意味・状態・キーボード操作・フォーカスを一体で設計する。
+- [デジタル庁 カラー](https://design.digital.go.jp/dads/foundations/color/)・[タイポグラフィ](https://design.digital.go.jp/dads/foundations/typography/)・[ローカルデザインシステム](https://design.digital.go.jp/dads/guidance/local-design-system/)：役割色、可読性、共通のアクセシビリティ構造とブランド固有の値の分離。
+- [CUDO 推奨配色セット](https://cudo.jp/?page_id=1565)：色覚の多様性、面積に応じた明度・彩度、識別しやすい組み合わせ。
+- [Design Tokens Format Module 2025.10](https://www.w3.org/community/reports/design-tokens/CG-FINAL-format-20251028/)：交換可能な型付きトークンと参照。W3C Community Group最終報告でありW3C Recommendationではない。
+- [GitHub Primer Color usage](https://primer.style/product/getting-started/foundations/color-usage/)・[Material Design 3 Color roles](https://m3.material.io/styles/color/roles)：基礎色と役割色の分離、テーマ間の役割名の維持、前景と背景の対。
+- [MDN CSS Custom Properties](https://developer.mozilla.org/en-US/docs/Web/CSS/Guides/Cascading_variables/Using_custom_properties)・[Cascade layers](https://developer.mozilla.org/en-US/docs/Learn_web_development/Core/Styling_basics/Cascade_layers)・[prefers-reduced-motion](https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/At-rules/%40media/prefers-reduced-motion)：標準の値配布、優先順序と利用者の動き抑制設定。
+
+## 金融と市場
+
+- [CFA Institute・Basics of Portfolio Planning and Construction](https://www.cfainstitute.org/insights/professional-learning/refresher-readings/2026/basics-of-portfolio-planning-and-construction)：目的、期間、許容損失、流動性、制約から投資方針を決める。
+- [CFA Institute・Total Portfolio Approach](https://rpc.cfainstitute.org/research/reports/2026/total-portfolio-approach)：商品ごとの局所最適ではなく資産全体への寄与で判断する。
+- [CFA Institute・Principles of Asset Allocation](https://www.cfainstitute.org/insights/professional-learning/refresher-readings/2026/principles-asset-allocation)：目的・負債・支出予定に対して配分を考える。
+- [MSCI・Total-Portfolio Approach: Framework in Practice](https://www.msci.com/research-and-insights/paper/total-portfolio-approach-framework-in-practice)：共通リスク要因から実質的な集中を捉える。
+- [Antti Ilmanen・Expected Returns（2011）](https://www.aqr.com/insights/research/book/expected-returns-an-investors-guide-to-harvesting-market-rewards)：過去の収益と将来の期待収益を区別する。
+- [Vanguard・Four Principles for Investment Success](https://corporate.vanguard.com/content/corporatesite/us/en/corp/about-our-funds/how-we-invest/principles-for-investing-success.html)：目的、分散、費用、規律を優先する。
+- [CFA Institute・Portfolio Performance Evaluation](https://www.cfainstitute.org/insights/professional-learning/refresher-readings/2026/portfolio-performance-evaluation)：実績、比較基準、費用、寄与を区別する。
+- [Hyman Minsky・The Financial Instability Hypothesis（1992）](https://www.levyinstitute.org/pubs/wp74.pdf)：信用膨張と資金調達構造が金融の脆弱性を生む条件を考える。
+
+市場の時点依存の観測と個人の投資方針は案件の正本で扱う。
+
+## かふかの原典
+
+### AIが増やす判断箇所
+[なぜAIに任せるほど、あなたのコードは複雑になるのか](https://zenn.dev/kafka2306/articles/2026-08-16-ai-added-decision-cost-audit)：状態と分岐の重複を減らし、判断箇所を削る。
+
+### Issue駆動開発
+[AIに同じ指示を繰り返すのをやめた。Issue駆動開発という最小運用](https://zenn.dev/kafka2306/articles/issue-driven-development)：仕事を会話から独立させ、現在の仕様と変更履歴を分ける。
+
+### 失敗原因が見える実装
+[Crash-Driven Development](https://zenn.dev/kafka2306/articles/11cd731eebded1)：必須入力・依存・権限・実行の失敗を隠さず、原因を示す。
+
+### 個人開発の次の一件
+[ChatGPTに任せるべきはコードより「次の1件」だった](https://zenn.dev/kafka2306/articles/chatgpt-multiproject-autonomy)：実装量でなく次に解くべき仕事の選択を重視する。
+
+### 外部実装の互換性と判定根拠
+[「動く」と「使ってよい」を4状態に分ける](https://zenn.dev/kafka2306/articles/2026-08-14-05-compatibility-is-not-validation)：実行可能性と採用判断を区別する。
+
+### 成果物を仕事の証拠にする
+[成果物が仕事の証拠になるまで](https://zenn.dev/kafka2306/articles/2026-08-13-02-how-people-compress-a-person)：成果物から任せられる仕事を説明する。
+
+### エージェント向けのフォルダ整理
+[AIエージェントのためのディレクトリ管理指針](https://zenn.dev/kafka2306/articles/5c21f4d010baeb)：必要な情報へ到達できる構造にする。
+
+### エージェント向け運用基盤
+[agent-resources (agr) の設計思想](https://zenn.dev/kafka2306/articles/9f9997babac335)：エージェント共通の資源を整理し、利用側の重複を減らす。
