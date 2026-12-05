@@ -54,6 +54,11 @@ description = "Read-only checkout guard before an authorized Orca write"
 raw_args = true
 run = "uv run --no-project --python 3.12 skills/autocatalyze/scripts/orca-preflight.py"
 
+[tasks.handoff]
+description = "Pass one approved work item to an available coding CLI"
+raw_args = true
+run = "uv run --no-project --python 3.12 skills/autocatalyze/scripts/handoff.py"
+
 [tasks.comfy-submit]
 description = "Submit an API-format workflow to an authorized ComfyUI endpoint"
 usage = '''
