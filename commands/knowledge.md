@@ -32,6 +32,23 @@ mise run vault-install
 
 その他の形式・意味の契約：[JSON Schema 2020-12](https://json-schema.org/draft/2020-12)（構造） · [W3C PROV-O](https://www.w3.org/TR/prov-o/)（来歴） · [DCAT 3](https://www.w3.org/TR/vocab-dcat-3/)（カタログ） · [SKOS](https://www.w3.org/TR/skos-reference/)（概念） · [dbt Sources](https://docs.getdbt.com/docs/build/sources)（データ依存） · [Obsidian Properties](https://obsidian.md/help/properties)（保管庫の属性）。案件の採用形式だけを使う。
 
+## データ処理方式の選定
+
+目的と読み書きの頻度、必要な同時実行、データ量、RAM・SSDの余力を先に定める。既存の正本と実行方式で足りるなら追加しない。保存形式・実行エンジン・変換管理・実装言語は別々に選ぶ。
+
+| 条件 | 選定候補と公式根拠 |
+| --- | --- |
+| 単純な取得・変換・差分更新 | 既存CLI、SQL、逐次処理で足りるならDBや変換管理ツールを追加しない。既存のキー・更新識別子で訂正も扱う |
+| ローカルの永続保存、キー検索、細かな更新 | SQLite。多数の同時書込やネットワーク越しの共有DBが必要ならクライアント・サーバー型も比較する。[Appropriate Uses](https://www.sqlite.org/whentouse.html) |
+| 大きな範囲の集計・結合・分析 | DuckDB。組込み型の列指向分析エンジンであり、細かな更新・大量の同時小規模クエリが中心なら他方式も比較する。[Why DuckDB](https://duckdb.org/why_duckdb) |
+| 既存Parquetの列・条件を絞った分析、交換・配布 | Parquetを直接読み、不要な複製を作らない。Parquetは保存形式であり実行エンジンではない。[File Formats](https://duckdb.org/docs/2.0/guides/performance/file_formats) |
+| 同一データへの反復分析、結合の多いSQL | DuckDBの永続テーブルを候補にする。統計情報と読み込み済みデータを利用できる一方、取り込み時間・保存容量・正本の重複を考慮する。上記File Formats参照 |
+| 複数の変換モデルの依存関係・選択実行・増分管理 | 既存dbtを維持、または管理負担の純減が見込める場合だけ採用する。単純なSQLに追加しない。増分は更新条件・一意キー・訂正の扱いを定める。[ref()](https://docs.getdbt.com/reference/dbt-jinja-functions/ref) · [Incremental Models](https://docs.getdbt.com/docs/build/incremental-models) |
+
+RAM制約がある場合は、読み込む列・行、再計算範囲、結合・整列等の中間状態、同時実行を減らす順に検討する。DuckDBでは `threads`、`memory_limit`、SSD上の `temp_directory`、順序が不要な入出力の `preserve_insertion_order = false` を候補とする。固定値を全案件に強制せず、メモリ上限はプロセス全体の厳密な上限ではなく、退避不能な処理もあることを考慮する。[Tuning Workloads](https://duckdb.org/docs/2.0/guides/performance/how_to_tune_workloads)。既存の実行結果と制約から判断し、性能の未観測値を保証しない。
+
+dbtは変換の管理層であり、同じSQLを同じエンジンで実行するだけではピークRAM削減を保証しない。言語変更より先に処理量・データ構造・アルゴリズムを見直す。既知の適用条件は再利用し、未掲載の条件や導入版の相違が判断を変える場合だけ公式資料へ戻る。
+
 ## 知識の検索・整形・変換
 
 | 操作 | 定義済みの入口 |
@@ -42,7 +59,7 @@ mise run vault-install
 | Obsidianの属性・リンク・一覧 | [Properties](https://obsidian.md/help/properties) · [Tags](https://obsidian.md/help/tags) · [Links](https://obsidian.md/help/links) · [Bases](https://obsidian.md/help/bases)。CLI未導入なら既存Markdownを直接読む |
 | Obsidian拡張 | [公式プラグイン台帳](https://github.com/obsidianmd/obsidian-releases/blob/master/community-plugins.json) · [配布契約](https://github.com/obsidianmd/obsidian-releases#community-plugins) · [対応版](https://docs.obsidian.md/Reference/Versions) |
 | 知識の意味と来歴 | [Foundry Ontology](https://www.palantir.com/docs/foundry/ontology/overview/) · [Data Lineage](https://www.palantir.com/docs/foundry/data-lineage/overview/)：採用環境のオブジェクト・リンク・来歴を使う |
-| データ変換 | `dbt ls --select SELECTOR`（対象の列挙）、`dbt run --select SELECTOR`（モデル実体化）、`dbt docs generate`（成果物生成）。[CLI](https://docs.getdbt.com/reference/dbt-commands) · [ref()](https://docs.getdbt.com/reference/dbt-jinja-functions/ref) |
+| dbt採用案件の操作 | `dbt ls --select SELECTOR`（対象の列挙）、`dbt run --select SELECTOR`（モデル実体化）、`dbt docs generate`（成果物生成）。[CLI](https://docs.getdbt.com/reference/dbt-commands) · [ref()](https://docs.getdbt.com/reference/dbt-jinja-functions/ref) |
 | 形式変換 | `pandoc input.md -o output.docx`（[公式仕様](https://pandoc.org/MANUAL.html)）。出力形式に必要な依存は利用先で管理 |
 | 構造データの入出力 | [Pydantic](https://pydantic.dev/docs/validation/latest/get-started/)：採用モデルの `model_validate` / `model_dump` を入出力契約として使う。独立した検証工程は作らない |
 | 命名 | [Microsoft Naming Conventions](https://learn.microsoft.com/en-us/dotnet/standard/design-guidelines/general-naming-conventions)。対象言語・データモデルの公開契約を優先 |

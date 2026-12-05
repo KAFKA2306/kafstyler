@@ -11,6 +11,8 @@ tags:
 
 ## 知識とデータ
 [知識・OKF・Vault・データ変換](commands/knowledge.md)。
+### データ処理方式の選定
+[保存形式・実行エンジン・変換管理の採否](commands/knowledge.md#データ処理方式の選定)。
 ### 知識の検索・整形・変換
 [検索・変換](commands/knowledge.md#知識の検索整形変換)。
 
