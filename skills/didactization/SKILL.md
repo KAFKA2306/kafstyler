@@ -9,13 +9,11 @@ description: "研究・失敗・記事から再利用できる原則を導き、
 
 ## 判断の根拠
 
-[MISSION](../../MISSION.md) を目的、[AGENTS.md](../../AGENTS.md) を共通規約とする。
-
 - [使命・評価・執筆](../../bibles/mission-eval-writing.md)：Schönの振り返りから経験の前提を抽出し、imozの文章編集ガイド、GOV.UKのcontent design、George Mason UniversityのWhite Papers、NISTの著者指針を文書の種類に応じて使う。
 - [知識とデータ](../../bibles/knowledge-and-obsidian.md)：Diátaxisで学習・実践・参照・理解の目的を区別し、PROV-Oの原理で知見の来歴を保持する。
 - [設計とUI](../../bibles/design-and-ui.md)：利用者の情報需要とNN/gの見出しによる情報探索の原理から構成を決める。
 
-その他は [聖典台帳](../../BIBLES.md) の該当原典を適用条件と限界に応じて参照する。原典は共通規約を上書きしない。
+その他は [聖典台帳](../../BIBLES.md) の該当原典を適用条件と限界に応じて参照する。
 
 ## 発見を汎用原則に変える
 

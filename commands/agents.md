@@ -9,7 +9,7 @@ tags:
 
 | 対象 | 実行入口・契約 |
 | --- | --- |
-| Kafstyler | [既存7 Skills](../AGENTS.md#スキルの役割)と[各CLIへの導入](../README.md#プラグインの使い方) |
+| Kafstyler | [既存7 Skills](../MISSION.md#7-skillsの役割)と[各CLIへの導入](../README.md#プラグインの使い方) |
 | 共通配布 | `mise run skills-export --output PATH`：[導入手順](../README.md#プラグインの使い方)。標準Agent SkillsとGemini Apps用ZIPを生成する。Muse Code・Orca・他ハーネスの配置は公式仕様に従う |
 | 外部Skill | [Agent Skills仕様](https://agentskills.io/specification)：SKILL.mdと必要時のscripts・references・assets |
 | ツール接続 | [MCP Tools](https://modelcontextprotocol.io/specification/2025-11-25/server/tools)：認可済みサーバーのtools/list・tools/call、宣言済み入出力 |

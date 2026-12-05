@@ -9,13 +9,11 @@ description: "重要な仮説・方式・設計を一次資料・実物・対立
 
 ## 判断の根拠
 
-[MISSION](../../MISSION.md) を目的、[AGENTS.md](../../AGENTS.md) を共通規約とする。
-
 - [かふかの原典](../../bibles/kafka-zenn.md)：Crash-Driven Developmentの失敗条件、判断箇所の増加、実行可能性と採用可否の違いから反例を探す。
 - [使命・評価・執筆](../../bibles/mission-eval-writing.md)：Argyris・登大遊に基づき前提を問い、Huangほか・Bisbeeほか・AAPORに基づき独立した根拠、観測と合成回答の違い、調査の限界を考慮する。
 - [エージェント設計](../../bibles/agents-and-orca.md)：停止・監督・冪等性の原理から権限、途中失敗、二重反映の反例を考える。
 
-その他は [聖典台帳](../../BIBLES.md) の該当原典を適用条件と限界に応じて参照する。原典は共通規約を上書きしない。
+その他は [聖典台帳](../../BIBLES.md) の該当原典を適用条件と限界に応じて参照する。
 
 ## 反証手順
 

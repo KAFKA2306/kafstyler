@@ -9,14 +9,12 @@ description: "不要なコード・文書・規則・ジョブ・重複機能・
 
 ## 判断の根拠
 
-[MISSION](../../MISSION.md) を目的、[AGENTS.md](../../AGENTS.md) を共通規約とする。
-
 - [かふかの原典](../../bibles/kafka-zenn.md)：判断箇所と重複を減らし、ディレクトリ・共通資源を必要な情報へ到達できる構造にする。
 - [使命・評価・執筆](../../bibles/mission-eval-writing.md)：AdamsほかとYAGNIに基づき追加より減算を検討し、現在必要な能力を保つ。
 - [開発の原理](../../bibles/dev-infra-and-3d.md)：UNIXの責務分離とGoogle SREのToil削減から統合・移管・廃止を判断する。
 - [知識とデータ](../../bibles/knowledge-and-obsidian.md)：GOV.UKの情報退役とPROV-Oの来歴の原理から後継への到達経路と残す情報を決める。
 
-その他は [聖典台帳](../../BIBLES.md) の該当原典を適用条件と限界に応じて参照する。原典は共通規約を上書きしない。
+その他は [聖典台帳](../../BIBLES.md) の該当原典を適用条件と限界に応じて参照する。
 
 ## 廃止手順
 
