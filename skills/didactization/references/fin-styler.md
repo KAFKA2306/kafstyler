@@ -44,7 +44,7 @@ GFM表の項目セル末尾に `<!-- fin:role=役割 -->` を付ける。
 
 ### Exhibit 1: Net income
 
-当期の絶対額でウォーターフォール：revenue → component（表順）→ 差額 → profit。
+当期のウォーターフォール：売上高（revenue）→ 収益・費用（component、表順）→ 差額 → 最終利益（profit）。
 
 差額 = profit − revenue − Σ(component)。
 
@@ -56,13 +56,13 @@ GFM表の項目セル末尾に `<!-- fin:role=役割 -->` を付ける。
 
 ### Exhibit 3: Cash flow
 
-ウォーターフォール：opening → operating → investing → financing → other → 差額 → closing。当期を表示する。比較期も同式とし、現金等の範囲を揃える。
+当期のウォーターフォール：opening → operating → investing → financing → other → 差額 → closing。比較期も同じ式を使い、現金等の範囲を揃える。
 
 差額 = closing − opening − operating − investing − financing − Σ(other)。
 
 ### 描画
 
-- subtotal・detail は集計しない。非ゼロの差額は「Difference」（差額）として図内に表示し、他項目に帰属させない。
+- subtotal・detail は集計しない。差額があれば「Difference」（差額）として独立表示する。
 - ゼロ線を示す。[共通デザイン規約](../../../AGENTS.md#色彩デザインuiの実装契約)に従う。
 - 見出しは Exhibit 番号と財務指標名のみ（Exhibit 1 は profit の名称）。表示語彙は投資銀行の顧客向け資料と原資料の財務用語および通常の訳語に限る。
 
@@ -70,7 +70,7 @@ GFM表の項目セル末尾に `<!-- fin:role=役割 -->` を付ける。
 
 ## 自動生成
 
-表を入力にLLM消費0トークンで3図を生成する。企業別処理を設けず、同一入力・同一規則で同一結果を返す。ファイル単位の差分ビルドとする。描画不能なら表を残して原因を示す。
+財務3表から共通の処理で3図を生成する。LLMは使わない（0トークン）。同じ入力と規則から同じ図を生成し、変更したファイルだけ処理する。生成できない場合は表を残し、原因を示す。
 
 実装には採用時点の直近半年に安定版が更新された、広く使われるOSSを用いる。図形式の変更には直近半年の投資銀行の顧客向け資料で複数の採用実績を要する。
 
