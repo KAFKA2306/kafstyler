@@ -13,62 +13,11 @@ Kafstylerは、Claude Code・Codex・Antigravity CLIなどのAIエージェン�
 
 一人の構想を、AIや端末が変わっても継続する知能機関へ変えることを目指します。既存の起動基盤と組み合わせ、認可された使命の範囲で次の仕事を見つけ、成果を積み上げます。
 
-[できること](#kafstylerが変えること) · [7 Skills](#7-skillsが連関して成果を出す) · [利用例](#成果から使い方を選ぶ) · [まず一件試す](#まず一件試す) · [導入する](#プラグインの使い方)
+[できること](#kafstylerが変えること) · [利用例](#成果から使い方を選ぶ) · [まず一件試す](#まず一件試す) · [導入する](#プラグインの使い方)
 
 ## Kafstylerが変えること
 
-| よくある課題 | 導入後の仕事の進め方 |
-| --- | --- |
-| AIを交代するたびに説明し直す | MISSION・Issue・Git・公開先を参照して仕事を再開する |
-| 指示された変更ばかり繰り返す | 本質的な問題を捉え直し、価値の高い改善を選ぶ |
-| 複数のAIが同じ仕事を進めてしまう | 正本を統一し、書き込みを直列化する |
-| 案件が増えるほど運用費用が増える | OS・CLIが差分を扱い、AIは判断に集中する |
-| 機能追加のたびに運用が複雑になる | 旧方式・重複処理・不要な仕組みを廃止する |
-
-個々のAIの能力を高めるだけでなく、担当を交代できること、知見を再利用できること、規模が拡大しても運用負荷を抑えられることを重視します。[MISSION](MISSION.md)に目指す成果を示しています。
-
-## 7 Skillsが連関して成果を出す
-
-autocatalyzeが仕事を統括し、必要な専門判断だけを他のSkillへ渡します。全Skillを一律に起動する必要はありません。
-
-```mermaid
-flowchart TD
-    E["定時・イベント・新しい課題・再開"] --> A["autocatalyze：案件選定・実行"]
-    A -.-> R["reconceptualize：問題と目的"]
-    A -.-> C["canonicalize：正本"]
-    A -.-> J["adjudicate：採否"]
-    A -.-> D["disprove：反証"]
-    A -.-> T["didactization：知識"]
-    A -.-> X["decommission：廃止"]
-    A --> P["実装・公開・知識の蓄積"]
-    P --> E
-```
-
-| Skill | どんなときに使うか |
-| --- | --- |
-| [autocatalyze](skills/autocatalyze/SKILL.md) | 次の仕事を選び、実装・制作・公開まで進める |
-| [reconceptualize](skills/reconceptualize/SKILL.md) | 本当に解くべき問題や目的を見直す |
-| [canonicalize](skills/canonicalize/SKILL.md) | 複数担当が共有する正本・意味・識別子・出典を統一する |
-| [adjudicate](skills/adjudicate/SKILL.md) | 方式やモデルを費用・品質・制約から比較し、採否を決める |
-| [disprove](skills/disprove/SKILL.md) | 仮説や設計が成立しない条件を探す |
-| [didactization](skills/didactization/SKILL.md) | 調査や失敗から再利用できる知見を抽出し、教材や文章にする |
-| [decommission](skills/decommission/SKILL.md) | 必要な能力と情報を守り、不要な仕組みを廃止する |
-
-## 常時稼働と大規模運用
-
-### MISSION駆動・Issue駆動
-
-[MISSION](MISSION.md)は目的、Issueは仕事、Gitは実装の変更、公開先は成果の正本です。別の担当やセッションでも既存の正本を使い、会話を最初から説明し直さずに続けられる運用を目指します。
-
-### 外部ツールで回す日常保守
-
-定時起動・差分取得・整形などの定型処理はOSや外部標準ツールに任せます。変化のない日常保守では不要なLLM起動を避け、定型判断と難しい判断は必要な計算資源に分けます。探索や制作は日常保守と区別します。
-
-Kafstyler自体は常駐サービスではありません。既存のスケジューラーや[Orca](COMMANDS.md#orcaの操作契約)などの起動基盤と組み合わせます。権限・費用・書き込み担当・停止条件は[共通規約](AGENTS.md)に従います。
-
-### 知識と仕組みを育てる
-
-canonicalizeが正本と引き継ぎを整え、didactizationが発見を別案件でも使える知識に変え、decommissionが役割を終えた仕組みを減らします。新しいモデルや外部ツールも、既存の役割に合わせて置換できます。
+[目的と成功条件](MISSION.md)・[7 Skillsの役割](MISSION.md#7-skillsの役割)。Kafstylerは常駐サービスではなく、既存のスケジューラーや[Orca](COMMANDS.md#orcaの操作契約)などと組み合わせます。
 
 ## 成果から使い方を選ぶ
 
@@ -158,9 +107,7 @@ Claude Codeは `claude plugin update kafstyler@kafka-agent-tools`、Codexは `co
 
 ## 実行基盤と外部資源
 
-共通タスクの入口はmiseです。Kafstylerの配置先で既知の操作は `mise run TASK ARGS`、未知なら `mise tasks` を使います。Pythonの実行・環境・依存管理にはuvを使います。
-
-既存の公式Skill・CLI・テンプレートを優先し、複製しません。操作契約が必要なときは[実行索引](COMMANDS.md)、判断原理が必要なときは[BIBLES](BIBLES.md)を参照します。個別設定は案件の正本に置きます。
+共通タスクは `mise tasks` で一覧表示し、`mise run TASK` で実行します。詳細は[実行契約](COMMANDS.md)。
 
 ## ミッション・聖典・作業規約
 

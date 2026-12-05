@@ -45,4 +45,4 @@ tags:
 
 ## MISSION起点のIssue駆動
 
-MISSIONは目指す成果、Issueは解く問題、Gitコミットは実装、利用結果は成果とする。案件選定、再開、実行の具体的な手順は[共通作業規約](AGENTS.md#missionとissueの運用)に従う。一次資料は[聖典台帳](BIBLES.md)から参照する。
+案件選定、再開、実行の手順は[共通作業規約](AGENTS.md#missionとissueの運用)に従う。一次資料は[聖典台帳](BIBLES.md)から参照する。
