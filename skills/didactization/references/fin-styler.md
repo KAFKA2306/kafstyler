@@ -19,7 +19,7 @@ tags:
 
 ## Markdownのデータ契約
 
-GFM表の項目セル末尾に `<!-- fin:role=役割 -->` を付け、項目名の表記に依存せず図を生成できるようにする。例：`売上高 <!-- fin:role=revenue -->`。
+Markdown表の項目セル末尾に `<!-- fin:role=役割 -->` を付け、項目名の表記に依存せず図を生成できるようにする。例：`売上高 <!-- fin:role=revenue -->`。
 
 | 表 | 役割 |
 | :--- | :--- |
@@ -54,4 +54,4 @@ OSSは採用時点の直近半年に安定版が更新され、広く利用さ�
 
 ## 公式資料
 
-[GFMの表](https://github.github.com/gfm/#tables-extension)・[Plotly.js: Waterfall](https://plotly.com/javascript/waterfall-charts/)・[Plotly.js: Layout](https://plotly.com/javascript/reference/layout/#layout-barmode)
+[Plotly.js: Waterfall](https://plotly.com/javascript/waterfall-charts/)・[Plotly.js: Layout](https://plotly.com/javascript/reference/layout/#layout-barmode)
