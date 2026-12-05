@@ -46,3 +46,5 @@ Markdownには表だけを書く。ビューが同じ数式で3図を描画す�
 OSSは採用時点の直近半年に安定版が更新され、広く利用されるものに限る。図形式の変更には直近半年の投資銀行の顧客向け資料で複数の採用実績を要する。
 
 [実例・出典](https://github.com/KAFKA2306/kafstyler/blob/6252511b225e9617d518db17a31f0c0dbcc0525b/skills/didactization/references/fin-styler.md#実例anthropic)
+
+[GitHub Flavored Markdown](https://github.github.com/gfm/#tables-extension)・[Marked](https://marked.js.org/using_pro)・[Plotly.js: Waterfall](https://plotly.com/javascript/waterfall-charts/)・[Plotly.js: Layout](https://plotly.com/javascript/reference/layout/#layout-barmode)・[DOMPurify](https://github.com/cure53/DOMPurify)
