@@ -9,7 +9,7 @@ tags:
 
 **一度の指示を、継続する成果へ。**
 
-Kafstylerは、Claude Code・Codex・Antigravity CLIなどのAIエージェントに、問題の発見から案件選定、実装、公開、知識の蓄積までを任せる7 Skillsです。
+Kafstylerは、Codex・Antigravity CLIなどのAIエージェントに、問題の発見から案件選定、実装、公開、知識の蓄積までを任せる7 Skillsです。
 
 一人の構想を、AIや端末が変わっても継続する知能機関へ変えることを目指します。既存の起動基盤と組み合わせ、認可された使命の範囲で次の仕事を見つけ、成果を積み上げます。
 
@@ -45,14 +45,6 @@ Kafstylerは、Claude Code・Codex・Antigravity CLIなどのAIエージェン�
 特定の判断だけを任せるなら、データの統合にはcanonicalize、方式の比較にはadjudicate、不要な仕組みの整理にはdecommissionを直接選べます。
 
 ## プラグインの使い方
-
-### Claude Code
-
-```sh
-claude plugin install kafstyler --marketplace KAFKA2306/agent-resources --scope user
-```
-
-[配布元](https://github.com/KAFKA2306/agent-resources/blob/main/.claude-plugin/marketplace.json)
 
 ### Codex
 
@@ -99,11 +91,11 @@ main上の配布対象の変更でGitHub Actionsが `mise run skills-export` を
 
 ### 依頼を送って使う
 
-Claude Codeでは `/kafstyler:autocatalyze`、Codexでは `$autocatalyze`、Antigravity CLIでは `/autocatalyze` を使う。
+Codexでは `$autocatalyze`、Antigravity CLIでは `/autocatalyze` を使う。
 
 ### プラグインの更新
 
-Claude Codeは `claude plugin update kafstyler@kafka-agent-tools`、Codexは `codex plugin marketplace upgrade kafstyler` を使う。
+Codexは `codex plugin marketplace upgrade kafstyler` を使う。
 
 ## 実行基盤と外部資源
 

@@ -77,7 +77,6 @@ mise run vault-install
 | 外部Skill | [Agent Skills仕様](https://agentskills.io/specification)：SKILL.mdと必要時のscripts・references・assets |
 | ツール接続 | [MCP Tools](https://modelcontextprotocol.io/specification/2025-11-25/server/tools)：認可済みサーバーのtools/list・tools/call、宣言済み入出力 |
 | HTTP API | [OpenAPI](https://spec.openapis.org/oas/latest.html)：対象サービスの採用版とoperationId・入力・認証 |
-| Claude Code | [Skills](https://code.claude.com/docs/en/skills) · [Hooks](https://code.claude.com/docs/en/hooks) · [Agent SDK](https://code.claude.com/docs/en/agent-sdk) |
 | Codex | [プラグイン](https://developers.openai.com/plugins/build/plugins) · [Skills](https://learn.chatgpt.com/docs/build-skills) |
 | Antigravity | [CLI](https://antigravity.google/docs/getting-started?tab=cli) · [Headless](https://antigravity.google/docs/cli/headless/) |
 | Orca | [接続入口](#orcaの操作契約) · [CLI](https://orca.dev/docs/cli/reference) · [Skills](https://orca.dev/docs/cli/skills)。導入済みなら `orca skills get orchestration --full` で契約を取得 |
@@ -108,11 +107,6 @@ mise run vault-install
 
 | 操作 | 定義済みの入口 |
 | --- | --- |
-| Claude Codeの対話・再開 | `claude -p "TASK"`（単発）、`claude --resume SESSION_ID`（既存）。[公式コマンド](https://code.claude.com/docs/en/commands#all-commands) |
-| Claude Codeの目標・常駐 | `/goal` · `/loop` · `/bg`。セッション内とクラウド実行を区別。[Goal](https://code.claude.com/docs/en/goal) · [Loop](https://code.claude.com/docs/en/scheduled-tasks) · [Agent view](https://code.claude.com/docs/en/agent-view) |
-| Claude Codeの受付・PR | [Routines](https://code.claude.com/docs/en/routines) · [Desktop scheduled tasks](https://code.claude.com/docs/en/desktop-scheduled-tasks) · [Claude Ship](https://code.claude.com/docs/ja/claude-ship)（`/ship`・`/steward` は [対応版の仕様](https://code.claude.com/docs/ja/ship-command)）。main一本に反する自動PR経路は採用しない |
-| Claude拡張 | [Plugin作成](https://code.claude.com/docs/en/plugins/create) · [Hooks](https://code.claude.com/docs/en/hooks) · [公式Skillマーケット](https://github.com/anthropics/claude-plugins-official)。イベント・権限・入出力はマニフェスト正本に従う |
-| Claude Managed Agents | [Overview](https://platform.claude.com/docs/en/managed-agents/overview) · [Scheduled deployments](https://platform.claude.com/docs/en/managed-agents/scheduled-deployments) · [Memory](https://platform.claude.com/docs/en/managed-agents/memory)。既存セッション・権限・保存先を指定 |
 | Codexの起動・再開 | `codex exec "TASK"`（単発）、`codex resume SESSION_ID`（既存）。[CLI](https://developers.openai.com/codex/cli/) · [Hooks](https://learn.chatgpt.com/docs/hooks) · [Plugin commands](https://learn.chatgpt.com/docs/developer-commands#codex-plugin) |
 | Codex・ChatGPTの長期作業 | [Goals](https://developers.openai.com/cookbook/examples/codex/using_goals_in_codex) · [Codex Cloud](https://learn.chatgpt.com/docs/cloud) · [Scheduled tasks](https://learn.chatgpt.com/docs/automations) · [Dots](https://learn.chatgpt.com/docs/dots/tasks-and-memory)。採用環境でのみ利用 |
 | OpenAIの非同期API | [Agents API sessions](https://developers.openai.com/api/docs/guides/agents-api/sessions) · [Automations](https://developers.openai.com/api/docs/guides/agents-api/sessions/automations) · [Session webhooks](https://developers.openai.com/api/docs/guides/agents-api/sessions/webhooks) · [Errors](https://developers.openai.com/api/docs/guides/agents-api/errors) · [Responses background mode](https://developers.openai.com/api/docs/guides/background)。既存IDと認可を再利用 |
