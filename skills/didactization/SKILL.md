@@ -34,7 +34,7 @@ description: "研究・失敗・記事から再利用可能な原則を導き、
 
 ## 定型出力
 
-- 企業の決算・財務分析は [財務諸表の固定表示仕様](references/financial-statements.md) に従う。
+- 企業の決算・財務分析は [財務3表の書き方](references/financial-statements.md) に従う。
 
 ## 原意を守る推敲
 
