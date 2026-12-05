@@ -15,6 +15,8 @@ tags:
 - [W3C・DCAT 3](https://www.w3.org/TR/vocab-dcat-3/)：データセットとその配布形態を区別する。
 
 ## データの設計と保守
+- [Graefe・Query Evaluation Techniques for Large Databases（1993）](https://doi.org/10.1145/152610.152611)：結合・集計・ソートの実行方式、逐次処理、分割、並列処理とメモリ配分をデータ量・資源制約に応じて選ぶ。
+- [Aggarwal・Vitter・The Input/Output Complexity of Sorting and Related Problems（1988）](https://research.ibm.com/publications/the-inputoutput-complexity-of-sorting-and-related-problems)：外部ソート等では主記憶容量とブロック単位の入出力回数を考慮し、外部記憶との転送を減らす。
 - [Kimball Group・Grain](https://www.kimballgroup.com/data-warehouse-business-intelligence-resources/kimball-techniques/dimensional-modeling-techniques/grain/)：一行が表す事実の粒度を先に定める。
 - [Microsoft・Star schema guidance](https://learn.microsoft.com/en-us/power-bi/guidance/star-schema)：事実と分析軸を分離する。製品固有の操作ではなくモデル構造の原理を参照する。
 - [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.html)：公開契約の変更と互換性の意味を区別する。
