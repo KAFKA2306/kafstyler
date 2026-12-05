@@ -54,4 +54,4 @@ OSSは採用時点の直近半年に安定版が更新され、広く利用さ�
 
 ## 公式資料
 
-[GFMの表](https://github.github.com/gfm/#tables-extension)・[Plotly.js: Waterfall](https://plotly.com/javascript/waterfall-charts/)・[Plotly.js: Layout](https://plotly.com/javascript/reference/layout/#layout-barmode)・[DOMPurify](https://github.com/cure53/DOMPurify)
+[GFMの表](https://github.github.com/gfm/#tables-extension)・[Plotly.js: Waterfall](https://plotly.com/javascript/waterfall-charts/)・[Plotly.js: Layout](https://plotly.com/javascript/reference/layout/#layout-barmode)
