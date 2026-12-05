@@ -21,7 +21,8 @@ GFM表の項目セル末尾に `<!-- fin:role=役割 -->` を付ける。
 
 | 表 | 役割 | 意味 |
 | :--- | :--- | :--- |
-| PL | `component` | 重複しない収益・費用（複数可） |
+| PL | `revenue` | 売上高 |
+| PL | `component` | 売上高以外の重複しない収益・費用（複数可） |
 | PL | `subtotal` | 小計（複数可） |
 | PL | `profit` | 比較対象の最終利益 |
 | BS | `assets` | 資産合計 |
@@ -43,9 +44,9 @@ GFM表の項目セル末尾に `<!-- fin:role=役割 -->` を付ける。
 
 ### Exhibit 1: Net income
 
-ウォーターフォール：比較期 profit → component の前年差（表順）→ 差額 → 当期 profit。利益の帰属範囲を揃える。
+当期の絶対額でウォーターフォール：revenue → component（表順）→ 差額 → profit。
 
-差額 = 当期 profit − 比較期 profit − Σ(component の当期値 − 比較期値)。
+差額 = profit − revenue − Σ(component)。
 
 ### Exhibit 2: Balance sheet
 
@@ -81,7 +82,7 @@ Anthropic, PBC｜2026年Q3累計｜連結｜US GAAP｜百万ドル（USD M、四
 
 | 項目 | 2026-01-01〜09-30 | 2025-01-01〜09-30 |
 | :--- | ---: | ---: |
-| 売上高 <!-- fin:role=component --> | 33,242 | 2,545 |
+| 売上高 <!-- fin:role=revenue --> | 33,242 | 2,545 |
 | 営業費用 <!-- fin:role=component --> | -34,502 | -7,769 |
 | &emsp;うち計算資源・インフラ費 <!-- fin:role=detail --> | -18,808 | -4,381 |
 | 営業利益 <!-- fin:role=subtotal --> | -1,260 | -5,224 |
@@ -126,7 +127,7 @@ Anthropic, PBC｜2026年Q3累計｜連結｜US GAAP｜百万ドル（USD M、四
 
 | 項目 | 2026-04-01〜09-30 | 2025-04-01〜09-30 |
 | :--- | ---: | ---: |
-| 売上高 <!-- fin:role=component --> | 42,350 | 37,368 |
+| 売上高 <!-- fin:role=revenue --> | 42,350 | 37,368 |
 | 売上原価 <!-- fin:role=component --> | -20,380 | -17,766 |
 | 投資損益合計 <!-- fin:role=component --> | 17,258 | 39,267 |
 | &emsp;うちSVF事業 <!-- fin:role=detail --> | 7,056 | 34,155 |
