@@ -38,7 +38,6 @@ mise run vault-install
 
 | 条件 | 候補・公式根拠 |
 | --- | --- |
-| ローカルのキー検索・細かな更新 | [SQLite](https://www.sqlite.org/whentouse.html)。多数の同時書込・ネットワーク共有ならサーバー型も比較 |
 | 広範囲の集計・結合 | [DuckDB](https://duckdb.org/why_duckdb) |
 | 列の絞り込み・交換・配布 | [Parquet直接参照](https://duckdb.org/docs/current/guides/performance/file_formats)。反復分析・多数の結合ならDuckDB永続テーブルも比較し、取り込み・保存費用を考慮 |
 | 複雑な変換依存関係・増分管理 | [dbt](https://docs.getdbt.com/docs/build/incremental-models)。管理負担が減る場合だけ採用。増分は更新条件・一意キー・訂正を扱う |
