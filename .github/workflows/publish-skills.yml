@@ -6,7 +6,6 @@ on:
       - 'skills/**'
       - 'bibles/**'
       - 'commands/**'
-      - 'integrations/**'
       - 'AGENTS.md'
       - 'MISSION.md'
       - 'BIBLES.md'

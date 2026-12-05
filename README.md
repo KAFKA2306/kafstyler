@@ -64,7 +64,7 @@ flowchart TD
 
 定時起動・差分取得・整形などの定型処理はOSや外部標準ツールに任せます。変化のない日常保守では不要なLLM起動を避け、定型判断と難しい判断は必要な計算資源に分けます。探索や制作は日常保守と区別します。
 
-Kafstyler自体は常駐サービスではありません。既存のスケジューラーや[Orca](integrations/orca/README.md)などの起動基盤と組み合わせます。権限・費用・書き込み担当・停止条件は[共通規約](AGENTS.md)に従います。
+Kafstyler自体は常駐サービスではありません。既存のスケジューラーや[Orca](commands/agents.md#orcaの操作契約)などの起動基盤と組み合わせます。権限・費用・書き込み担当・停止条件は[共通規約](AGENTS.md)に従います。
 
 ### 知識と仕組みを育てる
 
@@ -120,7 +120,7 @@ agy plugin install https://github.com/KAFKA2306/kafstyler
 
 ### Orca
 
-[接続手順](integrations/orca/README.md)から既存のAgents・Skills・Automations・Botsを利用する。main一本・単一書き手を守る。
+[接続手順](commands/agents.md#orcaの操作契約)から既存のAgents・Skills・Automations・Botsを利用する。main一本・単一書き手を守る。
 
 ### Muse Code・Orca・その他のAgent Skills対応ハーネス
 

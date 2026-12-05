@@ -17,7 +17,7 @@ tags:
 | Claude Code | [Skills](https://code.claude.com/docs/en/skills) · [Hooks](https://code.claude.com/docs/en/hooks) · [Agent SDK](https://code.claude.com/docs/en/agent-sdk) |
 | Codex | [プラグイン](https://developers.openai.com/plugins/build/plugins) · [Skills](https://learn.chatgpt.com/docs/build-skills) |
 | Antigravity | [CLI](https://antigravity.google/docs/getting-started?tab=cli) · [Headless](https://antigravity.google/docs/cli/headless/) |
-| Orca | [接続入口](../integrations/orca/README.md) · [CLI](https://orca.dev/docs/cli/reference) · [Skills](https://orca.dev/docs/cli/skills)。導入済みなら `orca skills get orchestration --full` で契約を取得 |
+| Orca | [接続入口](#orcaの操作契約) · [CLI](https://orca.dev/docs/cli/reference) · [Skills](https://orca.dev/docs/cli/skills)。導入済みなら `orca skills get orchestration --full` で契約を取得 |
 | モデル候補の比較 | `mise run model-select --policy PATH`。利用先の設定を正本とする。候補比較は動的割当の一入力 |
 
 既存実行基盤の単一書き手・認可・再開条件を守る。製品ごとの常駐実装やコマンド構文を自作しない。
@@ -55,6 +55,11 @@ tags:
 | 代替基盤 | [Rex](https://www.superlogical.com/rex/docs/installation) · [agent-dispatchの既存実装](https://github.com/shotayagami/agent-dispatch/tree/2fee8ad4f8644a1e6849ea14cf39d3f614e28a86) · [Symphony](https://openai.com/index/open-source-codex-orchestration-symphony/)。役割の不足があるときだけ置換候補にする |
 
 ## Orcaの操作契約
+
+- 接続：SettingsでCLIを有効化し、Botsで認可済みGitHub Connectorを接続する。[公式手順](https://orca.dev/docs)
+- Skill導入：[共通配布](../README.md#プラグインの使い方)と[探索対象](https://orca.dev/docs/cli/skills#discovery-sources)に従い、CLIと配置を共有する。
+- Botの初回指示：KafstylerのAGENTS.md・MISSION.mdに従い、既存mainを一担当で使う。
+- 書込み前：`mise run orca-preflight --repo PATH`（[書込みガード](../skills/autocatalyze/scripts/orca-preflight.py)）。ローカル状態のみを制御し、別ホストとの排他は取得しない。
 
 | 操作 | 公式入口 |
 | --- | --- |

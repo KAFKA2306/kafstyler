@@ -89,7 +89,7 @@ def main():
     if not skill_files:
         raise RuntimeError("No canonical skills found")
     shared = list(COMMON)
-    for directory in ("bibles", "commands", "integrations"):
+    for directory in ("bibles", "commands"):
         shared.extend(p.relative_to(ROOT).as_posix() for p in sorted((ROOT / directory).rglob("*.md")))
     with tempfile.TemporaryDirectory(prefix=".kafstyler-export-", dir=output.parent) as temporary:
         stage = Path(temporary) / "export"
