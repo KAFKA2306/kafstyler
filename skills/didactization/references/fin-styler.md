@@ -54,4 +54,6 @@ OSSは採用時点の直近半年に安定版が更新され、広く利用さ�
 
 ## 公式資料
 
+投資銀行の語彙・図形式の実例：[Goldman Sachs Equity Research — Music in the Air（Exhibit 12–13）](https://www.goldmansachs.com/pdfs/insights/goldman-sachs-research/music-in-the-air-10-years-on/report.pdf#page=11)
+
 [Plotly.js: Waterfall](https://plotly.com/javascript/waterfall-charts/)・[Plotly.js: Layout](https://plotly.com/javascript/reference/layout/#layout-barmode)
