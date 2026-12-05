@@ -34,20 +34,16 @@ mise run vault-install
 
 ## データ処理方式の選定
 
-目的と読み書きの頻度、必要な同時実行、データ量、RAM・SSDの余力を先に定める。既存の正本と実行方式で足りるなら追加しない。保存形式・実行エンジン・変換管理・実装言語は別々に選ぶ。
+既存方式で足りるなら追加しない。保存形式・実行エンジン・変換管理・言語を分けて選ぶ。
 
-| 条件 | 選定候補と公式根拠 |
+| 条件 | 候補・公式根拠 |
 | --- | --- |
-| 単純な取得・変換・差分更新 | 既存CLI、SQL、逐次処理で足りるならDBや変換管理ツールを追加しない。既存のキー・更新識別子で訂正も扱う |
-| ローカルの永続保存、キー検索、細かな更新 | SQLite。多数の同時書込やネットワーク越しの共有DBが必要ならクライアント・サーバー型も比較する。[Appropriate Uses](https://www.sqlite.org/whentouse.html) |
-| 大きな範囲の集計・結合・分析 | DuckDB。組込み型の列指向分析エンジンであり、細かな更新・大量の同時小規模クエリが中心なら他方式も比較する。[Why DuckDB](https://duckdb.org/why_duckdb) |
-| 既存Parquetの列・条件を絞った分析、交換・配布 | Parquetを直接読み、不要な複製を作らない。Parquetは保存形式であり実行エンジンではない。[File Formats](https://duckdb.org/docs/2.0/guides/performance/file_formats) |
-| 同一データへの反復分析、結合の多いSQL | DuckDBの永続テーブルを候補にする。統計情報と読み込み済みデータを利用できる一方、取り込み時間・保存容量・正本の重複を考慮する。上記File Formats参照 |
-| 複数の変換モデルの依存関係・選択実行・増分管理 | 既存dbtを維持、または管理負担の純減が見込める場合だけ採用する。単純なSQLに追加しない。増分は更新条件・一意キー・訂正の扱いを定める。[ref()](https://docs.getdbt.com/reference/dbt-jinja-functions/ref) · [Incremental Models](https://docs.getdbt.com/docs/build/incremental-models) |
+| ローカルのキー検索・細かな更新 | [SQLite](https://www.sqlite.org/whentouse.html)。多数の同時書込・ネットワーク共有ならサーバー型も比較 |
+| 広範囲の集計・結合 | [DuckDB](https://duckdb.org/why_duckdb) |
+| 列の絞り込み・交換・配布 | [Parquet直接参照](https://duckdb.org/docs/current/guides/performance/file_formats)。反復分析・多数の結合ならDuckDB永続テーブルも比較し、取り込み・保存費用を考慮 |
+| 複雑な変換依存関係・増分管理 | [dbt](https://docs.getdbt.com/docs/build/incremental-models)。管理負担が減る場合だけ採用。増分は更新条件・一意キー・訂正を扱う |
 
-RAM制約がある場合は、読み込む列・行、再計算範囲、結合・整列等の中間状態、同時実行を減らす順に検討する。DuckDBでは `threads`、`memory_limit`、SSD上の `temp_directory`、順序が不要な入出力の `preserve_insertion_order = false` を候補とする。固定値を全案件に強制せず、メモリ上限はプロセス全体の厳密な上限ではなく、退避不能な処理もあることを考慮する。[Tuning Workloads](https://duckdb.org/docs/2.0/guides/performance/how_to_tune_workloads)。既存の実行結果と制約から判断し、性能の未観測値を保証しない。
-
-dbtは変換の管理層であり、同じSQLを同じエンジンで実行するだけではピークRAM削減を保証しない。言語変更より先に処理量・データ構造・アルゴリズムを見直す。既知の適用条件は再利用し、未掲載の条件や導入版の相違が判断を変える場合だけ公式資料へ戻る。
+RAM制約では処理対象・再計算・中間状態・同時実行を先に減らす。[DuckDBの調整](https://duckdb.org/docs/current/guides/performance/how_to_tune_workloads)：`threads`、`memory_limit`、`temp_directory`、順序不要時の `preserve_insertion_order = false`。メモリ上限はプロセス全体を保証せず、退避不能な処理もある。同じエンジン・SQLにdbtを加えるだけではRAM削減を保証しない。
 
 ## 知識の検索・整形・変換
 
