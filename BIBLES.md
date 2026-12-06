@@ -25,7 +25,7 @@ tags:
 - 除外：製品マニュアル、CLI・API・設定仕様、導入・障害修復手順、製品発表、個別案件・時点依存の報告。必要時は利用先の正本や公式資料を直接参照する。
 - 事例研究は、事例自体ではなく、適用条件を伴う再利用可能な判断原理を説明する原典に限る。
 - 同じ原典を別分野に複製しない。外部原典の手順を一律の実行義務にしない。
-- 新規採用は既存の原理を補う場合に限り、重複・用途を失った資料は削除する。
+- 同じ判断に使える資料は、適用条件と機構を説明する原著・体系的な教科書・標準を優先し、製品別の解説や重複した入門資料を置き換える。新規採用は既存の原理を補う場合に限る。
 
 ## 使命・評価・執筆
 
@@ -70,15 +70,14 @@ tags:
 - [Graefe・Query Evaluation Techniques for Large Databases（1993）](https://doi.org/10.1145/152610.152611)：結合・集計・ソートの実行方式、逐次処理、分割、並列処理とメモリ配分をデータ量・資源制約に応じて選ぶ。
 - [Aggarwal・Vitter・The Input/Output Complexity of Sorting and Related Problems（1988）](https://research.ibm.com/publications/the-inputoutput-complexity-of-sorting-and-related-problems)：外部ソート等では主記憶容量とブロック単位の入出力回数を考慮し、外部記憶との転送を減らす。
 - [Kimball Group・Grain](https://www.kimballgroup.com/data-warehouse-business-intelligence-resources/kimball-techniques/dimensional-modeling-techniques/grain/)：一行が表す事実の粒度を先に定める。
-- [Microsoft・Star schema guidance](https://learn.microsoft.com/en-us/power-bi/guidance/star-schema)：事実と分析軸を分離する。製品固有の操作ではなくモデル構造の原理を参照する。
+- [Kimball Group・Star Schemas and OLAP Cubes](https://www.kimballgroup.com/data-warehouse-business-intelligence-resources/kimball-techniques/dimensional-modeling-techniques/star-schema-olap-cube/)：測定事実と分析軸を分離し、粒度を保って結合する。
 - [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.html)：公開契約の変更と互換性の意味を区別する。
 - [GOV.UK・Retire outdated content](https://guidance.publishing.service.gov.uk/writing-to-gov-uk-standards/plan-manage-content/retire-content/)：用途を失った情報の退役と利用者への影響を扱う。
 
 ## エージェント設計
 
 ### 実行と停止
-- [Google Cloud・Choose a design pattern for your agentic AI system](https://docs.cloud.google.com/architecture/choose-design-pattern-agentic-ai-system)：単体から始め、固定順序・独立処理・専門分担・条件分岐・反復に必要な構成だけ選ぶ。
-- [Google Cloud・Graph Workflows in ADK](https://cloud.google.com/blog/topics/developers-practitioners/graph-workflows-in-adk-everything-you-need-to-know)：確定条件の分岐、依存関係、並列処理の合流、承認待ちと再開を実行基盤に委ねる。
+- [van der Aalstほか・Workflow Patterns（2003）](https://doi.org/10.1023/A:1022883727209)：逐次、分岐、並列、合流などの制御構造を実行基盤に依存せず選ぶ。
 - [Anthropic・Building effective AI agents](https://www.anthropic.com/research/building-effective-agents)：最小の構成から始め、決定的な手順と自律判断を分ける。
 - [Anthropic・Trustworthy agents in practice](https://www.anthropic.com/research/trustworthy-agents)：自律性と委任範囲を区別する。
 - [Chenほか・Knowing When to Stop: The Evidence-Action Gap in Coding Agents](https://arxiv.org/abs/2610.31895)：障害の証拠と再試行・引き継ぎの判断を結ぶ。
@@ -120,17 +119,18 @@ tags:
 ## 開発の原理
 
 - [McIlroy・Pinson・Tague・UNIX Time-Sharing System: Foreword（1978）](https://doi.org/10.1002/j.1538-7305.1978.tb02135.x)：小さな責務と組み合わせ可能な入出力を選ぶ。
+- [Parnas・On the Criteria to Be Used in Decomposing Systems into Modules（1972）](https://doi.org/10.1145/361598.361623)：処理順ではなく変更される設計判断を隠す境界で責務を分け、変更の波及を減らす。
 - [DORA・Trunk-based development](https://dora.dev/capabilities/trunk-based-development/)：長期分岐を避け、小さな変更を共通の主線へ統合する。
 - [Google SRE・Eliminating Toil](https://sre.google/workbook/eliminating-toil/)：反復的で永続的価値を生まない運用作業を減らす。
 
 ### 性能と資源管理
 
 - [Dean・Ghemawat・Performance Hints](https://abseil.io/fast/hints.html)：不要な計算・確保・コピーを省き、計算量とデータ局所性を改善する。主に単一バイナリを対象とする。
-- [Google・Performance Guide](https://abseil.io/fast/)：実運用の負荷と全体の便益を基準に最適化を選び、マイクロベンチマークの限界と計測費用を考慮する。
-- [Brendan Gregg・Performance Analysis Methodology](https://www.brendangregg.com/methodology.html)：利用状況・飽和・待ち時間からボトルネックを絞る。調査費用と改善の見込みも比較する。
+- [Amdahl・Validity of the Single Processor Approach to Achieving Large Scale Computing Capabilities（1967）](https://doi.org/10.1145/1465482.1465560)：固定した仕事量では改善できない部分が全体の高速化を制限する。並列化を無条件に増やさない。
+- [Brendan Gregg・Systems Performance 第2版（2020）](https://www.brendangregg.com/systems-performance-2nd-edition-book.html)：アプリ、OS、ハードウェアを横断し、利用率・飽和・エラー・待ち時間から資源制約と改善効果を考える。
 - [Arpaci-Dusseau夫妻・Operating Systems: Three Easy Pieces](https://pages.cs.wisc.edu/~remzi/OSTEP/)：仮想化・並行処理・永続化から資源の割当、寿命、競合、退避を理解する。
 - [Bryant・O'Hallaron・Computer Systems: A Programmer's Perspective](https://csapp.cs.cmu.edu/3e/perspective.html)：メモリ階層、局所性、計算とI/Oのコストからデータ表現と処理方式を選ぶ。
-- [Nethercoteほか・The Rust Performance Book: General Tips](https://nnethercote.github.io/perf-book/general-tips.html)：言語に依存しない性能改善の考え方を参照する。Rust固有の手法は利用先で判断する。
+- [Denning・The Working Set Model for Program Behavior（1968）](https://doi.org/10.1145/363095.363141)：アクセスの局所性と作業集合から必要な常駐資源と退避の関係を考える。単純な常駐量削減が高速化を保証するわけではない。
 
 ### ドメイン・型・境界
 
