@@ -137,6 +137,7 @@ tags:
 - [Bryant・O'Hallaron・Computer Systems: A Programmer's Perspective](https://csapp.cs.cmu.edu/3e/perspective.html)：メモリ階層、局所性、計算とI/Oのコストからデータ表現と処理方式を選ぶ。
 - [Denning・The Working Set Model for Program Behavior（1968）](https://doi.org/10.1145/363095.363141)：アクセスの局所性と作業集合から必要な常駐資源と退避の関係を考える。単純な常駐量削減が高速化を保証するわけではない。
 - [Nethercoteほか・The Rust Performance Book: General Tips](https://nnethercote.github.io/perf-book/general-tips.html)：言語に依存しない性能改善の考え方を参照する。Rust固有の手法は利用先で判断する。
+- [Nea・Memory policy](https://github.com/Agustin-Delgado/nea/blob/main/docs/memory.md)：必要な状態と実行資源を分け、活動状況に応じて低負荷化・休眠・解放を選ぶ事例。共有基盤、再開費用、失われる状態、必須の背景処理、物理メモリとコミット量の違いを考慮する。製品固有の手法と開発元の測定値は他環境に一般化しない。
 
 ### ドメイン・型・境界
 
