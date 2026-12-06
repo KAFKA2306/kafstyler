@@ -123,6 +123,15 @@ tags:
 - [DORA・Trunk-based development](https://dora.dev/capabilities/trunk-based-development/)：長期分岐を避け、小さな変更を共通の主線へ統合する。
 - [Google SRE・Eliminating Toil](https://sre.google/workbook/eliminating-toil/)：反復的で永続的価値を生まない運用作業を減らす。
 
+### 性能と資源管理
+
+- [Dean・Ghemawat・Performance Hints](https://abseil.io/fast/hints.html)：不要な計算・確保・コピーを省き、計算量とデータ局所性を改善する。主に単一バイナリを対象とする。
+- [Google・Performance Guide](https://abseil.io/fast/)：実運用の負荷と全体の便益を基準に最適化を選び、マイクロベンチマークの限界と計測費用を考慮する。
+- [Brendan Gregg・Performance Analysis Methodology](https://www.brendangregg.com/methodology.html)：利用状況・飽和・待ち時間からボトルネックを絞る。調査費用と改善の見込みも比較する。
+- [Arpaci-Dusseau夫妻・Operating Systems: Three Easy Pieces](https://pages.cs.wisc.edu/~remzi/OSTEP/)：仮想化・並行処理・永続化から資源の割当、寿命、競合、退避を理解する。
+- [Bryant・O'Hallaron・Computer Systems: A Programmer's Perspective](https://csapp.cs.cmu.edu/3e/perspective.html)：メモリ階層、局所性、計算とI/Oのコストからデータ表現と処理方式を選ぶ。
+- [Nethercoteほか・The Rust Performance Book: General Tips](https://nnethercote.github.io/perf-book/general-tips.html)：言語に依存しない性能改善の考え方を参照する。Rust固有の手法は利用先で判断する。
+
 ### ドメイン・型・境界
 
 - [Eric Evans・DDD Reference](https://www.domainlanguage.com/ddd/reference/)：業務概念をモデルに対応させ、不変条件を守る整合性境界を定める。
