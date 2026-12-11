@@ -27,19 +27,30 @@ jobs:
         with:
           ref: main
           persist-credentials: false
-      - uses: jdx/mise-action@v5
-      - name: Generate and publish
+      - name: Check release
+        id: release
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
           set -euo pipefail
           sha=$(git rev-parse HEAD)
-          tag="skills-$sha"
           existing=$(gh release list --limit 100 --json tagName --jq '.[].tagName')
-          if grep -Fxq "$tag" <<< "$existing"; then
-            exit 0
+          if ! grep -Fxq "skills-$sha" <<< "$existing"; then
+            echo "sha=$sha" >> "$GITHUB_OUTPUT"
           fi
+      - uses: jdx/mise-action@v5
+        if: steps.release.outputs.sha != ''
+      - name: Generate and publish
+        if: steps.release.outputs.sha != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_SHA: ${{ steps.release.outputs.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          sha="$SOURCE_SHA"
+          tag="skills-$sha"
           output="$RUNNER_TEMP/kafstyler-export"
           mise run skills-export --output "$output" --revision "$sha"
           (cd "$output" && zip -qr "$output/agent-skills.zip" agents)
