@@ -9,7 +9,7 @@ import subprocess
 import sys
 
 
-class GitError(Exception):
+class GitError(ValueError):
     pass
 
 

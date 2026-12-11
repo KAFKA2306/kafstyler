@@ -3,9 +3,9 @@ from __future__ import annotations
 
 import argparse
 import fcntl
-import json
 import os
 from pathlib import Path
+import runpy
 import shutil
 import signal
 import subprocess
@@ -38,12 +38,8 @@ def run(args: argparse.Namespace) -> int:
         except BlockingIOError:
             raise ValueError("this checkout already has a handoff in progress") from None
 
-        gate = subprocess.run(
-            [sys.executable, str(Path(__file__).with_name("orca-preflight.py")), "--repo", str(repo)],
-            check=False, text=True, capture_output=True,
-        )
-        state = json.loads(gate.stdout)
-        if gate.returncode:
+        state = runpy.run_path(str(Path(__file__).with_name("orca-preflight.py")))["inspect"](repo)
+        if state["status"] != "ready":
             raise ValueError("; ".join(state["reasons"]))
 
         if runner == "agy":
