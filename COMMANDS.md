@@ -22,14 +22,11 @@ tags:
 
 CLI検索では、採用版の上流checkoutを `OKF_ROOT` に指定し、Python 3.12とPyYAML 6.0.2はmiseタスク内でuvが管理する。初回導入時だけ上流を利用環境の外部資材ディレクトリへ取得し、`git -C "$OKF_ROOT" checkout --detach 527e81aff55992be21507e97004286789126f88c` で採用版を指定する。Kafstyler本体のブランチは変更しない。例：`mise run okf-scan ./vault --grep "topic"`。出力はJSON。入力はbundle rootと検索条件。
 
-**Knowledge Compiler 1.3.1**：[採用版README](https://github.com/GoogleCloudPlatform/knowledge-compiler/blob/52e0f4bd2a01f2dec55c380d9ed4b42d38ace7fe/README.md) · [CLI安定性契約](https://github.com/GoogleCloudPlatform/knowledge-compiler/blob/52e0f4bd2a01f2dec55c380d9ed4b42d38ace7fe/STABILITY.md)。実行にはmiseが管理するuvとPython 3.12を使い、上流の採用コミットをmise.tomlに固定する。単体CLIをホストへ明示的に導入する場合だけ以下を実行する（通常のmiseタスクには別途インストール不要）：
-
-```sh
-mise run vault-install
-```
+**Knowledge Compiler 1.3.1**：[採用版README](https://github.com/GoogleCloudPlatform/knowledge-compiler/blob/52e0f4bd2a01f2dec55c380d9ed4b42d38ace7fe/README.md) · [CLI安定性契約](https://github.com/GoogleCloudPlatform/knowledge-compiler/blob/52e0f4bd2a01f2dec55c380d9ed4b42d38ace7fe/STABILITY.md)。実行にはmiseが管理するuvとPython 3.12を使い、上流の採用コミットをmise.tomlに固定する。通常のmiseタスクには別途インストール不要。
 
 | 操作 | 共通タスク |
 | --- | --- |
+| 単体CLIの明示導入 | `mise run vault-install` |
 | 保管庫の初期化 | `mise run vault-init --target ./vault` |
 | 原資料の取り込み | `mise run vault-extract ./source.pdf --vault ./vault` |
 | 知識検索 | `mise run vault-query "topic" --vault ./vault --json` |
@@ -80,7 +77,7 @@ mise run vault-install
 | Codex | [プラグイン](https://developers.openai.com/plugins/build/plugins) · [Skills](https://learn.chatgpt.com/docs/build-skills) |
 | Antigravity | [CLI](https://antigravity.google/docs/getting-started?tab=cli) · [Headless](https://antigravity.google/docs/cli/headless/) |
 | Orca | [接続入口](#orcaの操作契約) · [CLI](https://orca.dev/docs/cli/reference) · [Skills](https://orca.dev/docs/cli/skills)。導入済みなら `orca skills get orchestration --full` で契約を取得 |
-| モデル候補の比較 | `mise run model-select --policy PATH`。利用先の設定を正本とする。候補比較は動的割当の一入力 |
+| モデル候補の比較 | [モデル選定](#モデル選定)：候補比較は動的割当の一入力 |
 
 既存実行基盤の単一書き手・認可・再開条件を守る。製品ごとの常駐実装やコマンド構文を自作しない。
 
@@ -171,7 +168,7 @@ KAFKA2306の制作では[design](https://github.com/KAFKA2306/design)の[AGENTS.
 
 - 明示指定がない限りライトモード。紺（ネイビー系）は全テーマ・全制作物で使用しない。利用者が明示したテーマ選択は尊重するが、紺色禁止は維持する。
 - 角丸・余白スケール・書体・影・操作寸法の具体値はトークン正本から取得する。無影・小さな角丸・抑制した余白で統一し、数値や色コードをKafstylerや利用先へ転記しない。粗いポインタの操作寸法にはdesignの共通タッチターゲットを使う。
-- 正本とこの契約が矛盾する場合は、認可範囲でdesignの正本・生成経路を先に修正する。利用先での独自パレットやフォールバックによる迂回を禁止する。上流修正が未認可・不能なら該当制作を止め、原因と再開条件を示す。
+- 導入先固有の色・テーマ・寸法等はその正本を更新する。designの正本とこの契約が矛盾する場合は、認可範囲でdesignの正本・生成経路を先に修正する。利用先での独自パレットやフォールバックによる迂回を禁止する。上流修正が未認可・不能なら該当制作を止め、原因と再開条件を示す。
 #### 色彩・デザイン・UIの実装契約
 
 視覚表現は利用者の目的達成に従属させる。[色彩・アクセシビリティの原典](BIBLES.md#色彩アクセシビリティデザインシステム)と導入先のデザイン正本を参照する。
@@ -183,8 +180,6 @@ KAFKA2306の制作では[design](https://github.com/KAFKA2306/design)の[AGENTS.
 - 減算：装飾、影、過剰な丸み・アニメーション、独自部品を追加する前に、削除・統合・標準HTML/CSS・既存部品を選ぶ。視覚的階層は意味構造・余白・配置・必要な境界で示す。
 - Web画面は、本文・表・リンクをまずHTMLで返す。事前に作れる画面は静的に生成し、リクエストごとに内容が変わる画面はサーバーで描画する。HTMLとCSSで足りる操作にJavaScriptは送らない。必要な場合も、操作する部品だけに読み込ませる。[Astro Islands](https://docs.astro.build/en/concepts/islands/)
 - 完成条件：Contract（型・Props・正本トークン）、State（利用可能・読込・空・失敗・利用不能・必要な未確認状態と遷移）、Accessibility（WCAG 2.2 AA・意味・操作）、Journey（利用者の主目的をキーボードを含む操作で完遂）の4層を実装契約とする。外観だけで完成としない。
-
-導入先固有の色・テーマ・寸法等はその正本を更新して適用する。上流と矛盾した値を利用先で上書きして隠さない。
 
 ### 制作・公開・情報収集の具体操作
 
@@ -206,16 +201,12 @@ KAFKA2306の制作では[design](https://github.com/KAFKA2306/design)の[AGENTS.
 
 ### 制作APIの入出力
 
-繰り返す操作はmiseで固定する。ComfyUIの投入は `mise run comfy-submit WORKFLOW.json`、履歴は `mise run comfy-history PROMPT_ID`、成果取得は `mise run comfy-output FILENAME SUBFOLDER TYPE DESTINATION`（ルート直下のSUBFOLDERは空文字）、Tripoの既存タスク照会は `mise run tripo-task TASK_ID`。秘密情報と接続先は利用環境から渡す。生成・ダウンロードは明示的な呼び出しに限る。
-
-GUIで保存したワークフローとAPI用の実行グラフを区別する。外部有料APIを呼ぶ操作は、対象案件で認可されたアカウント・費用・モデル・入力だけに限定する。
+生成・ダウンロードは明示的な呼び出しに限る。有料APIの生成・後処理は認可済みのアカウント・費用・モデル・入力で公式APIを直接使う。接続先・秘密は利用環境から渡す。
 
 | 操作 | 実行契約 |
 | --- | --- |
-| ComfyUIローカル実行 | API形式のグラフJSONを `POST /prompt` の `prompt` に渡す。返却された `prompt_id` で `GET /history/{prompt_id}` を取得し、出力のfilename/subfolder/typeで `GET /view` を呼ぶ。[公式ルート](https://github.com/Comfy-Org/docs/blob/main/ja/development/comfyui-server/comms_routes.mdx) · [公式例](https://github.com/Comfy-Org/docs/blob/main/ja/development/comfyui-server/api-examples.mdx) |
-| Tripo v3 | `POST /v3/files` で素材を登録、`POST /v3/generation/image-to-model` または `/v3/generation/multiview-to-model` で生成し、`GET /v3/tasks/{task_id}` で状態・成果URLを取得する。基点は `https://openapi.tripo3d.ai`、Bearer認証。HTTP成功とAPIの `code=0` を区別し、`status=success` の成果URLだけを利用する。[v3公式契約](https://developers.tripo3d.ai/en/docs/introduction) · [ライフサイクル](https://developers.tripo3d.ai/ja/docs/task-lifecycle) |
+| ComfyUIローカル実行 | 認可済み `COMFY_URL` を指定し、GUI保存形式と区別したAPI用グラフを `mise run comfy-submit WORKFLOW.json` → `mise run comfy-history PROMPT_ID` → `mise run comfy-output FILENAME SUBFOLDER TYPE DESTINATION` で処理する（ルート直下のSUBFOLDERは空文字）。API形式のグラフJSONを `POST /prompt` の `prompt` に渡す。返却された `prompt_id` で `GET /history/{prompt_id}` を取得し、出力のfilename/subfolder/typeで `GET /view` を呼ぶ。[公式ルート](https://github.com/Comfy-Org/docs/blob/main/ja/development/comfyui-server/comms_routes.mdx) · [公式例](https://github.com/Comfy-Org/docs/blob/main/ja/development/comfyui-server/api-examples.mdx) |
+| Tripo v3 | 既存タスクは `mise run tripo-task TASK_ID`（`TRIPO_API_KEY` は秘密管理から注入）。`POST /v3/files` で素材を登録、`POST /v3/generation/image-to-model` または `/v3/generation/multiview-to-model` で生成し、`GET /v3/tasks/{task_id}` で状態・成果URLを取得する。基点は `https://openapi.tripo3d.ai`、Bearer認証。HTTP成功とAPIの `code=0` を区別し、`status=success` の成果URLだけを利用する。[v3公式契約](https://developers.tripo3d.ai/en/docs/introduction) · [ライフサイクル](https://developers.tripo3d.ai/ja/docs/task-lifecycle) |
 | Tripo後処理 | 同じv3契約の `POST /v3/models/texture`、`/v3/models/convert`、`/v3/mesh/decimate`、`/v3/animations/rig`、`/v3/animations/retarget` を要件に応じて使う。対象のモデル・タスクIDを明示し、旧v2契約と混ぜない |
 
-実行は認可済みの `COMFY_URL` とAPI用グラフを指定して `mise run comfy-submit WORKFLOW` → `mise run comfy-history PROMPT_ID` → `mise run comfy-output FILENAME SUBFOLDER TYPE DESTINATION`。既存Tripoタスクの取得は `mise run tripo-task TASK_ID`（`TRIPO_API_KEY` は秘密管理から注入）。有料生成・後処理は認可済みの入力と費用で公式APIを直接利用する。
-
-契約を採用する案件では、実際に使用するモデル・ノード・API版・入力JSON・出力先を案件の正本に固定する。共通台帳は個別の生成設定を保持しない。
+使用するモデル・ノード・API版・入力JSON・出力先は案件の正本に固定する。
