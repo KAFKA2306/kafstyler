@@ -39,11 +39,10 @@ function choose(data,names){
     fail(!entries.has(model.id)||JSON.stringify(entries.get(model.id))===JSON.stringify(model),'Duplicate ID');
     entries.set(model.id,model);
   }
-  const rows=[...entries.values()];
-  fail(rows.length>0,'No measured models');
-  const maxScore=rows.reduce((max,x)=>Math.max(max,x.score),0);
-  const pool=rows.filter(x=>x.score>=maxScore*cfg.quality_fraction);
-  fail(new Set(pool.map(x=>x.provider)).size>=2,'No independent-provider fallback');
+  fail(entries.size>0,'No measured models');
+  let maxScore=0;
+  for(const model of entries.values())maxScore=Math.max(maxScore,model.score);
+  const cutoff=maxScore*cfg.quality_fraction;
   const rank=(a,b,audit)=>audit
     ? b.score-a.score||a.price-b.price||a.id.localeCompare(b.id)
     : b.score/b.price-a.score/a.price||b.score-a.score||a.price-b.price||a.id.localeCompare(b.id);
@@ -51,9 +50,18 @@ function choose(data,names){
     updated_from_benchmark:date,source:cfg.benchmark_source.url,retrieved_via:cfg.benchmark_source.pointer,pricing:cfg.price,skills:{}};
   // Both rankings prefer every dominating candidate, so no pairwise frontier scan is needed.
   const selections=[false,true].map(audit=>{
-    const best=(a,b)=>rank(a,b,audit)<=0?a:b;
-    const first=pool.reduce(best);
-    return [first,pool.filter(x=>x.provider!==first.provider).reduce(best)];
+    const best=excluded=>{
+      let selected;
+      for(const model of entries.values()){
+        if(!(model.score>=cutoff)||model.provider===excluded)continue;
+        if(!selected||rank(model,selected,audit)<0)selected=model;
+      }
+      return selected;
+    };
+    const first=best();
+    const backup=first&&best(first.provider);
+    fail(backup,'No independent-provider fallback');
+    return [first,backup];
   });
   for(const name of names.sort()){
     const [first,backup]=selections[Number(cfg.score_first.includes(name))];
