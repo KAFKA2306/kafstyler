@@ -117,6 +117,15 @@ def run(args: argparse.Namespace) -> int:
             raise ValueError("; ".join(state["reasons"]))
 
         origin = None if args.local_only else git(repo, "remote", "get-url", "origin")
+        remote_head = None
+        if origin is not None:
+            git(repo, "fetch", "--no-tags", "--no-recurse-submodules", "origin", "refs/heads/main", timeout=30)
+            remote_head = git(repo, "rev-parse", "FETCH_HEAD")
+            if remote_head != state["head"]:
+                git(repo, "merge", "--ff-only", "--no-edit", remote_head)
+                state = inspect(repo)
+                if state["status"] != "ready":
+                    raise ValueError("checkout invalid after synchronization: " + "; ".join(state["reasons"]))
 
         if runner == "agy":
             command = [binary, "--prompt=" + task]
@@ -154,8 +163,7 @@ def run(args: argparse.Namespace) -> int:
         if origin is not None:
             if git(repo, "remote", "get-url", "origin") != origin:
                 raise ValueError("worker changed origin; publication cannot be confirmed")
-            tracking = git(repo, "for-each-ref", "--format=%(objectname)", "refs/remotes/origin/main")
-            if final["head"] != state["head"] or final["head"] != tracking:
+            if final["head"] != remote_head:
                 remote = git(repo, "ls-remote", "--exit-code", "origin", "refs/heads/main", timeout=30)
                 if remote != final["head"] + "\trefs/heads/main":
                     raise ValueError("local main is not confirmed as origin/main; reconcile and publish authorized changes")
