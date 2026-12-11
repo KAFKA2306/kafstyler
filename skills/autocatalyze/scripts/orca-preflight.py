@@ -34,9 +34,10 @@ def git(root: Path, *args: str) -> str:
 def inspect(root: Path) -> dict:
     top, head = git(root, "rev-parse", "--show-toplevel", "HEAD").rsplit("\n", 1)
     checkout = Path(top).resolve()
-    branch = git(root, "branch", "--show-current")
     worktrees = [line for line in git(root, "worktree", "list", "--porcelain").splitlines() if line.startswith("worktree ")]
-    branches = git(root, "branch", "--format=%(refname:short)").splitlines()
+    rows = [line.split("\t", 2) for line in git(root, "branch", "--format=%(refname)%09%(HEAD)%09%(refname:short)").splitlines()]
+    branch = next((ref.removeprefix("refs/heads/") for ref, marker, _ in rows if marker == "*" and ref.startswith("refs/heads/")), "")
+    branches = [short for _, _, short in rows]
     status = git(root, "status", "--porcelain=v2", "--show-stash", "-uall").split("\n")
     dirty = any(line and not line.startswith("# ") for line in status)
     stashes = any(line.startswith("# stash ") for line in status)
