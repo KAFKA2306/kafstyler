@@ -13,9 +13,10 @@ class GitError(ValueError):
     pass
 
 
-def git(root: Path, *args: str) -> str:
+def git(root: Path, *args: str, timeout: int | None = None) -> str:
     env = os.environ.copy()
     env["GIT_OPTIONAL_LOCKS"] = "0"
+    env["GIT_TERMINAL_PROMPT"] = "0"
     result = subprocess.run(
         ["git", "-C", str(root), *args],
         capture_output=True,
@@ -24,6 +25,7 @@ def git(root: Path, *args: str) -> str:
         errors="replace",
         env=env,
         check=False,
+        timeout=timeout,
     )
     if result.returncode:
         detail = result.stderr.strip() or result.stdout.strip()
@@ -114,6 +116,8 @@ def run(args: argparse.Namespace) -> int:
         if state["status"] != "ready":
             raise ValueError("; ".join(state["reasons"]))
 
+        origin = None if args.local_only else git(repo, "remote", "get-url", "origin")
+
         if runner == "agy":
             command = [binary, "--prompt=" + task]
             stdin = None
@@ -147,6 +151,14 @@ def run(args: argparse.Namespace) -> int:
             raise ValueError("worker exited successfully but checkout is invalid: " + "; ".join(final["reasons"]))
         if final["head"] != state["head"]:
             git(repo, "merge-base", "--is-ancestor", state["head"], final["head"])
+        if origin is not None:
+            if git(repo, "remote", "get-url", "origin") != origin:
+                raise ValueError("worker changed origin; publication cannot be confirmed")
+            tracking = git(repo, "for-each-ref", "--format=%(objectname)", "refs/remotes/origin/main")
+            if final["head"] != state["head"] or final["head"] != tracking:
+                remote = git(repo, "ls-remote", "--exit-code", "origin", "refs/heads/main", timeout=30)
+                if remote != final["head"] + "\trefs/heads/main":
+                    raise ValueError("local main is not confirmed as origin/main; reconcile and publish authorized changes")
         return 0
 
 
@@ -156,12 +168,13 @@ def handoff_main(argv=None) -> int:
     parser.add_argument("--task", required=True, help="Approved work item; use - to read stdin")
     parser.add_argument("--runner", choices=RUNNERS, action="append", required=True, help="Allowed runners, in order")
     parser.add_argument("--timeout", type=int, default=900, help="Per-run time limit in seconds")
+    parser.add_argument("--local-only", action="store_true", help="Only for work explicitly authorized to remain local")
     args = parser.parse_args(argv)
     if not 1 <= args.timeout <= 3600:
         parser.error("--timeout must be between 1 and 3600 seconds")
     try:
         return run(args)
-    except (OSError, ValueError, subprocess.CalledProcessError) as error:
+    except (OSError, ValueError, subprocess.SubprocessError) as error:
         print(f"handoff: {error}", file=sys.stderr)
         return 2
 
