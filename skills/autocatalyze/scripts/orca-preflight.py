@@ -38,7 +38,7 @@ def inspect(root: Path) -> dict:
     rows = [line.split("\t", 2) for line in git(root, "branch", "--format=%(refname)%09%(HEAD)%09%(refname:short)").splitlines()]
     branch = next((ref.removeprefix("refs/heads/") for ref, marker, _ in rows if marker == "*" and ref.startswith("refs/heads/")), "")
     branches = [short for _, _, short in rows]
-    status = git(root, "status", "--porcelain=v2", "--show-stash", "-uall").split("\n")
+    status = git(root, "status", "--porcelain=v2", "--show-stash", "-unormal").split("\n")
     dirty = any(line and not line.startswith("# ") for line in status)
     stashes = any(line.startswith("# stash ") for line in status)
     problems = []

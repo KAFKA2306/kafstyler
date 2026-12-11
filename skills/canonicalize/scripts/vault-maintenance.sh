@@ -29,7 +29,7 @@ case "${KAFSTYLER_VAULT_MODE:-git}" in
     [[ "$git_root" == "$vault" ]] || { echo "Vault is inside another Git repository" >&2; exit 2; }
     git_branch="$(git -C "$vault" branch --show-current)"
     [[ "$git_branch" == main ]] || { echo "Vault Git branch must be main" >&2; exit 2; }
-    git_status="$(git -C "$vault" status --porcelain=v1 -uall)"
+    git_status="$(git -C "$vault" status --porcelain=v1 -unormal)"
     [[ -z "$git_status" ]] || { echo "Vault has pre-existing uncommitted changes" >&2; exit 2; }
     ;;
   plain)
@@ -78,7 +78,7 @@ fi
 uv tool run --managed-python --python 3.12 --from "$KAFSTYLER_VAULT_PACKAGE" vault-lint "$vault" --fix
 
 if [[ -n "$git_root" ]]; then
-  git_status="$(git -C "$vault" status --porcelain=v1 -uall)"
+  git_status="$(git -C "$vault" status --porcelain=v1 -unormal)"
   if [[ -n "$git_status" ]]; then
     git -C "$vault" add -A
     if git -C "$vault" diff --cached --quiet; then
@@ -88,7 +88,7 @@ if [[ -n "$git_root" ]]; then
       [[ "$code" == 1 ]] || exit "$code"
       git -C "$vault" commit -m 'chore(vault): ingest and repair documents'
     fi
-    git_status="$(git -C "$vault" status --porcelain=v1 -uall)"
+    git_status="$(git -C "$vault" status --porcelain=v1 -unormal)"
     [[ -z "$git_status" ]] || { echo "Vault Git changes remain uncommitted" >&2; exit 1; }
   fi
 fi
