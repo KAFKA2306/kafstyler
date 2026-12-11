@@ -37,7 +37,8 @@ case "${KAFSTYLER_VAULT_MODE:-git}" in
     while :; do
       [[ ! -e "$dir/.git" && ! -L "$dir/.git" ]] || { echo "Git metadata found: $dir/.git; use Git mode" >&2; exit 2; }
       [[ "$dir" == / ]] && break
-      dir="$(dirname "$dir")"
+      dir="${dir%/*}"
+      dir="${dir:-/}"
     done
     ;;
   *) echo "KAFSTYLER_VAULT_MODE must be git or plain" >&2; exit 2 ;;
