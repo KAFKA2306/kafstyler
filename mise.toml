@@ -57,7 +57,7 @@ run = "uv run --no-project --python 3.12 skills/autocatalyze/scripts/orca-prefli
 [tasks.handoff]
 description = "Pass one approved work item to an available coding CLI"
 raw_args = true
-run = "uv run --no-project --python 3.12 skills/autocatalyze/scripts/handoff.py"
+run = "uv run --no-project --python 3.12 skills/autocatalyze/scripts/orca-preflight.py handoff"
 
 [tasks.comfy-submit]
 description = "Submit an API-format workflow to an authorized ComfyUI endpoint"
