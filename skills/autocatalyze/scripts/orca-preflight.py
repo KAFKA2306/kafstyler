@@ -86,7 +86,11 @@ def run(args: argparse.Namespace) -> int:
     import shutil
     import signal
 
-    task = sys.stdin.read() if args.task == "-" else Path(args.task).read_bytes().decode("utf-8")
+    if args.task == "-":
+        task = sys.stdin.read(32_001)
+    else:
+        with Path(args.task).open(encoding="utf-8", newline="") as source:
+            task = source.read(32_001)
     if not task.strip() or len(task.encode()) > 32_000 or "\x00" in task:
         raise ValueError("work item must be nonempty UTF-8, at most 32,000 bytes, without NUL")
 
