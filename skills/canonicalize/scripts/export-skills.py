@@ -9,12 +9,12 @@ from urllib.parse import quote, urlsplit
 from zipfile import ZIP_DEFLATED, ZipFile
 
 ROOT = Path(__file__).resolve().parents[3]
-UPSTREAM = "https://github.com/KAFKA2306/kafstyler/blob/main/"
+UPSTREAM = "https://github.com/KAFKA2306/kafstyler/blob/"
 LINK = re.compile(r"\]\(([^)\s]+)\)")
 COMMON = ("AGENTS.md", "MISSION.md", "BIBLES.md", "COMMANDS.md")
 
 
-def rewrite(text, source, destinations):
+def rewrite(text, source, destinations, revision):
     def replace(match):
         url = match[1]
         parts = urlsplit(url)
@@ -24,13 +24,13 @@ def rewrite(text, source, destinations):
         if target in destinations:
             path = posixpath.relpath(destinations[target], posixpath.dirname(destinations[source]) or ".")
         else:
-            path = UPSTREAM + quote(target, safe="/")
+            path = f"{UPSTREAM}{revision}/{quote(target, safe='/')}"
         return "](" + path + ("?" + parts.query if parts.query else "") + ("#" + parts.fragment if parts.fragment else "") + ")"
 
     return LINK.sub(replace, text)
 
 
-def bundle(skill, skill_files, destination, gemini):
+def bundle(skill, skill_files, destination, gemini, revision):
     own = "skills/" + skill + "/"
     primary = own + "SKILL.md"
     files = {path: "references/kafstyler/" + path for path in COMMON}
@@ -56,8 +56,8 @@ def bundle(skill, skill_files, destination, gemini):
                 shutil.copy2(src, dst)
                 continue
             original = src.read_text(encoding="utf-8")
-            agent_text = rewrite(original, source, files)
-            gemini_text = agent_text if same_links else rewrite(original, source, documents)
+            agent_text = rewrite(original, source, files, revision)
+            gemini_text = agent_text if same_links else rewrite(original, source, documents, revision)
             if source == primary:
                 note = (
                     "\n\n## 配布版の実行契約\n\n"
@@ -81,7 +81,11 @@ def bundle(skill, skill_files, destination, gemini):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", required=True, type=Path, help="New output directory outside the checkout")
+    parser.add_argument("--revision", help="Full source commit SHA for same-version links in published packages")
     args = parser.parse_args()
+    if args.revision is not None and not re.fullmatch(r"[a-f0-9]{40}", args.revision):
+        parser.error("--revision must be a full lowercase Git commit SHA")
+    revision = args.revision or "main"
     output = args.output.expanduser().resolve()
     if output == ROOT or ROOT in output.parents:
         parser.error("Choose an output directory outside the canonical checkout")
@@ -95,7 +99,7 @@ def main():
         stage = Path(temporary) / "export"
         for path in skill_files:
             name = path.split("/")[1]
-            bundle(name, skill_files, stage / "agents" / "skills" / name, stage / "gemini" / (name + ".zip"))
+            bundle(name, skill_files, stage / "agents" / "skills" / name, stage / "gemini" / (name + ".zip"), revision)
         if output.exists() or output.is_symlink():
             raise FileExistsError(output)
         stage.rename(output)
