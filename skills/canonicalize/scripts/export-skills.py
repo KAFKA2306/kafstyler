@@ -30,8 +30,7 @@ def rewrite(text, source, destinations):
     return LINK.sub(replace, text)
 
 
-def bundle(skill, skill_files, destination: Path | ZipFile):
-    gemini = isinstance(destination, ZipFile)
+def bundle(skill, skill_files, destination, gemini):
     own = "skills/" + skill + "/"
     primary = own + "SKILL.md"
     files = {path: "references/kafstyler/" + path for path in COMMON}
@@ -43,42 +42,40 @@ def bundle(skill, skill_files, destination: Path | ZipFile):
         if not path.is_file() or path.is_symlink() or any(part.startswith(".") or part == "__pycache__" for part in path.relative_to(ROOT / own).parts):
             continue
         relative = path.relative_to(ROOT / own).as_posix()
-        if relative == "scripts/export-skills.py" or (gemini and path.suffix.lower() != ".md"):
-            continue
-        files[own + relative] = relative
+        if relative != "scripts/export-skills.py":
+            files[own + relative] = relative
 
-    for source, target in sorted(files.items(), key=lambda item: item[1]):
-        src = ROOT / source
-        if not gemini:
-            dst = destination / target
+    documents = {source: target for source, target in files.items() if Path(source).suffix.lower() == ".md"}
+    same_links = documents == files
+    gemini.parent.mkdir(parents=True, exist_ok=True)
+    with ZipFile(gemini, "w", compression=ZIP_DEFLATED) as archive:
+        for source, target in sorted(files.items(), key=lambda item: item[1]):
+            src, dst = ROOT / source, destination / target
             dst.parent.mkdir(parents=True, exist_ok=True)
-            if src.suffix.lower() != ".md":
+            if source not in documents:
                 shutil.copy2(src, dst)
                 continue
-        text = rewrite(src.read_text(encoding="utf-8"), source, files)
-        if source == primary:
-            note = (
-                "\n\n## 配布版の実行契約\n\n"
-                "この配布版はKafstylerの正本から生成したスナップショット。"
-                "共通規約と他Skillの本文は references/kafstyler/ に同梱する。"
-                "他Skillは登録済みのSkillを優先し、未登録なら同梱本文を参照する。\n\n"
-            )
-            if gemini:
-                note += (
+            original = src.read_text(encoding="utf-8")
+            agent_text = rewrite(original, source, files)
+            gemini_text = agent_text if same_links else rewrite(original, source, documents)
+            if source == primary:
+                note = (
+                    "\n\n## 配布版の実行契約\n\n"
+                    "この配布版はKafstylerの正本から生成したスナップショット。"
+                    "共通規約と他Skillの本文は references/kafstyler/ に同梱する。"
+                    "他Skillは登録済みのSkillを優先し、未登録なら同梱本文を参照する。\n\n"
+                )
+                agent_text += note + (
+                    "miseのタスクやリポジトリ相対の実行入口はKafstylerの既存checkoutから実行する。"
+                    "インストール先は正本ではない。権限・接続・起動は利用先の契約に従う。\n"
+                )
+                gemini_text += note + (
                     "Gemini Apps版は文書のみ。CLI・mise・外部API用スクリプトは同梱せず、"
                     "利用可能かつ認可済みのツールだけ実行する。実行できない処理は実行済みとせず、"
                     "独立した成果を作り、必要な実機操作を既存の担当に引き継ぐ。\n"
                 )
-            else:
-                note += (
-                    "miseのタスクやリポジトリ相対の実行入口はKafstylerの既存checkoutから実行する。"
-                    "インストール先は正本ではない。権限・接続・起動は利用先の契約に従う。\n"
-                )
-            text += note
-        if gemini:
-            destination.writestr(target, text)
-        else:
-            dst.write_text(text, encoding="utf-8")
+            dst.write_text(agent_text, encoding="utf-8")
+            archive.writestr(target, gemini_text)
 
 
 def main():
@@ -96,12 +93,9 @@ def main():
         raise RuntimeError("No canonical skills found")
     with tempfile.TemporaryDirectory(prefix=".kafstyler-export-", dir=output.parent) as temporary:
         stage = Path(temporary) / "export"
-        (stage / "gemini").mkdir(parents=True)
         for path in skill_files:
             name = path.split("/")[1]
-            bundle(name, skill_files, stage / "agents" / "skills" / name)
-            with ZipFile(stage / "gemini" / (name + ".zip"), "w", compression=ZIP_DEFLATED) as archive:
-                bundle(name, skill_files, archive)
+            bundle(name, skill_files, stage / "agents" / "skills" / name, stage / "gemini" / (name + ".zip"))
         if output.exists() or output.is_symlink():
             raise FileExistsError(output)
         stage.rename(output)
