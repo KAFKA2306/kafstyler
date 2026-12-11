@@ -15,19 +15,23 @@ COMMON = ("AGENTS.md", "MISSION.md", "BIBLES.md", "COMMANDS.md")
 
 
 def rewrite(text, source, destinations, revision):
+    needs_gemini = False
+
     def replace(match):
+        nonlocal needs_gemini
         url = match[1]
         parts = urlsplit(url)
         if parts.scheme or parts.netloc or not parts.path or parts.path.startswith("/"):
             return match[0]
         target = posixpath.normpath(posixpath.join(posixpath.dirname(source), parts.path))
         if target in destinations:
+            needs_gemini |= not target.lower().endswith(".md")
             path = posixpath.relpath(destinations[target], posixpath.dirname(destinations[source]) or ".")
         else:
             path = f"{UPSTREAM}{revision}/{quote(target, safe='/')}"
         return "](" + path + ("?" + parts.query if parts.query else "") + ("#" + parts.fragment if parts.fragment else "") + ")"
 
-    return LINK.sub(replace, text)
+    return LINK.sub(replace, text), needs_gemini
 
 
 def bundle(skill, skill_files, destination, gemini, revision):
@@ -46,7 +50,6 @@ def bundle(skill, skill_files, destination, gemini, revision):
             files[own + relative] = relative
 
     documents = {source: target for source, target in files.items() if Path(source).suffix.lower() == ".md"}
-    same_links = documents == files
     gemini.parent.mkdir(parents=True, exist_ok=True)
     with ZipFile(gemini, "w", compression=ZIP_DEFLATED) as archive:
         for source, target in sorted(files.items(), key=lambda item: item[1]):
@@ -56,8 +59,8 @@ def bundle(skill, skill_files, destination, gemini, revision):
                 shutil.copy2(src, dst)
                 continue
             original = src.read_text(encoding="utf-8")
-            agent_text = rewrite(original, source, files, revision)
-            gemini_text = agent_text if same_links else rewrite(original, source, documents, revision)
+            agent_text, needs_gemini = rewrite(original, source, files, revision)
+            gemini_text = rewrite(original, source, documents, revision)[0] if needs_gemini else agent_text
             if source == primary:
                 note = (
                     "\n\n## 配布版の実行契約\n\n"
