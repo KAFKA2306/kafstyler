@@ -78,14 +78,17 @@ fi
 uv tool run --managed-python --python 3.12 --from "$KAFSTYLER_VAULT_PACKAGE" vault-lint "$vault" --fix
 
 if [[ -n "$git_root" ]]; then
-  git -C "$vault" add -A
-  if git -C "$vault" diff --cached --quiet; then
-    :
-  else
-    code=$?
-    [[ "$code" == 1 ]] || exit "$code"
-    git -C "$vault" commit -m 'chore(vault): ingest and repair documents'
-  fi
   git_status="$(git -C "$vault" status --porcelain=v1 -uall)"
-  [[ -z "$git_status" ]] || { echo "Vault Git changes remain uncommitted" >&2; exit 1; }
+  if [[ -n "$git_status" ]]; then
+    git -C "$vault" add -A
+    if git -C "$vault" diff --cached --quiet; then
+      :
+    else
+      code=$?
+      [[ "$code" == 1 ]] || exit "$code"
+      git -C "$vault" commit -m 'chore(vault): ingest and repair documents'
+    fi
+    git_status="$(git -C "$vault" status --porcelain=v1 -uall)"
+    [[ -z "$git_status" ]] || { echo "Vault Git changes remain uncommitted" >&2; exit 1; }
+  fi
 fi
