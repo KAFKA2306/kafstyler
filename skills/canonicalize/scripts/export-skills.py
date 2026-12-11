@@ -30,10 +30,11 @@ def rewrite(text, source, destinations):
     return LINK.sub(replace, text)
 
 
-def bundle(skill, skill_files, shared, destination, gemini):
+def bundle(skill, skill_files, destination: Path | ZipFile):
+    gemini = isinstance(destination, ZipFile)
     own = "skills/" + skill + "/"
     primary = own + "SKILL.md"
-    files = {path: "references/kafstyler/" + path for path in shared}
+    files = {path: "references/kafstyler/" + path for path in COMMON}
     for path in skill_files:
         name = path.split("/")[1]
         files[path] = "references/kafstyler/skills/" + name + ".md"
@@ -46,12 +47,14 @@ def bundle(skill, skill_files, shared, destination, gemini):
             continue
         files[own + relative] = relative
 
-    for source, target in sorted(files.items()):
-        src, dst = ROOT / source, destination / target
-        dst.parent.mkdir(parents=True, exist_ok=True)
-        if src.suffix.lower() != ".md":
-            shutil.copy2(src, dst)
-            continue
+    for source, target in sorted(files.items(), key=lambda item: item[1]):
+        src = ROOT / source
+        if not gemini:
+            dst = destination / target
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            if src.suffix.lower() != ".md":
+                shutil.copy2(src, dst)
+                continue
         text = rewrite(src.read_text(encoding="utf-8"), source, files)
         if source == primary:
             note = (
@@ -72,7 +75,10 @@ def bundle(skill, skill_files, shared, destination, gemini):
                     "インストール先は正本ではない。権限・接続・起動は利用先の契約に従う。\n"
                 )
             text += note
-        dst.write_text(text, encoding="utf-8")
+        if gemini:
+            destination.writestr(target, text)
+        else:
+            dst.write_text(text, encoding="utf-8")
 
 
 def main():
@@ -88,19 +94,14 @@ def main():
     skill_files = sorted(p.relative_to(ROOT).as_posix() for p in (ROOT / "skills").glob("*/SKILL.md"))
     if not skill_files:
         raise RuntimeError("No canonical skills found")
-    shared = list(COMMON)
     with tempfile.TemporaryDirectory(prefix=".kafstyler-export-", dir=output.parent) as temporary:
         stage = Path(temporary) / "export"
+        (stage / "gemini").mkdir(parents=True)
         for path in skill_files:
             name = path.split("/")[1]
-            bundle(name, skill_files, shared, stage / "agents" / "skills" / name, False)
-            gemini = stage / "gemini" / name
-            bundle(name, skill_files, shared, gemini, True)
-            with ZipFile(gemini.with_suffix(".zip"), "w", compression=ZIP_DEFLATED) as archive:
-                for file in sorted(gemini.rglob("*")):
-                    if file.is_file():
-                        archive.write(file, file.relative_to(gemini).as_posix())
-            shutil.rmtree(gemini)
+            bundle(name, skill_files, stage / "agents" / "skills" / name)
+            with ZipFile(stage / "gemini" / (name + ".zip"), "w", compression=ZIP_DEFLATED) as archive:
+                bundle(name, skill_files, archive)
         if output.exists() or output.is_symlink():
             raise FileExistsError(output)
         stage.rename(output)
