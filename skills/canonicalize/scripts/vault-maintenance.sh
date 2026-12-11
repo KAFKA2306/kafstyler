@@ -69,9 +69,30 @@ if [[ -n "${KAFSTYLER_INGEST_SOURCE:-}" ]]; then
       exit 2
     fi
     source_stems[$stem]="$file"
+    case "${file,,}" in
+      *.html|*.htm|*.mhtml)
+        echo "Local HTML extraction is unsupported by the pinned vault-extract CLI: $file" >&2; exit 2 ;;
+      *.md|*.txt)
+        dest="$vault/raw/$name"
+        if [[ -L "$vault/raw" || -L "$dest" || ( -e "$dest" && ( ! -f "$dest" || ! -r "$dest" ) ) ]]; then
+          echo "Unsafe raw document destination: $dest" >&2; exit 2
+        fi
+        if [[ -e "$dest" ]] && ! cmp -s -- "$file" "$dest"; then
+          echo "Existing raw document differs: $dest" >&2; exit 2
+        fi ;;
+    esac
   done < "$file_list"
   while IFS= read -r -d "" file; do
-    uv tool run --managed-python --python 3.12 --from "$KAFSTYLER_VAULT_PACKAGE" vault-extract "$file" --vault "$vault"
+    case "${file,,}" in
+      *.md|*.txt)
+        dest="$vault/raw/${file##*/}"
+        if [[ ! -e "$dest" ]]; then
+          mkdir -p -- "$vault/raw"
+          cp -- "$file" "$dest"
+        fi ;;
+      *)
+        uv tool run --managed-python --python 3.12 --from "$KAFSTYLER_VAULT_PACKAGE" vault-extract "$file" --vault "$vault" ;;
+    esac
   done < "$file_list"
 fi
 
