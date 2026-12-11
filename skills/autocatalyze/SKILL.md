@@ -44,7 +44,7 @@ description: "MISSIONから仕事を自律選定し実装・制作・公開ま�
 
 ## 実行入口
 
-- Orca：既存Workspaceとcheckoutを使い、mise run orca-preflight --repo PATH を書込み前の実行契約とする。Automations、Bots、Orchestration、Needs youは既存経路を再利用する。
+- Orca：[操作契約](../../COMMANDS.md#orcaの操作契約) に従い、既存Workspace・checkoutと受付・監督経路を使う。
 - Codex、Antigravity、公式Skill、tj-loop、agent-sessions：起動・再開・監督は [エージェント実行契約](../../COMMANDS.md#エージェント連携)。既存セッションIDを保持し別の仕組みを重ねない。
 - [知識取り込み・保守](../../COMMANDS.md#知識とデータ)、[開発・配布](../../COMMANDS.md#開発実行運用)、[制作・公開](../../COMMANDS.md#制作公開分析)。
 
