@@ -140,7 +140,14 @@ def run(args: argparse.Namespace) -> int:
                     os.killpg(worker.pid, signal.SIGKILL)
                     worker.wait()
                 raise ValueError("handoff interrupted; inspect the checkout before retrying") from None
-            return worker.returncode if worker.returncode >= 0 else 128 - worker.returncode
+            if worker.returncode:
+                return worker.returncode if worker.returncode >= 0 else 128 - worker.returncode
+        final = inspect(repo)
+        if final["status"] != "ready":
+            raise ValueError("worker exited successfully but checkout is invalid: " + "; ".join(final["reasons"]))
+        if final["head"] != state["head"]:
+            git(repo, "merge-base", "--is-ancestor", state["head"], final["head"])
+        return 0
 
 
 def handoff_main(argv=None) -> int:
