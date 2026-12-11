@@ -55,27 +55,23 @@ if [[ -n "${KAFSTYLER_INGEST_SOURCE:-}" ]]; then
   rclone sync "$KAFSTYLER_INGEST_SOURCE" "$inbox" --exclude ".git/**" --exclude ".obsidian/**"
   file_list="$(mktemp "$cache/inputs.XXXXXXXX")"
   trap 'rm -f -- "$file_list"' EXIT
-  find "$inbox" -type f -print0 > "$file_list"
+  find "$inbox" -type f \( -iname '*.pdf' -o -iname '*.pptx' -o -iname '*.docx' \
+    -o -iname '*.xlsx' -o -iname '*.xls' -o -iname '*.csv' -o -iname '*.html' \
+    -o -iname '*.htm' -o -iname '*.mhtml' -o -iname '*.md' -o -iname '*.txt' \) -print0 > "$file_list"
   declare -A source_stems=()
   while IFS= read -r -d "" file; do
-    case "${file,,}" in
-      *.pdf|*.pptx|*.docx|*.xlsx|*.xls|*.csv|*.html|*.htm|*.mhtml|*.md|*.txt)
-        name="${file##*/}"
-        stem="${name%.*}"
-        stem="${stem,,}"
-        stem="${stem#copy of }"
-        if [[ -n "${source_stems[$stem]+set}" && "${source_stems[$stem]}" != "$file" ]]; then
-          echo "Two inputs would write the same raw document: ${source_stems[$stem]} and $file" >&2
-          exit 2
-        fi
-        source_stems[$stem]="$file" ;;
-    esac
+    name="${file##*/}"
+    stem="${name%.*}"
+    stem="${stem,,}"
+    stem="${stem#copy of }"
+    if [[ -n "${source_stems[$stem]+set}" && "${source_stems[$stem]}" != "$file" ]]; then
+      echo "Two inputs would write the same raw document: ${source_stems[$stem]} and $file" >&2
+      exit 2
+    fi
+    source_stems[$stem]="$file"
   done < "$file_list"
   while IFS= read -r -d "" file; do
-    case "${file,,}" in
-      *.pdf|*.pptx|*.docx|*.xlsx|*.xls|*.csv|*.html|*.htm|*.mhtml|*.md|*.txt)
-        uv tool run --managed-python --python 3.12 --from "$KAFSTYLER_VAULT_PACKAGE" vault-extract "$file" --vault "$vault" ;;
-    esac
+    uv tool run --managed-python --python 3.12 --from "$KAFSTYLER_VAULT_PACKAGE" vault-extract "$file" --vault "$vault"
   done < "$file_list"
 fi
 
