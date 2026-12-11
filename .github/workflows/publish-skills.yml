@@ -41,7 +41,7 @@ jobs:
             exit 0
           fi
           output="$RUNNER_TEMP/kafstyler-export"
-          mise run skills-export --output "$output"
+          mise run skills-export --output "$output" --revision "$sha"
           (cd "$output" && zip -qr "$output/agent-skills.zip" agents)
           gh release create "$tag" "$output/agent-skills.zip" "$output"/gemini/*.zip \
             --target "$sha" --title "Kafstyler Skills ${sha:0:12}" \

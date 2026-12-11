@@ -87,7 +87,7 @@ agy plugin install https://github.com/KAFKA2306/kafstyler
 
 ### 配布物の保守
 
-main上の配布対象の変更でGitHub Actionsが `mise run skills-export` を実行し、正本のコミットに対応したリリースを公開する。生成物はGitに重複保存しない。公開処理であり検証専用CIではない。手動生成は開発時のみ。
+main上の配布対象の変更でGitHub Actionsが `mise run skills-export` を実行し、正本のコミットに対応したリリースを公開する。同梱外のKafstyler資料も同じコミットを参照する。生成物はGitに重複保存しない。公開処理であり検証専用CIではない。手動生成は開発時のみ。
 
 ### 依頼を送って使う
 
