@@ -139,57 +139,35 @@ Orca標準の新規worktree・自動PRはKafstylerのmain一本と競合する�
 
 ## 開発・実行・運用
 
-| 用途 | 採用済み環境で使う公式入口 |
-| --- | --- |
-| 環境と共通タスク | `mise tasks` / `mise run TASK` / [定義仕様](https://mise.jdx.dev/tasks/task-configuration.html) |
-| ソース・履歴 | `git status --short` / `git diff` / [Git](https://git-scm.com/docs) |
-| 案件・Issue | `gh issue list --repo OWNER/REPO --state open` / [GitHub CLI](https://cli.github.com/manual/) |
-| ファイル・テキスト探索 | `rg -n PATTERN PATH` / [ripgrep](https://github.com/BurntSushi/ripgrep) |
-| JSON加工 | `jq FILTER FILE` / [jq](https://jqlang.org/manual/) |
-| ファイル転送 | `rclone copy SOURCE DEST` / [rclone](https://rclone.org/commands/rclone_copy/) |
-| Python実行・依存 | `uv run COMMAND` / [uv](https://docs.astral.sh/uv/) |
-| HTTP実装 | [Hono](https://hono.dev/docs/) と対象のWeb標準 |
-| インフラ変更 | [Pulumi IaC](https://www.pulumi.com/docs/iac/) と対象の既存stack |
-| 依存更新・リリース | [Renovate](https://docs.renovatebot.com/) · [Release Please](https://github.com/googleapis/release-please) |
-| 秘密情報 | [SOPS](https://getsops.io/docs/) と利用環境の認可済み鍵 |
-
 標準コマンドに独自ラッパーを重ねない。案件の定型処理は利用先のmiseタスクへ定義し、横断する契約だけ共有する。
 
 ### 開発・OS・配布の具体操作
 
 | 操作 | コマンド・契約 |
 | --- | --- |
-| 開発環境 | `mise install` / `mise exec -- COMMAND` / `mise run TASK`。[tools/env/tasks](https://mise.jdx.dev/configuration.html)。共有版は設定に置き、言語別の重複経路を増やさない |
-| Gitの作業状態 | `git status --porcelain=v1 -uall` / `git worktree list --porcelain` / `git branch --list`。必要な変更を `git add PATH` → `git commit -m MESSAGE` → `git push origin main`。非強制、単一書き手 |
-| GitHubの作業 | `gh issue view NUMBER --repo OWNER/REPO` / `gh issue comment NUMBER --body TEXT` / `gh issue close NUMBER`。Issueは既存の仕事と結果の入口 |
+| 開発環境 | `mise install` / `mise exec -- COMMAND` / `mise run TASK`。[tools/env](https://mise.jdx.dev/configuration.html) · [tasks](https://mise.jdx.dev/tasks/task-configuration.html)。共有版は設定に置き、言語別の重複経路を増やさない |
+| Gitの作業状態 | `git status --short` / `git diff` / `git status --porcelain=v1 -uall` / `git worktree list --porcelain` / `git branch --list`。必要な変更を `git add PATH` → `git commit -m MESSAGE` → `git push origin main`。非強制、単一書き手。[Git](https://git-scm.com/docs) |
+| GitHubの作業 | `gh issue list --repo OWNER/REPO --state open` / `gh issue view NUMBER --repo OWNER/REPO` / `gh issue comment NUMBER --body TEXT` / `gh issue close NUMBER`。Issueは既存の仕事と結果の入口。[GitHub CLI](https://cli.github.com/manual/) |
+| ファイル・テキスト探索 | `rg -n PATTERN PATH` / [ripgrep](https://github.com/BurntSushi/ripgrep) |
 | Python依存 | `uv sync --locked` / `uv run COMMAND` / `uv lock`（更新時のみ）/[uv](https://docs.astral.sh/uv/) |
 | Python整形・型 | `uv run ruff format PATH`、[Ruff](https://docs.astral.sh/ruff/) · [ty](https://docs.astral.sh/ty/)。型解析・静的解析の専用検証工程は起動しない |
 | データ・ローカルDB | `sqlite3 -readonly DB "SELECT ..."` / `duckdb -c "SELECT ..."`（[SQLite CLI](https://sqlite.org/cli.html) · [DuckDB CLI](https://duckdb.org/docs/stable/clients/cli/overview)）。SQLは明示されたデータ契約に従う |
-| APIと構造データ | `curl --fail-with-body URL` / `jq FILTER FILE` / [OpenAPI](https://spec.openapis.org/oas/latest.html)。認証・書込みは対象サービスの認可範囲 |
-| 運用と同期 | `rclone copy SOURCE DEST`。削除を伴うsyncは既存の認可されたキャッシュ処理以外で無条件に使わない。[combine](https://rclone.org/combine/) · [XDG](https://specifications.freedesktop.org/basedir-spec/latest/) |
+| APIと構造データ | `curl --fail-with-body URL` / `jq FILTER FILE`（[jq](https://jqlang.org/manual/)） / [OpenAPI](https://spec.openapis.org/oas/latest.html)。認証・書込みは対象サービスの認可範囲 |
+| HTTP実装 | [Hono](https://hono.dev/docs/) と対象のWeb標準 |
+| 運用と同期 | [`rclone copy SOURCE DEST`](https://rclone.org/commands/rclone_copy/)。削除を伴うsyncは既存の認可されたキャッシュ処理以外で無条件に使わない。[combine](https://rclone.org/combine/) · [XDG](https://specifications.freedesktop.org/basedir-spec/latest/) |
 | OSの起動契約 | [systemd.timer](https://www.freedesktop.org/software/systemd/man/latest/systemd.timer.html) · [Windows Task Scheduler](https://learn.microsoft.com/en-us/windows/win32/taskschd/task-scheduler-start-page) · [WSL相互運用](https://learn.microsoft.com/en-us/windows/wsl/wsl-config#interop-settings) · `Get-Command NAME`。既存スケジュールを利用 |
-| インフラ | `pulumi stack select STACK` / `pulumi up`。認可されたstackのみ変更。[Pulumi](https://www.pulumi.com/docs/iac/) |
-| リリース・依存更新 | [Renovate mise manager](https://docs.renovatebot.com/modules/manager/mise/) · [Automerge](https://docs.renovatebot.com/key-concepts/automerge/) · [Release Please](https://github.com/googleapis/release-please)。既存の配布構成を利用 |
-| 秘密情報 | [SOPS mise連携](https://mise.jdx.dev/environments/secrets/sops.html) · [Gitleaks](https://github.com/gitleaks/gitleaks)。秘密をログや会話に出さない。独立した検査ジョブは追加しない |
+| インフラ | `pulumi stack select STACK` / `pulumi up`。認可されたstackのみ変更。[Pulumi IaC](https://www.pulumi.com/docs/iac/) |
+| リリース・依存更新 | [Renovate](https://docs.renovatebot.com/) · [mise manager](https://docs.renovatebot.com/modules/manager/mise/) · [Automerge](https://docs.renovatebot.com/key-concepts/automerge/) · [Release Please](https://github.com/googleapis/release-please)。既存の配布構成を利用 |
+| 秘密情報 | [SOPS](https://getsops.io/docs/) · [mise連携](https://mise.jdx.dev/environments/secrets/sops.html) · [Gitleaks](https://github.com/gitleaks/gitleaks)。秘密をログや会話に出さない。独立した検査ジョブは追加しない |
 | 実行資材 | [agrの設計思想](https://zenn.dev/kafka2306/articles/9f9997babac335) · [公式Agent Skills配布仕様](https://agentskills.io/specification)。既存資材から選び、個別のインストール手順を複製しない |
 
 ## 制作・公開・分析
-
-| 用途 | 公式入口 |
-| --- | --- |
-| 共通UI | [KAFKA2306/design](https://github.com/KAFKA2306/design) の採用版と利用先の設定 |
-| 画像ワークフロー | [ComfyUI](https://docs.comfy.org/) · [Workflow JSON](https://github.com/Comfy-Org/docs/blob/main/specs/workflow_json.mdx) · [公式テンプレート](https://github.com/Comfy-Org/workflow_templates) |
-| 3D生成 | [Tripo API](https://developers.tripo3d.ai/en/docs/introduction) と案件が選ぶモデル |
-| 3D処理・レンダリング | [Forma](https://github.com/wrong-nebula/forma) · [Blender CLI](https://docs.blender.org/manual/en/dev/advanced/command_line/) · [Unity MCP](https://github.com/CoplayDev/unity-mcp) |
-| VRChat制作 | [Worlds・UnityMCP-VRC](https://github.com/swax/UnityMCP-VRC) · [Avatars・unity-agent](https://github.com/lighfu/unity-agent) |
-| 文書・記事公開 | [Zenn CLI](https://zenn.dev/zenn/articles/zenn-cli-guide) と公開先の公式契約 |
-| 金融データ | [MSCI指数方法論](https://www.msci.com/indexes/index-resources/index-methodology) · [S&P指数方法論](https://www.spglobal.com/spdji/en/methodology/article/sp-us-indices-methodology/) と各データ提供元の採用版 |
 
 製品固有のworkflow、Unityプロジェクト、公開先、データ契約、取引方針は対象案件の正本に置く。ここへ個別設定や成果を転記しない。
 
 ### 共通デザインの適用
 
-KAFKA2306の制作では[designのAGENTS.md](https://github.com/KAFKA2306/design/blob/main/AGENTS.md)、[トークン正本](https://github.com/KAFKA2306/design/blob/main/tokens/foundation.tokens.json)、[生成CSS](https://github.com/KAFKA2306/design/blob/main/styles/tokens.css)を使う。Web UIは利用先の採用版・既存同期入口を使い、画面・図表・バッジ・文書・画像生成にも用途に応じて共通視覚契約を適用する。
+KAFKA2306の制作では[design](https://github.com/KAFKA2306/design)の[AGENTS.md](https://github.com/KAFKA2306/design/blob/main/AGENTS.md)、[トークン正本](https://github.com/KAFKA2306/design/blob/main/tokens/foundation.tokens.json)、[生成CSS](https://github.com/KAFKA2306/design/blob/main/styles/tokens.css)を使う。Web UIは利用先の採用版・既存同期入口を使い、画面・図表・バッジ・文書・画像生成にも用途に応じて共通視覚契約を適用する。
 
 - 明示指定がない限りライトモード。紺（ネイビー系）は全テーマ・全制作物で使用しない。利用者が明示したテーマ選択は尊重するが、紺色禁止は維持する。
 - 角丸・余白スケール・書体・影・操作寸法の具体値はトークン正本から取得する。無影・小さな角丸・抑制した余白で統一し、数値や色コードをKafstylerや利用先へ転記しない。粗いポインタの操作寸法にはdesignの共通タッチターゲットを使う。
@@ -214,16 +192,16 @@ KAFKA2306の制作では[designのAGENTS.md](https://github.com/KAFKA2306/design
 | --- | --- |
 | UIの構造と部品 | [Journey](https://github.com/KAFKA2306/design/blob/main/registry/ui/product/journey.ts) · [Decision](https://github.com/KAFKA2306/design/blob/main/registry/ui/product/decision.tsx) · [Content Schema](https://github.com/KAFKA2306/design/blob/main/artifacts/content.schema.json) · [Tokens](https://github.com/KAFKA2306/design/blob/main/tokens/foundation.tokens.json) · [Frontend Skill](https://github.com/KAFKA2306/design/blob/main/skills/frontend-design/SKILL.md)。利用先のdesign.config.jsonで採用版を指定 |
 | 画面の生成 | [DemoLab](https://github.com/google-gemini/demolab#installation)、公式Skillを利用 |
-| ComfyUIの選定・生成 | [案件共通のworkflow選定](https://github.com/KAFKA2306/comfyui-workflows-factory/blob/main/docs/knowledge/best-workflows.md) → [公式テンプレート](https://github.com/Comfy-Org/workflow_templates) → [Workflow JSON](https://github.com/Comfy-Org/docs/blob/main/specs/workflow_json.mdx)。採用ノード・モデル・seed・入力・出力は案件workflowに固定 |
+| ComfyUIの選定・生成 | [公式文書](https://docs.comfy.org/) · [案件共通のworkflow選定](https://github.com/KAFKA2306/comfyui-workflows-factory/blob/main/docs/knowledge/best-workflows.md) → [公式テンプレート](https://github.com/Comfy-Org/workflow_templates) → [Workflow JSON](https://github.com/Comfy-Org/docs/blob/main/specs/workflow_json.mdx)。採用ノード・モデル・seed・入力・出力は案件workflowに固定 |
 | 3D生成 | [Tripo Studio](https://www.tripo3d.ai/product-doc) · [Tripo API](https://developers.tripo3d.ai/en/docs/introduction) · [ComfyUI nodes](https://developers.tripo3d.ai/en/docs/comfyui-nodes)。画像からの復元、形状、トポロジー、動作の要求でモデルを選択 |
 | 宣言的3Dモデリング | [Forma公式Skill](https://github.com/wrong-nebula/forma/blob/main/SKILL.md) · [公式CLI・MCP・WASM](https://github.com/wrong-nebula/forma#for-ai-agents)。寸法指定の小物・筐体・機械部品・メッシュの簡略化に適する場合に選ぶ。単位・座標・出力形式を明示し、strictの形状制約を実行時に適用する。単発はCLI、対話的編集は既存MCP接続を使う。採用版・ライセンスは利用先で管理し、リギング・アニメーション等はBlender等に委ねる。 |
-| 3D編集・自動化 | `blender -b FILE.blend --python SCRIPT.py` / [Blender CLI](https://docs.blender.org/manual/en/latest/advanced/command_line/)。Unityは既存プロジェクトのMCPまたは[Editorバッチ実行](https://docs.unity3d.com/2022.3/Documentation/Manual/EditorCommandLineArguments.html)を選ぶ。GUI不要の処理は `-batchmode`、描画不要なら `-nographics`、描画が必要ならグラフィックス環境を用意する。終了コード・ログ・必要な成果物で成否を確認 |
+| 3D編集・自動化 | `blender -b FILE.blend --python SCRIPT.py` / [Blender CLI](https://docs.blender.org/manual/en/latest/advanced/command_line/)。Unityは既存プロジェクトの[Unity MCP](https://github.com/CoplayDev/unity-mcp)または[Editorバッチ実行](https://docs.unity3d.com/2022.3/Documentation/Manual/EditorCommandLineArguments.html)を選ぶ。GUI不要の処理は `-batchmode`、描画不要なら `-nographics`、描画が必要ならグラフィックス環境を用意する。終了コード・ログ・必要な成果物で成否を確認 |
 | Unity環境の準備 | [公式CLI](https://docs.unity.com/en-us/unity-cli/use-unity-cli)で採用版・必要なモジュールを導入し、`unity preflight --format json` の認証・ライセンス・Editor・利用条件の実状態を確認する（終了コード0だけでは準備完了でない）。[セキュリティ契約](https://docs.unity.com/en-us/unity-cli/unity-cli-security)に従い、信頼できる隔離環境・安全な資格情報保管を使う。コンテナは公式非対応。権限エラーを成功に置き換えず原因を解消する |
-| VRChat | [指定Unity版](https://creators.vrchat.com/sdk/upgrade/current-unity-version/)と[VPM](https://vcc.docs.vrchat.com/vpm/)を正本とし、既存環境がなければ公式テンプレートと[VPM CLI](https://vcc.docs.vrchat.com/vpm/cli/)または[vrc-get](https://github.com/vrc-get/vrc-get)で構築する。Worlds・AvatarsのSDKと設定を分離し、採用Editor版・依存・ロックを案件に保持する。[Worlds MCP](https://github.com/swax/UnityMCP-VRC) · [Modular Avatar Skill](https://github.com/lighfu/unity-agent/blob/master/Editor/Skills/modular-avatar.md) · [Avatar Build Skill](https://github.com/lighfu/unity-agent/blob/master/Editor/Skills/avatar-build.md)。実際のコンパイル・対象ビルドを区別し、アップロードは認可済みアカウントのみ |
+| VRChat | [指定Unity版](https://creators.vrchat.com/sdk/upgrade/current-unity-version/)と[VPM](https://vcc.docs.vrchat.com/vpm/)を正本とし、既存環境がなければ公式テンプレートと[VPM CLI](https://vcc.docs.vrchat.com/vpm/cli/)または[vrc-get](https://github.com/vrc-get/vrc-get)で構築する。Worlds・AvatarsのSDKと設定を分離し、採用Editor版・依存・ロックを案件に保持する。[Worlds MCP](https://github.com/swax/UnityMCP-VRC) · [unity-agent](https://github.com/lighfu/unity-agent) · [Modular Avatar Skill](https://github.com/lighfu/unity-agent/blob/master/Editor/Skills/modular-avatar.md) · [Avatar Build Skill](https://github.com/lighfu/unity-agent/blob/master/Editor/Skills/avatar-build.md)。実際のコンパイル・対象ビルドを区別し、アップロードは認可済みアカウントのみ |
 | 文書・記事 | `npx zenn new:article` / `npx zenn preview`（[Zenn CLI](https://zenn.dev/zenn/articles/zenn-cli-guide)）。[日本語編集](https://imoz.jp/humanizer.ja.txt) · [imozuru](https://github.com/MaryCache/imozuru) · [yomiyasu](https://github.com/nanaism/yomiyasu)：didactizationで用途に合う既存資材のみ使用 |
 | 図・可視化 | [Mermaid](https://mermaid.js.org/intro/) · [Graphviz](https://graphviz.org/documentation/)。必要なときだけ成果物に含める |
 | 画像・動画・音声 | `magick INPUT OUTPUT`（[ImageMagick](https://imagemagick.org/script/command-line-processing.php)）、`ffmpeg -i INPUT OUTPUT`（[FFmpeg](https://ffmpeg.org/ffmpeg.html)）。出力形式・コーデックは案件で指定 |
-| 市場・企業・金融 | 指数は既存のMSCI/S&P方法論、企業は対象の開示・一次データ、信用構造は[BIS](https://www.bis.org/)・[ECB](https://www.ecb.europa.eu/)の公式公開資料。時点依存の数値・データIDを共通台帳に固定しない |
+| 市場・企業・金融 | 指数は[MSCI](https://www.msci.com/indexes/index-resources/index-methodology)・[S&P](https://www.spglobal.com/spdji/en/methodology/article/sp-us-indices-methodology/)方法論、企業は対象の開示・一次データ、信用構造は[BIS](https://www.bis.org/)・[ECB](https://www.ecb.europa.eu/)の公式公開資料。時点依存の数値・データIDを共通台帳に固定しない |
 | 公開検索・GEO/AEO | [公開情報運用指針](https://zenn.dev/kafka2306/articles/6dd453d941b99f)。取得先と原文を分け、案件で必要な出典・データを保持する |
 
 ### 制作APIの入出力
