@@ -32,13 +32,14 @@ def git(root: Path, *args: str) -> str:
 
 
 def inspect(root: Path) -> dict:
-    checkout = Path(git(root, "rev-parse", "--show-toplevel")).resolve()
+    top, head = git(root, "rev-parse", "--show-toplevel", "HEAD").rsplit("\n", 1)
+    checkout = Path(top).resolve()
     branch = git(root, "branch", "--show-current")
-    head = git(root, "rev-parse", "HEAD")
     worktrees = [line for line in git(root, "worktree", "list", "--porcelain").splitlines() if line.startswith("worktree ")]
     branches = git(root, "branch", "--format=%(refname:short)").splitlines()
-    dirty = git(root, "status", "--porcelain=v1", "-uall")
-    stashes = git(root, "stash", "list")
+    status = git(root, "status", "--porcelain=v2", "--show-stash", "-uall").split("\n")
+    dirty = any(line and not line.startswith("# ") for line in status)
+    stashes = any(line.startswith("# stash ") for line in status)
     problems = []
     if branch != "main":
         problems.append(f"current branch is {branch!r}, expected 'main'")
