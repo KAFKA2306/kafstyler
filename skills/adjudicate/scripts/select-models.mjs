@@ -44,18 +44,18 @@ function choose(data,names){
   const maxScore=Math.max(...rows.map(x=>x.score));
   const pool=rows.filter(x=>x.score>=maxScore*cfg.quality_fraction);
   fail(new Set(pool.map(x=>x.provider)).size>=2,'No independent-provider fallback');
-  const frontier=pool.filter(a=>!pool.some(b=>a!==b&&b.score>=a.score&&b.price<=a.price&&
-    (b.score>a.score||b.price<a.price)));
   const rank=(a,b,audit)=>audit
     ? b.score-a.score||a.price-b.price||a.id.localeCompare(b.id)
     : b.score/b.price-a.score/a.price||b.score-a.score||a.price-b.price||a.id.localeCompare(b.id);
   const result={schema_version:2,status:'benchmark_selected_runtime_unverified',
     updated_from_benchmark:date,source:cfg.benchmark_source.url,retrieved_via:cfg.benchmark_source.pointer,pricing:cfg.price,skills:{}};
+  // Both rankings prefer every dominating candidate, so no pairwise frontier scan is needed.
+  const selections=[false,true].map(audit=>{
+    const ranked=[...pool].sort((a,b)=>rank(a,b,audit));
+    return [ranked[0],ranked.find(x=>x.provider!==ranked[0].provider)];
+  });
   for(const name of names.sort()){
-    const audit=cfg.score_first.includes(name);
-    const first=[...frontier].sort((a,b)=>rank(a,b,audit))[0];
-    const backup=pool.filter(x=>x.provider!==first.provider).sort((a,b)=>rank(a,b,audit))[0];
-    fail(backup,'Missing fallback for '+name);
+    const [first,backup]=selections[Number(cfg.score_first.includes(name))];
     result.skills[name]={
       primary:{name:first.name,provider:first.provider,score:first.score,price:first.price,benchmark_slug:first.id,model_id:null},
       fallback:{name:backup.name,provider:backup.provider,score:backup.score,price:backup.price,benchmark_slug:backup.id,model_id:null},
