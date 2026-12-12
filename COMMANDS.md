@@ -16,6 +16,12 @@ tags:
 
 既存CLI・公式Skill・miseを再利用し、版・契約の変更時だけ上流を読む。ホスト設定・秘密・費用認可は利用先に置く。不足時は停止する。新規操作は該当契約だけに追加する。
 
+## CIのランナー選び
+
+CIがある各リポジトリで、まず変更に無関係な処理と重複する処理を既存の起動条件から外す。同じ権限・必要な検証・入力・成果物の範囲で、前後を各3回以上、同じworkflowとイベントで測る。軽いものだけ標準の最小ランナーを試し、小型化で待ち時間や総実行時間が増えたら置き換えない。保護ルール・安全検査・配布監査と、ネットワークやOSなど独立に必要な条件は残す。
+
+GitHub Actionsは `mise run ci-compare -- OWNER/REPO OLD_ID1,OLD_ID2,OLD_ID3 NEW_ID1,NEW_ID2,NEW_ID3`。GitHub CLIの既存認証で、同じ成功ジョブ・ステップが走った回の経過時間と全ランナーの実行秒を比べる。再実行は各runの最新attemptだけ。異なる検証、未取得、失敗、重複runは比較を拒否する。実行秒は課金分数ではなく、同名チェックでも中身や成果の同一性までは証明しない。採否は各リポジトリのPRに残し、新しい定期測定ジョブは作らない。[公式のランナー要件](https://docs.github.com/en/actions/how-tos/write-workflows/choose-where-workflows-run/choose-the-runner-for-a-job)
+
 ## 知識とデータ
 
 **OKF v0.3**：[仕様](https://github.com/open-knowledge-format/open-knowledge-format/blob/527e81aff55992be21507e97004286789126f88c/SPEC.md) · [okf-generate](https://github.com/open-knowledge-format/open-knowledge-format/blob/527e81aff55992be21507e97004286789126f88c/skills/okf-generate/SKILL.md) · [okf-consume](https://github.com/open-knowledge-format/open-knowledge-format/blob/527e81aff55992be21507e97004286789126f88c/skills/okf-consume/SKILL.md)。生成・更新はgenerate、読取り・検索はconsumeを使う。本文の仕様を複製しない。導入先が採用版の公式Skillを配布する。

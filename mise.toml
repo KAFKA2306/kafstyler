@@ -11,6 +11,11 @@ raw_args = true
 description = "Select models using an external deployment policy (--policy PATH)"
 run = "node skills/adjudicate/scripts/select-models.mjs"
 
+[tasks.ci-compare]
+description = "Compare GitHub Actions runner time without changing the checks"
+raw_args = true
+run = "node skills/adjudicate/scripts/compare-ci.mjs"
+
 [tasks.okf-scan]
 description = "Read an OKF bundle as JSON; set OKF_ROOT to the adopted upstream checkout"
 raw_args = true
