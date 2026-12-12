@@ -64,6 +64,7 @@ tags:
 - [W3C・SKOS Reference](https://www.w3.org/TR/skos-reference/)：概念の識別、階層、関連、別名を区別する。
 - [Industrial Ontologies Foundry・Ontology Portal](https://spec.industrialontologies.org/portal/)：産業分野の共通概念を整合させる。
 - [W3C・PROV-O](https://www.w3.org/TR/prov-o/)：実体、活動、主体を区別して来歴を表す。
+- [RFC 3986 §6.1・URIの同一性](https://www.rfc-editor.org/rfc/rfc3986.html#section-6.1)：URLの同一性は用途ごとに判定する。取得する文書と、根拠として示す引用箇所を区別する。
 - [W3C・DCAT 3](https://www.w3.org/TR/vocab-dcat-3/)：データセットとその配布形態を区別する。
 
 ### データの設計と保守
