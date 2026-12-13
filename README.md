@@ -13,28 +13,11 @@ Kafstylerは、調査・開発・創作を人間の理解、発見、判断、�
 
 Codex・Antigravity CLIなどのAIエージェントと既存の起動基盤を使い、認可された使命の範囲で問題の発見から実装・公開までを継続します。AIや端末が変わっても、一人の構想、美学、探究心を引き継ぎます。
 
-[できること](#kafstylerが変えること) · [利用例](#成果から使い方を選ぶ) · [まず一件試す](#まず一件試す) · [導入する](#プラグインの使い方)
-
-## Kafstylerが変えること
-
-[人間のための体験設計](MISSION.md#人間のための体験設計)・[目的と成功条件](MISSION.md)・[8 Skillsの役割](MISSION.md#8-skillsの役割)。Kafstylerは常駐サービスではなく、既存のスケジューラーや[Orca](COMMANDS.md#orcaの操作契約)などと組み合わせます。
-
-## 成果から使い方を選ぶ
-
-以下は導入先での利用例です。
-
-| 分野 | 具体的な使い方 |
-| --- | --- |
-| ソフトウェア開発 | 迷っていた操作を簡潔にし、実際に使える改善を届ける |
-| データ・市場調査 | 数字の背景と因果関係を理解し、自分で根拠をたどって判断できる |
-| 科学・製造 | 論文の原理と加工条件を理解し、別の材料・工程の検討に使える |
-| 文章・教材制作 | 複雑な問題の本質が分かり、読者が別の問いにも答えられる |
-| 画像・3D制作 | 表現したかった構想を、実際に見て使える作品にする |
-| 長期保守 | 人間が繰り返していた操作と不要な仕組みをなくす |
+[まず一件試す](#まず一件試す) · [目的からSkillを選ぶ](#成果から使い方を選ぶ) · [導入する](#プラグインの使い方)
 
 ## まず一件試す
 
-対象プロジェクトを開き、autocatalyzeを呼び出して次の依頼を送ります。
+[導入](#プラグインの使い方)後、対象プロジェクトを開き、次の依頼を送ります。Codexでは `$autocatalyze`、Antigravity CLIでは `/autocatalyze` を付けます。
 
 ```text
 このプロジェクトの目的と既存Issueを読み、
@@ -42,7 +25,22 @@ Codex・Antigravity CLIなどのAIエージェントと既存の起動基盤を�
 必要なSkillを使い、残った仕事は既存の正本に引き継いでください。
 ```
 
-体験や使い心地を設計するならexperientialize。特定の判断だけを任せるなら、データの統合にはcanonicalize、方式の比較にはadjudicate、不要な仕組みの整理にはdecommissionを直接選べます。
+## 成果から使い方を選ぶ
+
+やりたいことをそのまま依頼できます。専門的な仕事だけを任せるなら、対応するSkillを直接呼び出します。
+
+| やりたいこと | 依頼例 | Skill |
+| --- | --- | --- |
+| 使える成果を届ける | 最も価値のある改善を一件、実装・公開して | [autocatalyze](skills/autocatalyze/SKILL.md) |
+| 本当に必要なものを見つける | 今の前提を疑い、もっと良い完成像を考えて | [reconceptualize](skills/reconceptualize/SKILL.md) |
+| 面白く、使いやすくする | 実例を研究し、初見の分かりやすさと体験の奥深さを改善して | [experientialize](skills/experientialize/SKILL.md) |
+| 情報を一か所から使う | 分散した資料・データを出典付きで統合して | [canonicalize](skills/canonicalize/SKILL.md) |
+| 納得して選ぶ | 候補の品質・費用を同じ条件で比較して | [adjudicate](skills/adjudicate/SKILL.md) |
+| 思い込みをなくす | この仮説を一次資料と反例から検証して | [disprove](skills/disprove/SKILL.md) |
+| 理解し、応用できるようにする | 原理が分かり、別の問題にも使える教材にして | [didactization](skills/didactization/SKILL.md) |
+| 無駄な仕組みをなくす | 必要な価値を残し、重複・旧方式・運用負担を減らして | [decommission](skills/decommission/SKILL.md) |
+
+[8 Skillsの役割](MISSION.md#8-skillsの役割)と[人間のための体験設計](MISSION.md#人間のための体験設計)に基づきます。Kafstylerは常駐サービスではなく、既存の起動基盤や[Orca](COMMANDS.md#orcaの操作契約)と組み合わせます。
 
 ## プラグインの使い方
 
@@ -89,10 +87,6 @@ agy plugin install https://github.com/KAFKA2306/kafstyler
 ### 配布物の保守
 
 main上の配布対象の変更でGitHub Actionsが `mise run skills-export` を実行し、正本のコミットに対応したリリースを公開する。同梱外のKafstyler資料も同じコミットを参照する。生成物はGitに重複保存しない。公開処理であり検証専用CIではない。手動生成は開発時のみ。
-
-### 依頼を送って使う
-
-Codexでは `$autocatalyze`、Antigravity CLIでは `/autocatalyze` を使う。
 
 ### プラグインの更新
 
