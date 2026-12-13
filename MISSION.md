@@ -39,10 +39,11 @@ tags:
 3. **追加より減算を先に考える** 新しい仕組みを足す前に、削除、統合、現状維持を比較する。新方式への移行では後継へ切り替えて旧経路を廃止し、運用負荷を純減させる。
 4. **計算を必要な層に配分する** 差分取得、同期、定時起動はOSと外部標準ツールに委譲する。定型作業は低コスト層、目的の再定義と重大反証のみを高知能層へ配分し、失敗時は[共通の停止契約](AGENTS.md#失敗を隠さない実行)に従う。
 
-## 7 Skillsの役割
+## 8 Skillsの役割
 
 - **[autocatalyze](skills/autocatalyze/SKILL.md)**: 案件の選定、状態の復元、実装、公開、次への引き継ぎを統括する。
 - **[reconceptualize](skills/reconceptualize/SKILL.md)**: 実測と利用状況から未依頼の本質的な問題を発見し、目的と完成像を再構築する。
+- **[experientialize](skills/experientialize/SKILL.md)**: 人間が得る体験から操作・反応・理解・感情の流れを設計し、実際の利用で磨く。
 - **[canonicalize](skills/canonicalize/SKILL.md)**: 対象ID、正本、版、出典、再開状態を統一し、複数担当間の一貫性を守る。
 - **[adjudicate](skills/adjudicate/SKILL.md)**: 案件の選択肢を根拠から比較し、採否を決める。
 - **[disprove](skills/disprove/SKILL.md)**: 案件の設計・仮説の弱点を根拠と反例から考える。

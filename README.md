@@ -1,6 +1,6 @@
 ---
 type: guide
-description: "人間の理解・感性・主体性・実現力を広げる設計思想と7 Skillsの使い方。"
+description: "人間の理解・感性・主体性・実現力を広げる設計思想と8 Skillsの使い方。"
 tags:
   - kafstyler/guide
 ---
@@ -9,7 +9,7 @@ tags:
 
 **世界を深く理解し、自分で選び、より多くの可能性を実現する。**
 
-Kafstylerは、調査・開発・創作を人間の理解、発見、判断、使える成果へ変える7 Skillsです。AIに仕事を任せること自体ではなく、その先で人間が得る体験を設計します。
+Kafstylerは、調査・開発・創作を人間の理解、発見、判断、使える成果へ変える8 Skillsです。AIに仕事を任せること自体ではなく、その先で人間が得る体験を設計します。
 
 Codex・Antigravity CLIなどのAIエージェントと既存の起動基盤を使い、認可された使命の範囲で問題の発見から実装・公開までを継続します。AIや端末が変わっても、一人の構想、美学、探究心を引き継ぎます。
 
@@ -17,7 +17,7 @@ Codex・Antigravity CLIなどのAIエージェントと既存の起動基盤を�
 
 ## Kafstylerが変えること
 
-[人間のための体験設計](MISSION.md#人間のための体験設計)・[目的と成功条件](MISSION.md)・[7 Skillsの役割](MISSION.md#7-skillsの役割)。Kafstylerは常駐サービスではなく、既存のスケジューラーや[Orca](COMMANDS.md#orcaの操作契約)などと組み合わせます。
+[人間のための体験設計](MISSION.md#人間のための体験設計)・[目的と成功条件](MISSION.md)・[8 Skillsの役割](MISSION.md#8-skillsの役割)。Kafstylerは常駐サービスではなく、既存のスケジューラーや[Orca](COMMANDS.md#orcaの操作契約)などと組み合わせます。
 
 ## 成果から使い方を選ぶ
 
@@ -42,7 +42,7 @@ Codex・Antigravity CLIなどのAIエージェントと既存の起動基盤を�
 必要なSkillを使い、残った仕事は既存の正本に引き継いでください。
 ```
 
-特定の判断だけを任せるなら、データの統合にはcanonicalize、方式の比較にはadjudicate、不要な仕組みの整理にはdecommissionを直接選べます。
+体験や使い心地を設計するならexperientialize。特定の判断だけを任せるなら、データの統合にはcanonicalize、方式の比較にはadjudicate、不要な仕組みの整理にはdecommissionを直接選べます。
 
 ## プラグインの使い方
 
@@ -77,6 +77,7 @@ agy plugin install https://github.com/KAFKA2306/kafstyler
 | --- | --- |
 | autocatalyze | [autocatalyze.zip](https://github.com/KAFKA2306/kafstyler/releases/latest/download/autocatalyze.zip) |
 | reconceptualize | [reconceptualize.zip](https://github.com/KAFKA2306/kafstyler/releases/latest/download/reconceptualize.zip) |
+| experientialize | [experientialize.zip](https://github.com/KAFKA2306/kafstyler/releases/latest/download/experientialize.zip) |
 | canonicalize | [canonicalize.zip](https://github.com/KAFKA2306/kafstyler/releases/latest/download/canonicalize.zip) |
 | adjudicate | [adjudicate.zip](https://github.com/KAFKA2306/kafstyler/releases/latest/download/adjudicate.zip) |
 | disprove | [disprove.zip](https://github.com/KAFKA2306/kafstyler/releases/latest/download/disprove.zip) |

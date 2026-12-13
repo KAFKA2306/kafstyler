@@ -1,11 +1,11 @@
 {
   "name": "kafstyler",
-  "version": "0.9.3",
-  "description": "判断原理と再利用可能な実行契約に基づき、実装・公開・継続運用を進める7スキル",
+  "version": "0.10.0",
+  "description": "判断原理と再利用可能な実行契約に基づき、実装・公開・継続運用を進める8スキル",
   "repository": "https://github.com/KAFKA2306/kafstyler",
   "skills": "./skills/",
   "interface": {
     "displayName": "Kafstyler",
-    "shortDescription": "判断・実行・継続運用の7スキル"
+    "shortDescription": "判断・実行・継続運用の8スキル"
   }
 }
