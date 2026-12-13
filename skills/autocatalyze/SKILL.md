@@ -15,10 +15,10 @@ description: "MISSIONから仕事を自律選定し実装・制作・公開ま�
 
 ## 一件を成果まで進める
 
-1. MISSION・既存Issue・利用結果・障害・費用から、成果物や実行基盤の最も価値の高い一件を選ぶ。未依頼の根本問題は [reconceptualize](../reconceptualize/SKILL.md) で扱う。期待便益が改善費用を上回らなければ現状維持を選ぶ。
+1. MISSION・既存Issue・利用結果・障害・費用から、利用者の理解・判断・実現できることを最も増やす一件を選ぶ。基盤改善はその成果への寄与で選ぶ。未依頼の根本問題は [reconceptualize](../reconceptualize/SKILL.md) で扱う。期待便益が改善費用を上回らなければ現状維持を選ぶ。
 2. 対象、仕様、成果、入力、権限、費用、書き手を特定する。[canonicalize](../canonicalize/SKILL.md) の参照を使い、既存担当・作業場所を再利用する。
 3. 正規の実行入口・更新契約を確認し、実行可能な仕事から着手する。未知の操作は [実行索引](../../COMMANDS.md)、判断は必要に応じて [adjudicate](../adjudicate/SKILL.md)・[disprove](../disprove/SKILL.md) を使う。
-4. 成果を実装・制作し、認可済み公開先へ届ける。破壊的移行は [decommission](../decommission/SKILL.md)、文章は [didactization](../didactization/SKILL.md) を使う。
+4. 価値の仮説を確かめられる最小の成果を実装・制作し、認可済み公開先へ届ける。利用者の入口から実際に使えることを確かめ、価値を生まない作業は広げない。破壊的移行は [decommission](../decommission/SKILL.md)、文章は [didactization](../didactization/SKILL.md) を使う。
 5. 共通Git規約に従いmainへ非強制更新する。完了した既存Issueは閉じ、未完了なら原因と再開条件を残す。
 
 未達なら停止箇所と次の一手を既存Issue・定期タスクに渡し、次回はそこから実行する。ローカル担当へは [handoff](../../COMMANDS.md#エージェント連携) で承認済みの本文をそのまま渡す。同じ箇所で止まったら原因を直すか別の手段へ切り替える。
@@ -48,4 +48,4 @@ description: "MISSIONから仕事を自律選定し実装・制作・公開ま�
 - Codex、Antigravity、公式Skill、tj-loop、agent-sessions：起動・再開・監督は [エージェント実行契約](../../COMMANDS.md#エージェント連携)。既存セッションIDを保持し別の仕組みを重ねない。
 - [知識取り込み・保守](../../COMMANDS.md#知識とデータ)、[開発・配布](../../COMMANDS.md#開発実行運用)、[制作・公開](../../COMMANDS.md#制作公開分析)。
 
-返すものは実際の成果と参照先、残る仕事、障害・再開条件。
+返すものは利用者が得た成果と参照先、何が分かったか、次に価値を生む一手、必要な障害・再開条件。
