@@ -106,6 +106,14 @@ CLI検索では、採用版の上流checkoutを `OKF_ROOT` に指定し、Python
 
 利用可能なモデル、予算、品質要件は導入先が指定する。第三者スコア・価格・パレートフロントで候補を選び、実行環境での利用可能性と区別する。取得元が非公式ミラーなら原典と取得経路を区別する。候補名・ベンチマークIDを実行IDと見なさず、認可済み環境が提供する実行IDと利用枠から選ぶ。対応が不明なら推測で起動しない。[選定器](skills/adjudicate/scripts/select-models.mjs)は `mise run model-select --policy PATH` で実行する。設定は `benchmark_source`（repository、url、pointer、max_source_age_days）、`benchmark`、`price`（input_weight、output_weight、max_usd）、`providers`、`quality_fraction`、`score_first` を持つ。結果は標準出力または `--write --output PATH` で利用先に保存する。`--resolve SKILL --output PATH` で保存結果を参照する。
 
+
+**定額枠の使い分け（Orca Botsを含む）。** 最大化する対象は期限内の検証済み成果であり、消費トークン数ではない。
+
+- 起動時に利用可能な認可済みプラン・実行ID・残量・更新時刻を取得する。既契約の未消化枠とローカルの追加負荷を優先して評価し、未契約のサービスや超過従量課金は自動で有効にしない。利用枠を意図的に使い切るための無価値な作業は禁止する。
+- [Artificial Analysis](https://artificialanalysis.ai/leaderboards/models/) の同一版・推論設定の知能とタスク当たり費用を候補選定に使う。APIトークン単価、APIタスク費用、月額枠の実効費用を区別し、非公開の定額枠を推定値で埋めない。モデルの利用可否・上限は [Codex](https://developers.openai.com/codex/pricing/)、[Antigravity](https://antigravity.google/docs/models/)、[OpenCode Go](https://opencode.ai/ja/console/go) の公式情報と実行環境を照合する。Goのモデル別上限は共通枠の単独使用時の値であり合算しない。
+- 定型処理・探索・独立検証は軽量モデル、通常の実装は品質条件を満たす費用対効果の高いモデル、難しい設計・障害・不可逆性の高い判断は高能力モデルへ割り当てる。CodexのAstra/Sol系、AntigravityのGemini系、OpenCode Goの高能力・Flash系は候補であり、名称やサービスだけで担当を固定しない。高能力担当から具体的な受入条件付きで安価な担当へ渡し、失敗・品質未達は原因を確認して必要な場合だけ昇格する。
+- 実案件の受入条件を満たした成果数、完了時間、再作業、実消費枠・費用を既存履歴で比較し、同等品質なら少ない資源で達成する担当を選ぶ。ベンチマーク順位やリクエスト数を実成果の代用にしない。枠切替時は既存状態から再開し、同一案件の重複実行と書き込み競合を避ける。
+
 ### エージェントの起動・再開・拡張
 
 | 操作 | 定義済みの入口 |
@@ -123,7 +131,7 @@ CLI検索では、採用版の上流checkoutを `OKF_ROOT` に指定し、Python
 
 - 接続：SettingsでCLIを有効化し、Botsで認可済みGitHub Connectorを接続する。[公式手順](https://orca.dev/docs)
 - Skill導入：[共通配布](README.md#プラグインの使い方)と[探索対象](https://orca.dev/docs/cli/skills#discovery-sources)に従い、CLIと配置を共有する。
-- Botの初回指示：KafstylerのAGENTS.md・MISSION.mdに従い、既存mainを一担当で使う。
+- Botの初回指示：KafstylerのAGENTS.md・MISSION.mdと[動的割当・モデル選定](#モデルと実行担当の動的割当)に従い、既存mainを一担当で使う。
 - 書込み前：`mise run orca-preflight --repo PATH`（[書込みガード](skills/autocatalyze/scripts/orca-preflight.py)）。ローカル状態のみを制御し、別ホストとの排他は取得しない。
 
 | 操作 | 公式入口 |
