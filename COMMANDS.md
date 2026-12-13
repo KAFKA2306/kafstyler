@@ -179,6 +179,8 @@ Orca標準の新規worktree・自動PRはKafstylerのmain一本と競合する�
 
 ### 共通デザインの適用
 
+制作・改修前に導入先が指定するデザイン正本を取得し、実装・生成の必須入力とする。取得不能・必須トークン欠落時は該当制作を止める。正確な数値適用が必要な画像は決定的な描画処理を使う。
+
 KAFKA2306の制作では[design](https://github.com/KAFKA2306/design)の[AGENTS.md](https://github.com/KAFKA2306/design/blob/main/AGENTS.md)、[トークン正本](https://github.com/KAFKA2306/design/blob/main/tokens/foundation.tokens.json)、[生成CSS](https://github.com/KAFKA2306/design/blob/main/styles/tokens.css)を使う。Web UIは利用先の採用版・既存同期入口を使い、画面・図表・バッジ・文書・画像生成にも用途に応じて共通視覚契約を適用する。
 
 - 明示指定がない限りライトモード。紺（ネイビー系）は全テーマ・全制作物で使用しない。利用者が明示したテーマ選択は尊重するが、紺色禁止は維持する。
@@ -195,6 +197,10 @@ KAFKA2306の制作では[design](https://github.com/KAFKA2306/design)の[AGENTS.
 - 減算：装飾、影、過剰な丸み・アニメーション、独自部品を追加する前に、削除・統合・標準HTML/CSS・既存部品を選ぶ。視覚的階層は意味構造・余白・配置・必要な境界で示す。
 - Web画面は、本文・表・リンクをまずHTMLで返す。事前に作れる画面は静的に生成し、リクエストごとに内容が変わる画面はサーバーで描画する。HTMLとCSSで足りる操作にJavaScriptは送らない。必要な場合も、操作する部品だけに読み込ませる。[Astro Islands](https://docs.astro.build/en/concepts/islands/)
 - 完成条件：Contract（型・Props・正本トークン）、State（利用可能・読込・空・失敗・利用不能・必要な未確認状態と遷移）、Accessibility（WCAG 2.2 AA・意味・操作）、Journey（利用者の主目的をキーボードを含む操作で完遂）の4層を実装契約とする。外観だけで完成としない。
+
+### デスクトップGUIの選定
+
+新規の汎用デスクトップGUIは [Rust + GPUI](https://gpui.rs/) を第一候補とし、Electronの新規採用は原則行わない。対応OS・機能・アクセシビリティ・配布・上流の変更リスクを比較し、既存Web資産の再利用など合理性があればTauri等を選ぶ。既存製品は一律移植せず、同条件の実測と総保守負担で判断する。Rustはmise、依存・ビルドはCargoとロックファイルを用いる。
 
 ### 制作・公開・情報収集の具体操作
 
