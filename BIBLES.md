@@ -33,8 +33,11 @@ tags:
 ### 体験から逆算する
 - [Hassenzahlほか・Designing Moments of Meaning and Pleasure (2013)](https://www.ijdesign.org/index.php/IJDesign/article/view/1480/589)：意味のある体験を先に定め、心理的欲求・具体的な行動・道具を区別する。事例から体験の時間的構造を抽出して別の場面へ応用する。事例から得た設計パターンは検証済みの万能手順ではない。
 - [Hunicke、LeBlanc、Zubek・MDA](https://aaai.org/papers/ws04-04-001-mda-a-formal-approach-to-game-design-and-game-research/)：ルール・実際の挙動・体験を分け、その因果関係から設計と利用結果を検討する。
-- [Tynan Sylvester・Designing Games](https://www.oreilly.com/library/view/designing-games/9781449338015/ch02.html)：機能ではなく体験を生むシステムを設計する。注意と開発の費用に対する体験価値、入りやすさと奥深さを比較する。
+- [Tynan Sylvester・Designing Games](https://www.oreilly.com/library/view/designing-games/9781449338015/）：第1章のルールと行動から生じる出来事・感情、第2章の簡潔さ、第3章の技能、第11〜13章の試行・知識生成・依存関係から、体験の核と制作順序を考える。
 - [Donald A. Norman・Emotional Design: People and Things](https://jnd.org/emotional-design-people-and-things/)：第一印象、利用時の体験、利用後に残る意味を区別し、見た目だけで使いやすさを判断しない。
+
+- [Björk、Lundgren、Holopainen・Game Design Patterns (2003)](https://dl.digra.org/index.php/dl/article/view/60)：ゲームの構成要素と繰り返される相互作用を区別し、実例の分析・比較・新しい設計に用いる。パターンの採用だけで面白さを保証しない。
+- [Houde、Hill・What do Prototypes Prototype? (1997)](https://hci.stanford.edu/courses/cs294h/2006/readings/houde-prototypes-97.pdf)：利用者にとっての役割、見た目と手触り、技術的な実装を区別し、未解決の問いに適した試作を選ぶ。外観の完成度を設計の確かさと混同しない。
 
 ### 操作・反応・演出
 - [Hutchins、Hollan、Norman・Direct Manipulation Interfaces (1985)](https://doi.org/10.1207/s15327051hci0104_2)：意図から操作への距離と、結果から理解への距離を短くする。直接操作の長所と短所を認知的な負担から判断する。
