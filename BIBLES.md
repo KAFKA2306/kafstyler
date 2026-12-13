@@ -10,11 +10,12 @@ tags:
 
 | 判断対象 | 原典 |
 | --- | --- |
+| 人間の体験・動機・学習 | [体験価値と学習](#体験価値と学習) |
 | 問題・目的・意思決定・文章 | [使命・評価・執筆](#使命評価執筆) |
 | 意味・分類・来歴・正本 | [知識とデータ](#知識とデータ) |
 | 自律実行・監督・動的配分・引き継ぎ | [エージェント設計](#エージェント設計) |
 | 開発・運用の構造 | [開発の原理](#開発の原理) |
-| 体験価値・利用者の目的・情報設計 | [設計とUI](#設計とui) |
+| 利用者の目的・情報設計 | [設計とUI](#設計とui) |
 | 資産配分・リスク・信用 | [金融と市場](#金融と市場) |
 
 [かふかの原典](#かふかの原典)は横断的な著者別索引とする。
@@ -26,6 +27,16 @@ tags:
 - 事例研究は、事例自体ではなく、適用条件を伴う再利用可能な判断原理を説明する原典に限る。
 - 同じ原典を別分野に複製しない。外部原典の手順を一律の実行義務にしない。
 - 件数・文字数の削減を目的にしない。原著・体系的な教科書・標準を優先するが、独自の原理、適用条件、実践手順、反例を持つ資料は併存させる。内容の実質的な重複または用途の消失を示せる場合だけ廃止する。新規採用に既存資料の削除を要求しない。
+
+## 体験価値と学習
+
+- [Tynan Sylvester・Designing Games](https://www.oreilly.com/library/view/designing-games/9781449338015/ch02.html)：機能ではなく体験を生むシステムを設計する。注意と開発の費用に対する体験価値、入りやすさと奥深さを比較する。
+- [Hunicke、LeBlanc、Zubek・MDA](https://aaai.org/papers/ws04-04-001-mda-a-formal-approach-to-game-design-and-game-research/)：ルール・実際の挙動・体験を分け、その因果関係から設計と利用結果を検討する。
+- [Donald A. Norman・Emotional Design: People and Things](https://jnd.org/emotional-design-people-and-things/)：第一印象、利用時の体験、利用後に残る意味を区別し、見た目だけで使いやすさを判断しない。
+- [Ryan、Deci・Self-Determination Theory and the Facilitation of Intrinsic Motivation](https://pubmed.ncbi.nlm.nih.gov/11392867/)：自律性・有能感・関係性を支える環境と内発的動機の関係を考える。利用者を操作する報酬設計に転用しない。
+- [National Academies・How People Learn II](https://www.nationalacademies.org/read/24783/chapter/2)：既有知識、学習の文脈、動機、別の状況への知識の転用を考慮する。
+
+ゲームの設計原理は、別分野でも成立する体験の仮説として用いる。滞在時間・再訪・自己採点は、人間が得た価値そのものの証拠にしない。
 
 ## 使命・評価・執筆
 
@@ -158,16 +169,6 @@ tags:
 - [GOV.UK・Solve a whole problem for users](https://www.gov.uk/service-manual/service-standard/point-2-solve-a-whole-problem)：単独機能でなく利用者が達成したい目的全体を扱う。
 - [英国国家統計局・Designing content to meet user needs](https://service-manual.ons.gov.uk/content/writing-for-users/user-needs)：提供者の都合でなく利用者の情報需要から設計する。
 - [Nielsen Norman Group・The Layer-Cake Pattern of Scanning Content on the Web](https://www.nngroup.com/articles/layer-cake-pattern-scanning/)：見出しを使って必要な情報へ到達しやすくする。
-
-### 体験価値と学習
-
-- [Tynan Sylvester・Designing Games](https://tynansylvester.com/book/)：機能ではなく体験を生むシステムを設計する。注意と開発の費用に対する体験価値、入りやすさと奥深さを比較する。
-- [Hunicke、LeBlanc、Zubek・MDA](https://aaai.org/papers/ws04-04-001-mda-a-formal-approach-to-game-design-and-game-research/)：ルール・実際の挙動・体験を分け、その因果関係から設計と利用結果を検討する。
-- [Donald A. Norman・Emotional Design: People and Things](https://jnd.org/emotional-design-people-and-things/)：第一印象、利用時の体験、利用後に残る意味を区別し、見た目だけで使いやすさを判断しない。
-- [Ryan、Deci・Self-Determination Theory and the Facilitation of Intrinsic Motivation](https://pubmed.ncbi.nlm.nih.gov/11392867/)：自律性・有能感・関係性を支える環境と内発的動機の関係を考える。利用者を操作する報酬設計に転用しない。
-- [National Academies・How People Learn II](https://www.nationalacademies.org/read/24783/chapter/2)：既有知識、学習の文脈、動機、別の状況への知識の転用を考慮する。
-
-ゲームの設計原理は、別分野でも成立する体験の仮説として用いる。滞在時間・再訪・自己採点は、人間が得た価値そのものの証拠にしない。
 
 ### 色彩・アクセシビリティ・デザインシステム
 
