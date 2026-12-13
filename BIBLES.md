@@ -81,6 +81,7 @@ tags:
 - [Huangほか・Large Language Models Cannot Self-Correct Reasoning Yet](https://proceedings.iclr.cc/paper_files/paper/2024/hash/8b4add8b0aa8749d80a34ca5d941c355-Abstract-Conference.html)：独立した根拠のない自己修正を過信しない。
 
 ### 文章
+- [森畑研究室・良い発表をするために](https://www.graco.c.u-tokyo.ac.jp/labs/morihata/presentation_memo.htm)：聴衆との知識・見通し・動機の差から内容を選び、導入で要旨を示し、全体から細部へ構成する。
 - [imoz・日本語の文章編集ガイド](https://imoz.jp/humanizer.ja.txt)：具体的な根拠と直接的な表現を優先する。
 - [GOV.UK・Understand content design](https://guidance.publishing.service.gov.uk/writing-to-gov-uk-standards/plan-manage-content/understand-content-design/)：読者の必要から内容を決める。
 - [George Mason University・White Papers](https://writingcenter.gmu.edu/writing-resources/different-genres/white-papers)：問題と根拠から技術的な提案を組み立てる。
