@@ -28,7 +28,7 @@ MISSIONは目的、Issueは仕事、Gitは変更、公開先は成果の正本�
 
 ## スキルの役割
 
-[8 Skillsの役割](MISSION.md#8-skillsの役割)。Skillは固有の目的・手順・実行入口・停止条件に絞り、共通規約を再掲しない。
+[8 Skillsの役割](MISSION.md#8-skillsの役割)。Skillは固有の目的・手順・実行入口・停止条件に絞り、共通規約を再掲しない。[Agent Skills公式仕様](https://agentskills.io/specification)の `SKILL.md` と必要な `scripts/`・`references/`・`assets/` を使う。Antigravityの常時適用用 `rules/` はこの正本への最小参照だけを残す。
 
 ## 色彩・デザイン・UIの実装契約
 
