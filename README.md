@@ -102,7 +102,7 @@ Codexは `codex plugin marketplace upgrade kafstyler` を使う。
 
 ## 一次資料の新着を確認する
 
-[開発元の取得先](scripts/primary-sources.toml)を[定期実行](.github/workflows/primary-source-watch.yml)で30分ごとに確認します。初回は既存URLを基準にし、2回目以降に初めて見つけた記事リンクと、更新履歴・仕様の本文差分だけを `new-primary-sources` に残します。取得と照合ではAIを使いません。失敗は実行ログに残し、前回の基準を消しません。公開の実行には記事本文や認証情報を渡しません。
+[開発元の取得先](scripts/primary-sources.toml)を[定期実行](.github/workflows/primary-source-watch.yml)で30分ごとに確認します。初回は既存URLを基準にし、2回目以降に初めて見つけた記事リンクと、更新履歴・仕様の本文差分だけを `new-primary-sources` に残します。取得・照合・次回の基準への反映はすべてAIなしで行います。失敗は実行ログに残し、前回の基準を消しません。公開の実行には記事本文や認証情報を渡しません。
 
 自分の端末で本文まで保存する場合は、共有しないSQLiteを指定します。初回は本文を取得せず、次回から新規の原典だけを取得します。本文欄を取得できなければ、未保存のまま再試行します。
 

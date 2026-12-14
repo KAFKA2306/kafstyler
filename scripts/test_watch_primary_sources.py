@@ -6,6 +6,7 @@ import sqlite3
 import ssl
 from subprocess import CompletedProcess
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 from urllib.error import URLError
@@ -177,7 +178,7 @@ class FetchFallback(unittest.TestCase):
             return CompletedProcess(cmd, rc, status, stderr)
 
         with (
-            patch.object(watch.os, "name", "nt"),
+            patch.object(watch, "os", SimpleNamespace(name="nt")),
             patch.object(watch.shutil, "which", return_value="curl.exe"),
             patch.object(watch, "build_opener") as mock_opener,
             patch.object(watch, "run", side_effect=fake_run),
