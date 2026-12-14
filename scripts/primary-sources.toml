@@ -1,0 +1,43 @@
+[feed]
+"OpenAI" = "https://openai.com/news/rss.xml"
+"Cloudflare" = "https://blog.cloudflare.com/rss/"
+"Vercel" = "https://vercel.com/atom"
+"Spotify Engineering" = "https://engineering.atspotify.com/feed/"
+"Amp" = "https://ampcode.com/news.rss"
+"Factory" = "https://factory.com/news/rss"
+"Google AI" = "https://blog.google/technology/ai/rss/"
+"Google Developers" = "https://developers.googleblog.com/feeds/posts/default"
+"逆瀬川ちゃん" = "https://nyosegawa.com/feed.xml"
+"Simon Willison" = "https://simonwillison.net/atom/everything/"
+"Hamel Husain" = "https://hamel.dev/index.xml"
+"Chip Huyen" = "https://huyenchip.com/feed.xml"
+"Eugene Yan" = "https://eugeneyan.com/rss"
+"Hugging Face" = "https://huggingface.co/blog/feed.xml"
+"Meta Engineering" = "https://engineering.fb.com/feed/"
+"Shopify" = "https://shopify.engineering/blog.atom"
+"Fly.io" = "https://fly.io/blog/feed.xml"
+"freee" = "https://developers.freee.co.jp/rss"
+"LayerX" = "https://tech.layerx.co.jp/rss"
+"Ubie" = "https://zenn.dev/p/ubie_dev/feed"
+"Hatena" = "https://developer.hatenastaff.com/rss"
+"DuckDB" = "https://duckdb.org/feed.xml"
+"TigerBeetle" = "https://tigerbeetle.com/blog/atom.xml"
+"Tailscale" = "https://tailscale.com/blog/index.xml"
+"Rust" = "https://blog.rust-lang.org/feed.xml"
+"GitHub Blog" = "https://blog.github.com/feed/"
+"Codex" = "https://github.com/openai/codex/releases.atom"
+"Claude Code" = "https://github.com/anthropics/claude-code/releases.atom"
+"Claude Code Docs" = "https://code.claude.com/docs/en/changelog/rss.xml"
+"OpenCode" = "https://github.com/anomalyco/opencode/releases.atom"
+"OpenHands" = "https://github.com/OpenHands/OpenHands/releases.atom"
+"Pi" = "https://github.com/earendil-works/pi/releases.atom"
+
+[github]
+"Orca" = "https://api.github.com/repos/stablyai/orca/releases"
+"pstack" = "https://api.github.com/repos/cursor/plugins/commits?path=pstack"
+
+[html]
+"Anthropic Engineering" = { url = "https://www.anthropic.com/engineering", prefix = "/research/" }
+"Anthropic Research" = { url = "https://www.anthropic.com/research", prefix = "/research/" }
+"Cursor" = { url = "https://cursor.com/blog", prefix = "/blog/" }
+"Cognition" = { url = "https://cognition.ai/blog", prefix = "/blog/" }

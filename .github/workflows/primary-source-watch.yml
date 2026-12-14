@@ -1,0 +1,75 @@
+name: Primary source watch
+on:
+  schedule:
+    - cron: '22,52 * * * *'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'scripts/primary-sources.toml'
+      - 'scripts/watch_primary_sources.py'
+      - 'scripts/test_watch_primary_sources.py'
+      - '.github/workflows/primary-source-watch.yml'
+permissions:
+  contents: read
+concurrency:
+  group: primary-sources-main
+  cancel-in-progress: false
+jobs:
+  poll:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Check delta and failure cases on changes
+        if: github.event_name != 'schedule'
+        run: python3 -m unittest discover -s scripts -p test_watch_primary_sources.py
+      - uses: actions/cache/restore@v4
+        id: state
+        with:
+          path: .watch-state/links.sqlite
+          key: primary-sources-v1-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: primary-sources-v1-
+      - name: Poll public index metadata
+        id: scan
+        shell: bash
+        run: |
+          set -euo pipefail
+          p=.watch-state/links.sqlite
+          before=$(sha256sum "$p" 2>/dev/null | cut -d' ' -f1 || true)
+          rc=0
+          python3 scripts/watch_primary_sources.py --state "$p" > "$RUNNER_TEMP/source-scan.json" || rc=$?
+          python3 - "$RUNNER_TEMP" <<'PY'
+          import json, os, sys
+          from pathlib import Path
+          tmp = Path(sys.argv[1])
+          out = json.loads((tmp / "source-scan.json").read_text())
+          added, errors = out["new"], out["errors"]
+          if added:
+              (tmp / "new-primary-sources.json").write_text(json.dumps(added, ensure_ascii=False) + "\n")
+          msg = f'{len(out["sources"])} sources; {len(added)} new links; {len(errors)} errors'
+          print(msg)
+          for error in errors:
+              print(json.dumps(error, ensure_ascii=False))
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as f:
+              f.write(f'{msg}\n')
+          with open(os.environ["GITHUB_OUTPUT"], "a") as f:
+              f.write(f'new={len(added)}\n')
+          PY
+          [[ "$rc" -eq 0 ]] || exit "$rc"
+          after=$(sha256sum "$p" | cut -d' ' -f1)
+          [[ "$before" == "$after" ]] || echo "state_changed=true" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        if: steps.scan.outputs.new != '0'
+        with:
+          name: new-primary-sources
+          path: ${{ runner.temp }}/new-primary-sources.json
+          retention-days: 7
+      - uses: actions/cache/save@v4
+        if: steps.scan.outputs.state_changed == 'true'
+        with:
+          path: .watch-state/links.sqlite
+          key: ${{ steps.state.outputs.cache-primary-key }}

@@ -1,0 +1,109 @@
+import json
+from pathlib import Path
+import sqlite3
+import tempfile
+import unittest
+from unittest.mock import patch
+
+import watch_primary_sources as watch
+
+FEED = "https://example.org/feed"
+FEED_2 = "https://example.org/other"
+OLD = "https://example.org/blog/old"
+NEW = "https://example.org/blog/new"
+
+
+def rss(*links):
+    rows = "".join(f"<item><link>{url}</link></item>" for url in links)
+    return f"<rss><channel>{rows}</channel></rss>".encode()
+
+
+class Poll(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.db = Path(tmp.name) / "watch.sqlite"
+        self.cfg = {"feed": {"one": FEED, "two": FEED_2}}
+        self.fixtures = {}
+        self.calls = []
+        self.patch = patch.object(watch, "fetch", self.mock_fetch)
+        self.patch.start()
+        self.addCleanup(self.patch.stop)
+
+    def mock_fetch(self, url, hosts, prior=(None, None)):
+        self.calls.append((url, prior))
+        body = self.fixtures[url]
+        if isinstance(body, Exception):
+            raise body
+        return body, 'etag', 'date', url
+
+    def cycle(self, **kwargs):
+        return watch.poll(self.cfg, self.db, **kwargs)
+
+    def test_seed_then_same_does_not_deliver(self):
+        self.fixtures = {FEED: rss(OLD), FEED_2: rss(OLD)}
+        called = []
+        self.assertEqual(self.cycle(deliver=called.append)["new"], [])
+        self.fixtures = {FEED: None, FEED_2: None}
+        self.assertEqual(self.cycle(deliver=called.append)["sources"], {"one": "not_modified", "two": "not_modified"})
+        self.assertEqual(self.calls[-1][1], ("etag", "date"))
+        self.assertEqual(called, [])
+
+    def test_new_url_normalizes_deduplicates_and_delivers_once(self):
+        self.fixtures = {FEED: rss(OLD), FEED_2: rss(OLD)}
+        self.cycle()
+        self.fixtures = {FEED: rss(NEW + "?utm_source=test", OLD), FEED_2: rss(NEW, OLD)}
+        called = []
+        received = lambda x: called.append(x) or True
+        self.assertEqual(self.cycle(deliver=received)["new"], [{"source": "one", "url": NEW}])
+        self.assertEqual(self.cycle(deliver=received)["new"], [])
+        self.assertEqual(called, [{"source": "one", "url": NEW}])
+
+    def test_source_error_does_not_reset_state_or_hide_other_change(self):
+        self.fixtures = {FEED: rss(OLD), FEED_2: rss(OLD)}
+        self.cycle()
+        self.fixtures = {FEED: b"<html>blocked</html>", FEED_2: rss(NEW, OLD)}
+        result = self.cycle()
+        self.assertEqual(result["sources"]["one"], "error")
+        self.assertEqual(result["new"], [{"source": "two", "url": NEW}])
+        db = sqlite3.connect(self.db)
+        self.addCleanup(db.close)
+        self.assertEqual(db.execute("SELECT etag FROM feeds WHERE url=?", (FEED,)).fetchone(), ("etag",))
+
+    def test_unacknowledged_runner_work_is_retried_not_rereported(self):
+        self.fixtures = {FEED: rss(OLD), FEED_2: rss(OLD)}
+        self.cycle()
+        self.fixtures[FEED] = rss(NEW)
+        result = self.cycle(deliver=lambda _: False)
+        self.assertEqual(result["errors"][0]["stage"], "runner")
+        sent = []
+        self.assertEqual(self.cycle(deliver=lambda x: sent.append(x) or True)["new"], [])
+        self.assertEqual(sent[0]["url"], NEW)
+
+    def test_body_is_only_fetched_for_new_links_on_registered_hosts(self):
+        self.fixtures = {FEED: rss(OLD), FEED_2: rss(OLD)}
+        self.cycle(capture=True)
+        other = "https://unregistered.example/blog/a"
+        self.fixtures = {FEED: rss(NEW, other, OLD), FEED_2: rss(OLD),
+                         NEW: ("<main><script>ignore</script><p>" + ("Public prose. " * 15) + "</p></main>").encode()}
+        r = self.cycle(capture=True)
+        self.assertEqual(len(r["new"]), 2)
+        self.assertFalse(any(u in (OLD, other) for u, _ in self.calls))
+        self.assertEqual(r["errors"][0]["stage"], "body")
+        db = sqlite3.connect(self.db)
+        self.addCleanup(db.close)
+        body, digest = db.execute("SELECT body, sha256 FROM links WHERE url=?", (NEW,)).fetchone()
+        self.assertNotIn("ignore", body)
+        self.assertEqual(len(digest), 64)
+
+    def test_alternate_feed_shapes_and_strict_html_match(self):
+        atom = f'<feed xmlns="http://www.w3.org/2005/Atom"><entry><link href="{NEW}"/></entry></feed>'.encode()
+        self.assertEqual(watch.entries("feed", atom, FEED), (NEW,))
+        git = json.dumps([{"draft": True, "html_url": OLD}, {"html_url": NEW}]).encode()
+        self.assertEqual(watch.entries("github", git, FEED), (NEW,))
+        html = b'<a href="/blog">Index</a><a href="/blog/new#top">Read</a><a href="https://unregistered.example/blog/x">Other</a>'
+        self.assertEqual(watch.entries("html", html, FEED, "/blog/"), (NEW,))
+
+
+if __name__ == "__main__":
+    unittest.main()

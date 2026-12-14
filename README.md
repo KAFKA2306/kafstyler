@@ -99,3 +99,17 @@ Codexは `codex plugin marketplace upgrade kafstyler` を使う。
 ## ミッション・聖典・作業規約
 
 [MISSION](MISSION.md) · [BIBLES](BIBLES.md) · [AGENTS](AGENTS.md) · [実行索引](COMMANDS.md)
+
+## 一次資料の新着を確認する
+
+[開発元の取得先](scripts/primary-sources.toml)を[定期実行](.github/workflows/primary-source-watch.yml)で30分ごとに確認します。初回は既存URLを基準にし、2回目以降に初めて見つけた記事リンクだけを `new-primary-sources` に残します。取得と照合ではAIを使いません。失敗は実行ログに残し、前回の基準を消しません。公開の実行には記事本文や認証情報を渡しません。
+
+自分の端末で本文まで保存する場合は、共有しないSQLiteを指定します。初回は本文を取得せず、次回から新規の原典だけを取得します。本文欄を取得できなければ、未保存のまま再試行します。
+
+```sh
+python3.12 scripts/watch_primary_sources.py --state "$HOME/.cache/kafstyler/primary-sources.sqlite" --capture-body
+```
+
+既存のローカル実行担当を呼ぶには末尾の `--on-candidate` にその起動コマンドを渡します。新規の候補1件をJSONで渡し、成功したものだけを引き渡し済みにします。受け手はURLで重複を防いでください。新着がないときは担当を起動しません。
+
+採用は[聖典の採否](BIBLES.md#採否の境界)に従います。現行手順との違い、試す案件、変える一行、撤回条件を先に決めます。実際の利用経路で改善を確認できた場合だけ既存の正本を置き換えます。フィードの取得や候補への登録だけで、規約・スキルは変えません。
