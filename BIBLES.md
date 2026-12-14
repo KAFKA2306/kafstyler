@@ -69,6 +69,7 @@ tags:
 - [熊井悠・Project as Code](https://qiita.com/kumai_yu/items/0aa2fc294f8e1347e36c)：意図・仕様・成果を区別し、引き継げる形にする。
 
 ### 減算による解決
+- [SQLite・Quality Management](https://www.sqlite.org/qmplan.html)：品質規格から実際に品質を改善する要素を選び、開発に不要な文書や儀式を省く。SQLite固有の検証手順を他案件へ一律に要求しない。
 - [Adamsほか・People systematically overlook subtractive changes](https://www.nature.com/articles/s41586-021-03380-y)：追加に偏る認知傾向を踏まえ、削除を候補にする。
 - [Martin Fowler・YAGNI](https://martinfowler.com/bliki/Yagni.html)：現在必要でない機能を先回りして実装しない。
 - [登大遊・論理的思考の放棄](https://softether.hatenadiary.org/entry/20070324/p1)：思考の前提を吟味する。
@@ -81,6 +82,7 @@ tags:
 - [Huangほか・Large Language Models Cannot Self-Correct Reasoning Yet](https://proceedings.iclr.cc/paper_files/paper/2024/hash/8b4add8b0aa8749d80a34ca5d941c355-Abstract-Conference.html)：独立した根拠のない自己修正を過信しない。
 
 ### 文章
+- [freee・製品マニュアルの書き方をAIに教えたら、読みやすい文章を書くようになった話](https://developers.freee.co.jp/entry/freee-qa-advent-calendar2026-day9)：操作主体と自動処理を区別し、条件・結果・因果関係を平易な言葉で示す。執筆実務に基づく提案であり、効果の定量比較はない。
 - [森畑研究室・良い発表をするために](https://www.graco.c.u-tokyo.ac.jp/labs/morihata/presentation_memo.htm)：聴衆との知識・見通し・動機の差から内容を選び、導入で要旨を示し、全体から細部へ構成する。
 - [imoz・日本語の文章編集ガイド](https://imoz.jp/humanizer.ja.txt)：具体的な根拠と直接的な表現を優先する。
 - [GOV.UK・Understand content design](https://guidance.publishing.service.gov.uk/writing-to-gov-uk-standards/plan-manage-content/understand-content-design/)：読者の必要から内容を決める。
@@ -141,6 +143,7 @@ tags:
 - [Manning・Agent Engineering](https://www.manning.com/books/agent-engineering)：エージェントシステムの設計方法を参照する。
 
 ### 改善の判断
+- [Gloaguenほか・Evaluating AGENTS.md (2026)](https://arxiv.org/abs/2602.11988)：評価対象では指示ファイルが一般に成功率を改善せず、推論費用が平均20%以上増えた。非標準の規約を優先し、追加指示の効果は対象タスクで比較する。
 - [Agent Management Science（原文）](https://agent-sciences.org/blog/ams/)・[公開実験資料](https://github.com/agent-sciences/agent-management-science-results)：探索時の独立性と協調時の情報共有を区別し、課題・依存関係・費用に応じて組織構造を選ぶ。数学・プログラム再構築の限定的な実験であり、単一試行、計算費用の差、モデルによる証明判定、自己改善ログ未公開という制約がある。普遍的な性能保証や独立検証工程の義務としない。
 - [Anthropic・Demystifying evals for AI agents](https://www.anthropic.com/research/demystifying-evals-for-ai-agents)：回答の自己申告と環境に残った結果を区別し、総合成績だけでなく既存能力の喪失にも注意する。
 - [Anthropic・Harness design for long-running application development](https://www.anthropic.com/research/harness-design-long-running-apps)：生成と判断の責務を分け、目的に沿う具体的な判断条件を設ける。複数エージェント構成は必要な場合に限る。
