@@ -96,6 +96,32 @@ class Poll(unittest.TestCase):
         self.assertNotIn("ignore", body)
         self.assertEqual(len(digest), 64)
 
+    def test_same_url_change_uses_normalized_content_and_signals_revision(self):
+        self.cfg = {"page": {"spec": FEED}}
+        label = "The public operating contract. " * 12
+        self.fixtures = {FEED: f"<main>   {label}</main>".encode()}
+        self.assertEqual(self.cycle()["new"], [])
+        self.fixtures[FEED] = f"<main>\n{label.strip()}</main>".encode()
+        self.assertEqual(self.cycle()["new"], [])
+        self.fixtures[FEED] = f"<main>{label}Changed rule.</main>".encode()
+        changed = self.cycle()["new"]
+        self.assertEqual(len(changed), 1)
+        self.assertEqual((changed[0]["kind"], changed[0]["url"]), ("revision", FEED))
+        self.assertEqual(self.cycle()["new"], [])
+
+    def test_github_events_filter_private_and_unsupported_events(self):
+        data = [{"type": "WatchEvent", "public": True}, {
+            "type": "PullRequestEvent", "public": False,
+            "payload": {"pull_request": {"html_url": OLD}}
+        }, {
+            "type": "PullRequestEvent", "public": True,
+            "payload": {"pull_request": {"html_url": NEW}}
+        }]
+        self.assertEqual(watch.entries("github_events", json.dumps(data).encode(), FEED), (NEW,))
+        self.assertEqual(watch.entries("github_events", b"[]", FEED), ())
+        with self.assertRaises(ValueError):
+            watch.entries("github_events", b'{"message":"rate limit"}', FEED)
+
     def test_alternate_feed_shapes_and_strict_html_match(self):
         atom = f'<feed xmlns="http://www.w3.org/2005/Atom"><entry><link href="{NEW}"/></entry></feed>'.encode()
         self.assertEqual(watch.entries("feed", atom, FEED), (NEW,))
@@ -103,6 +129,11 @@ class Poll(unittest.TestCase):
         self.assertEqual(watch.entries("github", git, FEED), (NEW,))
         html = b'<a href="/blog">Index</a><a href="/blog/new#top">Read</a><a href="https://unregistered.example/blog/x">Other</a>'
         self.assertEqual(watch.entries("html", html, FEED, "/blog/"), (NEW,))
+        legacy = rss(NEW.replace("https://", "http://"), "http://other.example/blog/post")
+        self.assertEqual(watch.entries("feed", legacy, FEED), (NEW,))
+        dated = b'<a href="/search/label/topic">Tag</a><a href="/2026/10/article.html">Post</a>'
+        self.assertEqual(watch.entries("html", dated, FEED, "/", r"^/[0-9]{4}/[0-9]{2}/[^/]+[.]html$"),
+                         ("https://example.org/2026/10/article.html",))
 
 
 if __name__ == "__main__":

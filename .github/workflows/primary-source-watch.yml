@@ -27,7 +27,7 @@ jobs:
       - name: Check delta and failure cases on changes
         if: github.event_name != 'schedule'
         run: python3 -m unittest discover -s scripts -p test_watch_primary_sources.py
-      - uses: actions/cache/restore@v4
+      - uses: actions/cache/restore@v6
         id: state
         with:
           path: .watch-state/links.sqlite
@@ -62,13 +62,13 @@ jobs:
           [[ "$rc" -eq 0 ]] || exit "$rc"
           after=$(sha256sum "$p" | cut -d' ' -f1)
           [[ "$before" == "$after" ]] || echo "state_changed=true" >> "$GITHUB_OUTPUT"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: steps.scan.outputs.new != '0'
         with:
           name: new-primary-sources
           path: ${{ runner.temp }}/new-primary-sources.json
           retention-days: 7
-      - uses: actions/cache/save@v4
+      - uses: actions/cache/save@v6
         if: steps.scan.outputs.state_changed == 'true'
         with:
           path: .watch-state/links.sqlite

@@ -5,6 +5,7 @@ from concurrent.futures import ThreadPoolExecutor
 from hashlib import sha256
 from html.parser import HTMLParser
 import json
+import re
 from pathlib import Path
 import sqlite3
 from subprocess import TimeoutExpired, run
@@ -56,9 +57,10 @@ def fetch(url, hosts, prior=(None, None)):
 
 
 class Links(HTMLParser):
-    def __init__(self, final, prefix):
+    def __init__(self, final, prefix, path_regex):
         super().__init__()
         self.final, self.prefix, self.links = final, prefix, []
+        self.path_match = re.compile(path_regex) if path_regex else None
 
     def handle_starttag(self, tag, attrs):
         href = dict(attrs).get("href")
@@ -70,20 +72,37 @@ class Links(HTMLParser):
             return
         dest = urlsplit(url)
         if (dest.hostname == urlsplit(self.final).hostname and dest.path.startswith(self.prefix)
-                and dest.path.rstrip("/") != self.prefix.rstrip("/")):
+                and dest.path.rstrip("/") != self.prefix.rstrip("/")
+                and (not self.path_match or self.path_match.fullmatch(dest.path))):
             self.links.append(url)
 
 
-def entries(kind, raw, final, prefix=""):
+def entries(kind, raw, final, prefix="", path_regex=""):
     found = []
     if kind == "html":
-        parser = Links(final, prefix)
+        parser = Links(final, prefix, path_regex)
         parser.feed(raw.decode("utf-8", "replace"))
         found = parser.links
-    elif kind == "github":
-        for item in json.loads(raw):
-            if not item.get("draft", False) and item.get("html_url"):
-                found.append(item["html_url"])
+    elif kind in {"github", "github_events"}:
+        items = json.loads(raw)
+        if not isinstance(items, list) or any(not isinstance(item, dict) for item in items):
+            raise ValueError("not a GitHub collection")
+        for item in items:
+            if kind == "github":
+                if not item.get("draft", False) and item.get("html_url"):
+                    found.append(item["html_url"])
+                continue
+            if item.get("public") is not True:
+                continue
+            payload = item.get("payload") or {}
+            related = payload.get("release") or payload.get("pull_request") or {}
+            if related.get("html_url"):
+                found.append(related["html_url"])
+            elif item.get("type") == "PushEvent":
+                repo = (item.get("repo") or {}).get("name", "")
+                head = payload.get("head", "")
+                if re.fullmatch(r"[\w.-]+/[\w.-]+", repo) and re.fullmatch(r"[a-f0-9]{40}", head):
+                    found.append(f"https://github.com/{repo}/commit/{head}")
     else:
         if b"<!DOCTYPE" in raw.upper() or b"<!ENTITY" in raw.upper():
             raise ValueError("XML declarations for external or expanded entities are disallowed")
@@ -102,10 +121,13 @@ def entries(kind, raw, final, prefix=""):
     urls = {}
     for link in found:
         try:
+            dest = urlsplit(link)
+            if kind == "feed" and dest.scheme == "http" and dest.hostname == urlsplit(final).hostname:
+                link = dest._replace(scheme="https").geturl()
             urls[canonical(link)] = None
         except ValueError:
             pass
-    if not urls:
+    if not urls and kind != "github_events":
         raise ValueError("no article links found; preserve the previous state")
     return tuple(urls)
 
@@ -135,35 +157,51 @@ class Body(HTMLParser):
             self.parts.append(data.strip())
 
 
+def page_text(raw):
+    body = Body()
+    body.feed(raw.decode("utf-8", "replace"))
+    text = "\n".join(body.parts)
+    if len(text) < 100:
+        raise ValueError("article/main text too short; no body saved")
+    return text
+
+
 def poll(config, state, capture=False, deliver=None):
     sources = []
     for kind, settings in config.items():
         for name, v in settings.items():
             url = canonical(v if isinstance(v, str) else v["url"])
-            sources.append((name, kind, url, "" if isinstance(v, str) else v["prefix"]))
+            sources.append((name, kind, url,
+                            "" if isinstance(v, str) else v["prefix"],
+                            "" if isinstance(v, str) else v.get("path_regex", "")))
     hosts = {urlsplit(s[2]).hostname for s in sources} | {
-        "cognition.com", "www.cognition.ai", "www.factory.com", "news.factory.ai", "github.com",
+        "cognition.com", "www.cognition.ai", "www.factory.com", "news.factory.ai", "github.com", "aws.amazon.com",
     }
     with sqlite3.connect(state) as db:
         db.executescript("""
             CREATE TABLE IF NOT EXISTS feeds(url TEXT PRIMARY KEY, etag TEXT, modified TEXT);
+            CREATE TABLE IF NOT EXISTS page_revisions(url TEXT PRIMARY KEY, sha256 TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS links(url TEXT PRIMARY KEY, source TEXT NOT NULL,
                 observed_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, fresh INTEGER NOT NULL,
                 body TEXT, sha256 TEXT, delivered INTEGER NOT NULL DEFAULT 0);
         """)
         old = {url: (etag, modified) for url, etag, modified in db.execute("SELECT * FROM feeds")}
+        revisions = dict(db.execute("SELECT url, sha256 FROM page_revisions"))
 
         def get(src):
-            name, kind, url, prefix = src
+            name, kind, url, prefix, path_regex = src
             try:
                 raw, etag, modified, final = fetch(url, hosts, old.get(url, (None, None)))
-                return (name, url, None if raw is None else entries(kind, raw, final, prefix), etag, modified, None)
+                if raw is not None and kind == "page":
+                    digest = sha256(" ".join(page_text(raw).split()).encode()).hexdigest()
+                    return (name, url, (), etag, modified, digest, None)
+                return (name, url, None if raw is None else entries(kind, raw, final, prefix, path_regex), etag, modified, None, None)
             except (OSError, TimeoutError, ValueError, ElementTree.ParseError, TypeError) as e:
-                return (name, url, None, None, None, str(e))
+                return (name, url, None, None, None, None, str(e))
 
         changes, failures, status = [], [], {}
         with ThreadPoolExecutor(max_workers=8) as pool:
-            for name, url, links, etag, modified, err in pool.map(get, sources):
+            for name, url, links, etag, modified, digest, err in pool.map(get, sources):
                 if err:
                     status[name] = "error"
                     failures.append({"source": name, "reason": err})
@@ -173,6 +211,16 @@ def poll(config, state, capture=False, deliver=None):
                     continue
                 fresh = url in old
                 status[name] = "checked" if fresh else "seeded"
+                if digest and digest != revisions.get(url):
+                    changed = url in revisions
+                    db.execute("INSERT OR REPLACE INTO page_revisions VALUES (?,?)", (url, digest))
+                    db.execute("""
+                        INSERT INTO links(url, source, fresh) VALUES (?,?,?)
+                        ON CONFLICT(url) DO UPDATE SET source=excluded.source, fresh=excluded.fresh,
+                            body=NULL, sha256=NULL, delivered=0, observed_at=CURRENT_TIMESTAMP
+                    """, (url, name, int(changed)))
+                    if changed:
+                        changes.append({"source": name, "url": url, "kind": "revision", "sha256": digest})
                 for link in links:
                     cur = db.execute("INSERT OR IGNORE INTO links(url, source, fresh) VALUES(?,?,?)",
                                      (link, name, int(fresh)))
@@ -190,11 +238,7 @@ def poll(config, state, capture=False, deliver=None):
                     if own not in hosts:
                         raise ValueError("body host is not an approved source")
                     raw, _, _, _ = fetch(url, {own})
-                    body = Body()
-                    body.feed(raw.decode("utf-8", "replace"))
-                    text = "\n".join(body.parts)
-                    if len(text) < 100:
-                        raise ValueError("article/main text too short; no body saved")
+                    text = page_text(raw)
                     db.execute("UPDATE links SET body=?, sha256=? WHERE url=?",
                                (text, sha256(text.encode()).hexdigest(), url))
                 except (OSError, ValueError, TimeoutError) as e:
