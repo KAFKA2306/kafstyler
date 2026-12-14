@@ -2,22 +2,28 @@
 """Poll opted-in public sources. First sight seeds, never backfills the review queue."""
 import argparse
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 from hashlib import sha256
 from html.parser import HTMLParser
 import json
-import re
+import os
 from pathlib import Path
+import re
+import shutil
 import sqlite3
+import ssl
 from subprocess import TimeoutExpired, run
 import sys
+import tempfile
 import tomllib
-from urllib.error import HTTPError
+from urllib.error import HTTPError, URLError
 from urllib.parse import parse_qsl, urlencode, urljoin, urlsplit, urlunsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 from xml.etree import ElementTree
 
 LIMIT = 8 * 1024 * 1024
 HEADERS = {"User-Agent": "Kafstyler-Primary-Source-Watch/1.0"}
+MAX_REDIRECTS = 5
 
 
 def canonical(value):
@@ -39,6 +45,67 @@ class Redirects(HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
+def _parse_http_headers(raw_headers):
+    normalized = raw_headers.replace("\r\n", "\n").strip()
+    blocks = [b for b in re.split(r"\n{2,}", normalized) if b.strip()]
+    headers = {}
+    if blocks:
+        for line in blocks[-1].splitlines()[1:]:
+            if ":" in line:
+                k, v = line.split(":", 1)
+                headers[k.strip().lower()] = v.strip()
+    return headers
+
+
+def _fetch_via_curl(url, hosts, prior, ssl_error):
+    curl_bin = shutil.which("curl.exe")
+    if not curl_bin:
+        raise ValueError(f"TLS verification failed ({ssl_error}); curl.exe not found")
+    cur = url
+    with tempfile.TemporaryDirectory(prefix="kafstyler-watch-") as tmpdir:
+        hdr_path = Path(tmpdir) / "headers.txt"
+        body_path = Path(tmpdir) / "body.bin"
+        for _ in range(MAX_REDIRECTS + 1):
+            cmd = [
+                curl_bin, "-sS", "--max-time", "8", "-A", HEADERS["User-Agent"],
+                "-D", str(hdr_path), "-o", str(body_path), "-w", "%{http_code}",
+            ]
+            for key, value in zip(("If-None-Match", "If-Modified-Since"), prior):
+                if value:
+                    cmd.extend(["-H", f"{key}: {value}"])
+            cmd.append(cur)
+            proc = run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", check=False)
+            if proc.returncode != 0:
+                detail = proc.stderr.strip() or f"exit {proc.returncode}"
+                raise ValueError(f"TLS fallback curl.exe failed: {detail}")
+            status_text = proc.stdout.strip()
+            if not status_text.isdigit():
+                raise ValueError(f"TLS fallback curl.exe invalid status: {status_text!r}")
+            status = int(status_text)
+            rsp_headers = _parse_http_headers(
+                hdr_path.read_text(encoding="latin-1", errors="replace")
+            ) if hdr_path.exists() else {}
+            if status in {301, 302, 303, 307, 308}:
+                loc = rsp_headers.get("location")
+                if not loc:
+                    raise ValueError(f"HTTP {status} without Location header")
+                next_url = canonical(urljoin(cur, loc))
+                if urlsplit(next_url).hostname not in hosts:
+                    raise ValueError("redirect outside registered hosts")
+                cur = next_url
+                continue
+            if status == 304:
+                if not any(prior):
+                    raise ValueError("HTTP 304 without conditional validator")
+                return None, *prior, cur
+            if status != 200:
+                raise ValueError(f"HTTP {status}")
+            if body_path.stat().st_size > LIMIT:
+                raise ValueError("response exceeds 8 MiB")
+            return body_path.read_bytes(), rsp_headers.get("etag"), rsp_headers.get("last-modified"), cur
+        raise ValueError("too many redirects")
+
+
 def fetch(url, hosts, prior=(None, None)):
     headers = HEADERS.copy()
     for key, value in zip(("If-None-Match", "If-Modified-Since"), prior):
@@ -54,6 +121,10 @@ def fetch(url, hosts, prior=(None, None)):
         if e.code != 304 or not any(prior):
             raise
         return None, *prior, url
+    except URLError as e:
+        if os.name == "nt" and isinstance(e.reason, ssl.SSLError):
+            return _fetch_via_curl(url, hosts, prior, e.reason)
+        raise
 
 
 class Links(HTMLParser):
@@ -177,7 +248,7 @@ def poll(config, state, capture=False, deliver=None):
     hosts = {urlsplit(s[2]).hostname for s in sources} | {
         "cognition.com", "www.cognition.ai", "www.factory.com", "news.factory.ai", "github.com", "aws.amazon.com",
     }
-    with sqlite3.connect(state) as db:
+    with closing(sqlite3.connect(state)) as db:
         db.executescript("""
             CREATE TABLE IF NOT EXISTS feeds(url TEXT PRIMARY KEY, etag TEXT, modified TEXT);
             CREATE TABLE IF NOT EXISTS page_revisions(url TEXT PRIMARY KEY, sha256 TEXT NOT NULL);
@@ -260,27 +331,60 @@ def poll(config, state, capture=False, deliver=None):
         return {"sources": status, "new": changes, "errors": failures}
 
 
-def main():
+def default_state_path():
+    local_app_data = os.environ.get("LOCALAPPDATA")
+    if local_app_data:
+        return Path(local_app_data) / "kafstyler" / "primary-sources.sqlite"
+    return Path.home() / ".cache" / "kafstyler" / "primary-sources.sqlite"
+
+
+def format_precheck(changes):
+    label = "item" if len(changes) == 1 else "items"
+    lines = [f"# Primary Source Updates ({len(changes)} {label})", ""]
+    for item in changes:
+        suffix = " (revision)" if item.get("kind") == "revision" else ""
+        lines.append(f"- [{item['source']}] {item['url']}{suffix}")
+    return "\n".join(lines)
+
+
+def main(argv=None):
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    if hasattr(sys.stderr, "reconfigure"):
+        sys.stderr.reconfigure(encoding="utf-8", errors="replace")
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--sources", type=Path, default=Path(__file__).with_name("primary-sources.toml"))
-    parser.add_argument("--state", type=Path, required=True, help="local SQLite path; never commit it")
+    parser.add_argument("--state", type=Path, default=default_state_path(), help="local SQLite path; never commit it")
     parser.add_argument("--capture-body", action="store_true", help="private local state only")
     parser.add_argument("--on-candidate", nargs=argparse.REMAINDER, help="trusted local runner; candidate JSON on stdin")
-    args = parser.parse_args()
+    parser.add_argument(
+        "--precheck",
+        action="store_true",
+        help="Orca --precheck mode: exit 0 with new items on stdout, exit 1 on 0 new items, exit 2 if all sources fail",
+    )
+    args = parser.parse_args(argv)
     with args.sources.open("rb") as f:
         config = tomllib.load(f)
     args.state.parent.mkdir(parents=True, exist_ok=True)
     if args.capture_body:
         args.state.touch(mode=0o600, exist_ok=True)
-        if args.state.stat().st_mode & 0o077:
+        if os.name != "nt" and args.state.stat().st_mode & 0o077:
             parser.error("body capture requires a private SQLite file (chmod 600)")
 
     def deliver(candidate):
         return run(args.on_candidate, input=json.dumps(candidate, ensure_ascii=False), text=True,
                    stdout=sys.stderr, timeout=900).returncode == 0
     result = poll(config, args.state, args.capture_body, deliver if args.on_candidate else None)
+    all_failed = not result["sources"] or all(s == "error" for s in result["sources"].values())
+    if args.precheck:
+        for err in result["errors"]:
+            print(f"error: {err['source']}: {err['reason']}", file=sys.stderr)
+        if result["new"]:
+            print(format_precheck(result["new"]))
+            return 0
+        return 2 if all_failed else 1
     print(json.dumps(result, ensure_ascii=False))
-    return 1 if not result["sources"] or all(s == "error" for s in result["sources"].values()) else 0
+    return 1 if all_failed else 0
 
 
 if __name__ == "__main__":

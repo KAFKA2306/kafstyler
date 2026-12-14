@@ -1,9 +1,14 @@
+from contextlib import redirect_stderr, redirect_stdout
+import io
 import json
 from pathlib import Path
 import sqlite3
+import ssl
+from subprocess import CompletedProcess
 import tempfile
 import unittest
 from unittest.mock import patch
+from urllib.error import URLError
 
 import watch_primary_sources as watch
 
@@ -134,6 +139,60 @@ class Poll(unittest.TestCase):
         dated = b'<a href="/search/label/topic">Tag</a><a href="/2026/10/article.html">Post</a>'
         self.assertEqual(watch.entries("html", dated, FEED, "/", r"^/[0-9]{4}/[0-9]{2}/[^/]+[.]html$"),
                          ("https://example.org/2026/10/article.html",))
+
+    def test_precheck_exit_codes_and_output(self):
+        src = self.db.with_name("sources.toml")
+        src.write_text(f'[feed]\none = "{FEED}"\n', encoding="utf-8")
+        argv = ["--sources", str(src), "--state", str(self.db), "--precheck"]
+
+        def run_cli():
+            out, err = io.StringIO(), io.StringIO()
+            with redirect_stdout(out), redirect_stderr(err):
+                rc = watch.main(argv)
+            return rc, out.getvalue(), err.getvalue()
+
+        self.fixtures = {FEED: rss(OLD)}
+        self.assertEqual(run_cli(), (1, "", ""))
+        self.assertEqual(run_cli(), (1, "", ""))
+        self.fixtures = {FEED: rss(NEW, OLD)}
+        rc, out, err = run_cli()
+        self.assertEqual((rc, err), (0, ""))
+        self.assertIn(f"- [one] {NEW}", out)
+        self.fixtures = {FEED: URLError("offline")}
+        rc, out, err = run_cli()
+        self.assertEqual((rc, out), (2, ""))
+        self.assertIn("one", err)
+
+class FetchFallback(unittest.TestCase):
+    def test_windows_curl_tls_fallback_enforces_hosts_and_handles_304(self):
+        ssl_err = URLError(ssl.SSLCertVerificationError("certificate has expired"))
+        responses = []
+
+        def fake_run(cmd, **kwargs):
+            hdr = Path(cmd[cmd.index("-D") + 1])
+            body = Path(cmd[cmd.index("-o") + 1])
+            rc, status, headers_text, payload, stderr = responses.pop(0)
+            hdr.write_bytes(headers_text.encode("latin-1"))
+            body.write_bytes(payload)
+            return CompletedProcess(cmd, rc, status, stderr)
+
+        with (
+            patch.object(watch.os, "name", "nt"),
+            patch.object(watch.shutil, "which", return_value="curl.exe"),
+            patch.object(watch, "build_opener") as mock_opener,
+            patch.object(watch, "run", side_effect=fake_run),
+        ):
+            mock_opener.return_value.open.side_effect = ssl_err
+            responses.append((0, "200", "HTTP/1.1 200 OK\r\nETag: \"v1\"\r\nLast-Modified: Mon\r\n", rss(NEW), ""))
+            self.assertEqual(watch.fetch(FEED, {"example.org"}), (rss(NEW), '"v1"', "Mon", FEED))
+            responses.append((0, "304", "HTTP/1.1 304 Not Modified\r\n", b"", ""))
+            self.assertEqual(watch.fetch(FEED, {"example.org"}, ('"v1"', "Mon")), (None, '"v1"', "Mon", FEED))
+            responses.append((0, "302", "HTTP/1.1 302 Found\r\nLocation: https://evil.example/x\r\n", b"", ""))
+            with self.assertRaisesRegex(ValueError, "redirect outside registered hosts"):
+                watch.fetch(FEED, {"example.org"})
+            responses.append((60, "", "", b"", "schannel verify failed"))
+            with self.assertRaisesRegex(ValueError, "curl.exe failed"):
+                watch.fetch(FEED, {"example.org"})
 
 
 if __name__ == "__main__":
