@@ -155,17 +155,11 @@ Orca標準の新規worktree・自動PRはKafstylerのmain一本と競合する�
 
 ### 変更範囲の探索・検証・復元
 
-コードの構造探索に繰り返し費用がかかる案件では、既存の検索に代えて[Entire Graph](https://github.com/entireio/entire-graph)を試す。導入済みの `entire graph version` を確認し、必要時のみ公式の `entire plugin install graph` を使う。全案件への導入、`setup` による規約・フックの重複生成、常時索引更新は要求しない。
+- 探索：[Entire Graph](https://github.com/entireio/entire-graph) の `query`・`impact` を、繰り返し構造探索が必要な案件で試す。[公式コマンド](https://github.com/entireio/entire-graph/blob/main/docs/commands.md)に従い、必要な文脈だけ取得する。解析漏れ・未対応言語は既存検索で補い、dbtは[manifestと依存関係](https://docs.getdbt.com/reference/artifacts/manifest-json)・[ノード選択](https://docs.getdbt.com/reference/node-selection/syntax)を使う。解析結果は認可境界ではない。
+- 検証・復元：Git差分と既存miseタスクを使い、失敗時は自分の変更だけ戻す。公開済みの変更は必要に応じて `git revert` する。
+- 来歴：[Entire Checkpoint](https://docs.entire.com/quickstart) は既存履歴で足りない案件に限り、Graphとは独立に採否を判断する。記録前に保存対象・秘密情報・保持期間と[ローカル保持設定](https://docs.entire.com/guides/checkpoints/keep-checkpoints-local)を確認し、未認可の外部送信を禁止する。
 
-| 用途 | 実行契約 |
-| --- | --- |
-| 変更前の探索 | `entire graph capabilities --json` で対応範囲を確認し、`entire graph query --repo . --profile full --format agent --max-context-bytes 4096 "QUERY"`、`entire graph impact --repo . SYMBOL` から関連する定義・呼出元を絞る。未コミット変更がなければ `--head` で既存キャッシュを再利用する。[コマンド仕様](https://github.com/entireio/entire-graph/blob/main/docs/commands.md) |
-| 範囲と検証 | 解析の警告・除外・信頼度を確認し、動的参照・設定・生成コード・未対応言語は既存検索やコンパイラで補う。dbtは[manifest](https://docs.getdbt.com/reference/artifacts/manifest-json)と[ノード選択](https://docs.getdbt.com/reference/node-selection/syntax)を使う。グラフは認可境界でも完全な依存一覧でもない。変更範囲はGit差分で確認し、必要な既存miseタスクを実行する。候補コマンドを無条件で実行せず、解析結果を機械処理する場合はJSONを使う。[信頼境界](https://github.com/entireio/entire-graph/blob/main/docs/trust-and-security.md) |
-| 復元 | Gitの変更前の状態を基準に、自分の変更だけを戻す。他者の作業、未追跡データ、共有mainの履歴を破棄しない。公開済みの変更は必要に応じて `git revert` する。Entire Checkpointはセッションの来歴であり、現行CLIの廃止済みrewindに依存しない。[Checkpointの実装](https://github.com/entireio/cli/blob/main/docs/architecture/sessions-and-checkpoints.md) |
-
-Checkpointの記録はGraphとは別に採否を判断する。必要かつ認可された案件だけ[公式Quickstart](https://docs.entire.com/quickstart)に従い、捕捉前に保存対象・秘密情報・保持期間を確認する。外部送信を認可していない試行は `entire configure --local --skip-push-sessions` と `entire status` でローカル保持を確認する。[ローカル保持の仕様](https://docs.entire.com/guides/checkpoints/keep-checkpoints-local)。メタデータ専用refは作業ブランチと区別し、単一書き手を維持する。ミラー、Brain、Trailsは別途効果・費用・権限を評価するまで追加しない。
-
-採否はKaihenFactoryなどの実作業で、同じ受入条件・モデル・比較可能な開始状態の下、既存検索とGraph使用時の完了品質、実消費トークン、範囲外変更、再試行、経過時間、索引・メモリ負担を比較する。Graphの推定節約量を実測と混同しない。改善が確認された探索だけ置換し、失敗・非対応時は既存の検索を使う。専用の検証工程・監視・台帳を増やさない。
+導入時だけ同じ成果・負荷で既存方式と実消費トークン、変更範囲、再試行、時間・資源を比較し、有益な処理だけ置換する。推定節約量を実測としない。必須依存、重複フック、常時索引、外部同期、Brain・Trails、専用検証工程は追加しない。
 
 ### 開発・OS・配布の具体操作
 
