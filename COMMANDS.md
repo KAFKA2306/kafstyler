@@ -160,7 +160,7 @@ Orca標準の新規worktree・自動PRはKafstylerのmain一本と競合する�
 - 文脈：標準CLIで必要な範囲を取得し、不足する場合だけ [RTK](https://github.com/rtk-ai/rtk) を試す。診断・根拠の欠落時は原出力を読む。
 - 来歴：既存履歴で不足する場合だけ [Entire Checkpoint](https://docs.entire.com/quickstart) を検討し、記録前に秘密情報・保存対象・保持期間・[ローカル保持設定](https://docs.entire.com/guides/checkpoints/keep-checkpoints-local) を確認する。未認可の外部送信は禁止。
 
-導入は[採否手順](skills/adjudicate/SKILL.md#比較手順)に従い、実消費トークンと総負担が改善する既存処理だけを置換する。推定節約量を実測としない。必須依存・重複フック・常時索引・新規同期・専用検証工程は増やさない。
+導入は[採否手順](skills/adjudicate/SKILL.md#比較手順)に従い、実消費トークンを含む総負担が減る既存処理だけ置換する。推定節約量を実測としない。必須依存・重複フック・常時索引・新規同期・専用検証工程は増やさない。
 
 ### 開発・OS・配布の具体操作
 
