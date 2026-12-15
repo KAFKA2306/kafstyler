@@ -155,11 +155,12 @@ Orca標準の新規worktree・自動PRはKafstylerのmain一本と競合する�
 
 ### 変更範囲の探索・検証・復元
 
-- 探索：[Entire Graph](https://github.com/entireio/entire-graph) の `query`・`impact` を、繰り返し構造探索が必要な案件で試す。[公式コマンド](https://github.com/entireio/entire-graph/blob/main/docs/commands.md)に従い、必要な文脈だけ取得する。解析漏れ・未対応言語は既存検索で補い、dbtは[manifestと依存関係](https://docs.getdbt.com/reference/artifacts/manifest-json)・[ノード選択](https://docs.getdbt.com/reference/node-selection/syntax)を使う。解析結果は認可境界ではない。
-- 検証・復元：Git差分と既存miseタスクを使い、失敗時は自分の変更だけ戻す。公開済みの変更は必要に応じて `git revert` する。
-- 来歴：[Entire Checkpoint](https://docs.entire.com/quickstart) は既存履歴で足りない案件に限り、Graphとは独立に採否を判断する。記録前に保存対象・秘密情報・保持期間と[ローカル保持設定](https://docs.entire.com/guides/checkpoints/keep-checkpoints-local)を確認し、未認可の外部送信を禁止する。
+- 探索・編集：文字列は `rg`、構文パターンの検索・定型置換は [ast-grep](https://ast-grep.github.io/guide/rewrite-code)、依存探索は [Entire Graph](https://github.com/entireio/entire-graph/blob/main/docs/commands.md) の `query`・`impact`、dbtは [manifest](https://docs.getdbt.com/reference/artifacts/manifest-json) と [ノード選択](https://docs.getdbt.com/reference/node-selection/syntax) を必要に応じて使う。置換前に対象を確認する。構文一致は意味の等価性を、依存解析は完全性や認可を保証しない。
+- 検証・復元：Git差分と既存miseタスクを使う。依存関係が確かなら影響範囲だけ実行し、不明なら必要な検証範囲を広げる。重要な不変条件には既存の性質ベーステストを活用する。失敗時は自分の変更だけ戻し、公開済みなら必要に応じて `git revert` する。
+- 文脈：必要な行・列・範囲を標準CLIで取得する。既存出力の削減で足りない反復処理では [RTK](https://github.com/rtk-ai/rtk) を候補とし、失敗・診断・根拠が省略される場合は原出力を読む。秘密情報を外部に送らない。
+- 来歴：既存履歴で足りない場合だけ [Entire Checkpoint](https://docs.entire.com/quickstart) を検討する。記録前に保存対象・秘密情報・保持期間と[ローカル保持設定](https://docs.entire.com/guides/checkpoints/keep-checkpoints-local)を確認し、未認可の外部送信を禁止する。
 
-導入時だけ同じ成果・負荷で既存方式と実消費トークン、変更範囲、再試行、時間・資源を比較し、有益な処理だけ置換する。推定節約量を実測としない。必須依存、重複フック、常時索引、外部同期、Brain・Trails、専用検証工程は追加しない。
+導入時は同条件で成果と実消費トークン・再試行・総時間・資源を比較し、改善した既存処理だけ置換する。推定節約量を実測としない。必須依存・重複フック・常時索引・新規同期・専用検証工程は増やさない。
 
 ### 開発・OS・配布の具体操作
 
