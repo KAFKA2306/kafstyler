@@ -143,6 +143,8 @@ tags:
 - [Manning・Agent Engineering](https://www.manning.com/books/agent-engineering)：エージェントシステムの設計方法を参照する。
 
 ### 改善の判断
+- [RRSI（2026）](https://arxiv.org/abs/2609.24972)：改善に使った課題と評価する課題を分け、変更を小さく保ち、固有課題への過適合・費用増・不要な変更を除く。限られたモデル・評価環境の研究であり、全案件の改善や自動採用を保証しない。
+- [Harness²（2026）](https://arxiv.org/abs/2610.14224)：同条件の試行で変更の効果を比較し、別案件に転用できる知見だけ引き継ぐ。追加試行の推論費用も含め、実行基盤の多重化は要求しない。
 - [Gloaguenほか・Evaluating AGENTS.md (2026)](https://arxiv.org/abs/2602.11988)：評価対象では指示ファイルが一般に成功率を改善せず、推論費用が平均20%以上増えた。非標準の規約を優先し、追加指示の効果は対象タスクで比較する。
 - [Agent Management Science（原文）](https://agent-sciences.org/blog/ams/)・[公開実験資料](https://github.com/agent-sciences/agent-management-science-results)：探索時の独立性と協調時の情報共有を区別し、課題・依存関係・費用に応じて組織構造を選ぶ。数学・プログラム再構築の限定的な実験であり、単一試行、計算費用の差、モデルによる証明判定、自己改善ログ未公開という制約がある。普遍的な性能保証や独立検証工程の義務としない。
 - [Anthropic・Demystifying evals for AI agents](https://www.anthropic.com/research/demystifying-evals-for-ai-agents)：回答の自己申告と環境に残った結果を区別し、総合成績だけでなく既存能力の喪失にも注意する。
@@ -156,6 +158,8 @@ tags:
 
 ## 開発の原理
 
+- [Mokhov・Mitchell・Peyton Jones・Build systems à la carte: theory and practice（2020）](https://doi.org/10.1017/S0956796820000088)：依存関係に基づく実行順序と再実行の要否を区別し、変更の影響がある処理だけを選ぶ。依存関係の取りこぼしがあれば正しさを保証できない。
+- [Claessen・Hughes・QuickCheck（2000）](https://research.chalmers.se/en/publication/?id=237427)：個別例の列挙ではなく守るべき性質と入力生成から反例を探す。生成範囲・性質の妥当性が必要であり、全入力の正しさの証明ではない。
 - [McIlroy・Pinson・Tague・UNIX Time-Sharing System: Foreword（1978）](https://doi.org/10.1002/j.1538-7305.1978.tb02135.x)：小さな責務と組み合わせ可能な入出力を選ぶ。
 - [Parnas・On the Criteria to Be Used in Decomposing Systems into Modules（1972）](https://doi.org/10.1145/361598.361623)：処理順ではなく変更される設計判断を隠す境界で責務を分け、変更の波及を減らす。
 - [DORA・Trunk-based development](https://dora.dev/capabilities/trunk-based-development/)：長期分岐を避け、小さな変更を共通の主線へ統合する。
