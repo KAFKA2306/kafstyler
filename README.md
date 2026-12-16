@@ -7,6 +7,10 @@ tags:
 
 # Kafstyler
 
+<p align="center">
+  <img src="assets/kafstyler.webp" width="160" alt="Kafstylerのキツネのマスコット">
+</p>
+
 **世界を深く理解し、自分で選び、より多くの可能性を実現する。**
 
 Kafstylerは、調査・開発・創作を人間の理解、発見、判断、使える成果へ変える8 Skillsです。AIに仕事を任せること自体ではなく、その先で人間が得る体験を設計します。
