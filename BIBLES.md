@@ -155,6 +155,8 @@ tags:
 - [Erlang/OTP・Supervisor Principles](https://www.erlang.org/doc/system/sup_princ.html)：実行者と監督者を分離し、再起動の範囲を制御する。
 - [AWS・Making retries safe with idempotent APIs](https://aws.amazon.com/builders-library/making-retries-safe-with-idempotent-APIs/)：再試行による二重反映を防ぐ。
 - [Google SRE・Monitoring Distributed Systems](https://sre.google/sre-book/monitoring-distributed-systems/)：内部の稼働と利用者に現れる症状を区別する。
+- [Google SRE・Addressing Cascading Failures](https://sre.google/sre-book/addressing-cascading-failures/)：有限の処理能力に対する受付制御・待機列・負荷遮断で連鎖障害を防ぐ。
+- [AWS・Timeouts, retries, and backoff with jitter](https://aws.amazon.com/builders-library/timeouts-retries-and-backoff-with-jitter/)：実測に基づく期限、有限の再試行、バックオフとジッターで一時障害の増幅を防ぐ。
 
 ## 開発の原理
 
