@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 680 434" width="680" height="434" role="img" aria-labelledby="title desc">
+  <title id="title">目的に応じて組み合わせる8つのスキル</title>
+  <desc id="desc">目的を見つける2スキル、根拠を確かめる2スキル、成果を届ける1スキル、知識を残し無駄を減らす3スキル。</desc>
+  <rect x="1" y="1" width="678" height="432" rx="20" fill="#fff" stroke="#cbd5e1" stroke-width="2"/>
+  <g font-family="'Noto Sans CJK JP',sans-serif" fill="#16263c">
+    <text x="340" y="45" text-anchor="middle" font-size="27" font-weight="700">目的に応じて組み合わせる8 Skills</text>
+    <g fill="#eef5ff" stroke="#b9d4f5" stroke-width="1.5">
+      <rect x="18" y="65" width="314" height="148" rx="14"/><rect x="348" y="65" width="314" height="148" rx="14"/>
+      <rect x="18" y="229" width="314" height="188" rx="14"/><rect x="348" y="229" width="314" height="188" rx="14"/>
+    </g>
+    <g fill="#075bb5" font-size="25" font-weight="700">
+      <text x="36" y="102">目的と体験を考える</text><text x="366" y="102">根拠を確かめる</text>
+      <text x="36" y="266">成果を届ける</text><text x="366" y="266">知識を残し無駄を減らす</text>
+    </g>
+    <g font-size="23" font-weight="600">
+      <text x="36" y="146">reconceptualize</text><text x="36" y="182">experientialize</text>
+      <text x="366" y="146">adjudicate</text><text x="366" y="182">disprove</text>
+      <text x="36" y="310">autocatalyze</text><text x="366" y="310">canonicalize</text>
+      <text x="366" y="347">didactization</text><text x="366" y="384">decommission</text>
+    </g>
+    <g font-size="21">
+      <text x="36" y="347">実装・制作・公開</text><text x="36" y="384">次の仕事へ引き継ぐ</text>
+    </g>
+  </g>
+</svg>

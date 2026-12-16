@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 680 392" width="680" height="392" role="img" aria-labelledby="title desc">
+  <title id="title">依頼から使える成果へ：画面改善の例</title>
+  <desc id="desc">初めて使う人が迷う画面を改善する依頼から、原因の発見、比較と設計、実装と実操作、改善した画面と知見を届ける流れの例。</desc>
+  <rect x="1" y="1" width="678" height="390" rx="20" fill="#fff" stroke="#cbd5e1" stroke-width="2"/>
+  <g font-family="'Noto Sans CJK JP',sans-serif" fill="#16263c">
+    <text x="340" y="38" text-anchor="middle" font-size="26" font-weight="700">例：初めて使う人が迷う画面を改善</text>
+    <g fill="#eef5ff" stroke="#b9d4f5" stroke-width="1.5">
+      <rect x="18" y="60" width="306" height="143" rx="14"/><rect x="356" y="60" width="306" height="143" rx="14"/>
+      <rect x="18" y="236" width="306" height="138" rx="14"/><rect x="356" y="236" width="306" height="138" rx="14"/>
+    </g>
+    <g fill="#075bb5" font-size="25" font-weight="700">
+      <text x="35" y="95">1 原因を見つける</text><text x="373" y="95">2 改善案を比較</text>
+      <text x="35" y="271">3 作って確かめる</text><text x="373" y="271">4 成果を届ける</text>
+    </g>
+    <g font-size="22">
+      <text x="35" y="132">操作を観察して</text><text x="35" y="164">迷う箇所を特定</text>
+      <text x="373" y="132">選択肢を比べ</text><text x="373" y="164">最適な案を選ぶ</text>
+      <text x="35" y="308">画面を修正し</text><text x="35" y="340">実際の操作で検証</text>
+      <text x="373" y="308">使える画面と</text><text x="373" y="340">再利用できる知見</text>
+    </g>
+    <g fill="none" stroke="#075bb5" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round">
+      <circle cx="271" cy="139" r="18"/><path d="m284 152 18 18"/>
+      <path d="M594 168v-23m16 23v-36m16 36v-49m-37 53h45"/>
+      <rect x="252" y="300" width="52" height="42" rx="5"/><path d="m263 321 8 8 19-19"/>
+      <path d="M587 301h47v40h-47z M596 311h28m-28 10h28m-28 10h17"/>
+      <path d="M328 132h23m-8-8 8 8-8 8 M509 207v10H171v15m-8-8 8 8 8-8 M328 305h23m-8-8 8 8-8 8"/>
+    </g>
+  </g>
+</svg>
