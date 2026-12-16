@@ -223,16 +223,6 @@ tags:
 - [Hyman Minsky・The Financial Instability Hypothesis（1992）](https://www.levyinstitute.org/pubs/wp74.pdf)：信用膨張と資金調達構造が金融の脆弱性を生む条件を考える。
 - [Leopold Aschenbrenner・Situational Awareness: The Decade Ahead（2024）](https://situational-awareness.ai/)：計算資源・アルゴリズム効率・自律化から技術進歩の速度を推定し、研究開発の自己加速と半導体・電力・資本の物理的制約を結び付ける。予測は反証可能な仮説として扱う。[Letter 5（2026年11月24日）](https://gwern.net/doc/ai/scaling/economics/2026-11-24-leopoldaschenbrenner-situationalawareness-lpletter-5-q32026.pdf) は投資への適用事例。
 
-### 短期の価格形成と予測検証
-
-- [Lo・Mamaysky・Wang・Foundations of Technical Analysis（2000）](https://www.nber.org/papers/w7613)：チャート形状を機械的に定義し、条件付き収益分布を無条件の分布と比較する。
-- [Connolly・Stivers・Momentum and Reversals in Equity-Index Returns（2003）](https://ideas.repec.org/a/bla/jfinan/v58y2003i4p1521-1556.html)：週次の指数収益と異常売買回転率・銘柄間分散の関係。後続週の観測による事後分類は事前の予測変数にしない。
-- [Short-term Momentum（2022）](https://doi.org/10.1093/rfs/hhab055) と [Short-term reversals, short-term momentum, and news-driven trading activity（2021）](https://www.sciencedirect.com/science/article/pii/S0378426621000261)：個別株の月次収益と回転率・情報到来により継続と反転を識別する仮説。ETFへの適用は独立に検証する。
-- [Nagel・Evaporating Liquidity（2012）](https://doi.org/10.1093/rfs/hhs066)：短期反転による流動性供給の期待収益は市場の混乱度（VIX）に依存する。
-- [Jegadeeshほか・Short-Term Reversals and Longer-Term Momentum around the World（2025）](https://doi.org/10.1093/rfs/hhaf057)：短期反転から長期モメンタムへの移行と、情報・ノイズ取引の影響を期間別に検証する。
-- [Hong・Torous・Valkanov・Do industries lead stock markets?（2007）](https://doi.org/10.1016/j.jfineco.2005.09.010) と [Tse・再検証（2015）](https://doi.org/10.1016/j.jempfin.2015.10.003)：業種先行性の仮説と反証を対で扱う。追試では10業種ETFのうち市場に先行したのは1本で、期間・データ改訂・逆方向の予測も検証する。
-- [Sullivan・Timmermann・White・Data-Snooping, Technical Trading Rule Performance, and the Bootstrap（1999）](https://doi.org/10.1111/0022-1082.00163)：多数の売買規則からの事後選択による偏りを補正する。
-
 市場の時点依存の観測と個人の投資方針は案件の正本で扱う。
 
 ## かふかの原典
