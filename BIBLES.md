@@ -221,6 +221,7 @@ tags:
 - [Vanguard・Four Principles for Investment Success](https://corporate.vanguard.com/content/corporatesite/us/en/corp/about-our-funds/how-we-invest/principles-for-investing-success.html)：目的、分散、費用、規律を優先する。
 - [CFA Institute・Portfolio Performance Evaluation](https://www.cfainstitute.org/insights/professional-learning/refresher-readings/2026/portfolio-performance-evaluation)：実績、比較基準、費用、寄与を区別する。
 - [Hyman Minsky・The Financial Instability Hypothesis（1992）](https://www.levyinstitute.org/pubs/wp74.pdf)：信用膨張と資金調達構造が金融の脆弱性を生む条件を考える。
+- [Leopold Aschenbrenner・Situational Awareness: The Decade Ahead（2024）](https://situational-awareness.ai/)：計算資源・アルゴリズム効率・自律化から技術進歩の速度を推定し、研究開発の自己加速と半導体・電力・資本の物理的制約を結び付ける。予測は反証可能な仮説として扱う。[Letter 5（2026年11月24日）](https://gwern.net/doc/ai/scaling/economics/2026-11-24-leopoldaschenbrenner-situationalawareness-lpletter-5-q32026.pdf) は投資への適用事例。
 
 市場の時点依存の観測と個人の投資方針は案件の正本で扱う。
 
