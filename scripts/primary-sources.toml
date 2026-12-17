@@ -31,6 +31,7 @@
 [github]
 "Orca" = "https://api.github.com/repos/stablyai/orca/releases"
 "pstack" = "https://api.github.com/repos/cursor/plugins/commits?path=pstack"
+"Kafstyler canonical updates" = "https://api.github.com/repos/KAFKA2306/kafstyler/commits"
 
 [github_events]
 "poteto" = "https://api.github.com/users/poteto/events/public"
@@ -51,3 +52,5 @@
 "Google Antigravity changelog" = "https://antigravity.google/docs/changelog/"
 "Agent Skills specification" = "https://agentskills.io/specification"
 "AGENTS.md" = "https://agents.md/"
+"Claude Code best practices" = "https://code.claude.com/docs/en/best-practices"
+"Claude Code docs" = "https://code.claude.com/docs/en/overview"

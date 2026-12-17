@@ -164,6 +164,41 @@ class Poll(unittest.TestCase):
         self.assertEqual((rc, out), (2, ""))
         self.assertIn("one", err)
 
+    def test_monitor_only_records_deduplicated_changes_without_dispatch(self):
+        self.fixtures = {FEED: rss(OLD), FEED_2: rss(OLD)}
+        self.cycle()
+        self.fixtures[FEED] = rss(NEW, OLD)
+        called = []
+        result = self.cycle(deliver=called.append, monitor_only=True)
+        self.assertEqual(result["new"], [{"source": "one", "url": NEW}])
+        self.assertEqual(self.cycle(monitor_only=True)["new"], [])
+        self.assertEqual(called, [])
+        self.assertEqual(watch.pending(self.db), [{"source": "one", "url": NEW}])
+
+    def test_monitor_only_precheck_skips_agent_for_changes_and_no_changes(self):
+        src = self.db.with_name("sources.toml")
+        src.write_text(f'[feed]\none = "{FEED}"\n', encoding="utf-8")
+        argv = ["--sources", str(src), "--state", str(self.db), "--monitor-only", "--precheck"]
+        self.fixtures = {FEED: rss(OLD)}
+        with redirect_stdout(io.StringIO()):
+            self.assertEqual(watch.main(argv), 1)
+        self.fixtures[FEED] = rss(NEW, OLD)
+        with redirect_stdout(io.StringIO()):
+            self.assertEqual(watch.main(argv), 1)
+        self.assertEqual(watch.pending(self.db), [{"source": "one", "url": NEW}])
+
+    def test_monitor_only_precheck_returns_two_if_all_sources_fail(self):
+        src = self.db.with_name("sources.toml")
+        src.write_text(f'[feed]\none = "{FEED}"\n', encoding="utf-8")
+        self.fixtures = {FEED: URLError("offline")}
+        with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+            self.assertEqual(watch.main(["--sources", str(src), "--state", str(self.db),
+                                         "--monitor-only", "--precheck"]), 2)
+
+    def test_review_pending_rejects_polling_or_dispatch(self):
+        with self.assertRaises(SystemExit):
+            watch.main(["--review-pending", "--monitor-only"])
+
 class FetchFallback(unittest.TestCase):
     def test_windows_curl_tls_fallback_enforces_hosts_and_handles_304(self):
         ssl_err = URLError(ssl.SSLCertVerificationError("certificate has expired"))

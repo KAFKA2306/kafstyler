@@ -237,7 +237,7 @@ def page_text(raw):
     return text
 
 
-def poll(config, state, capture=False, deliver=None):
+def poll(config, state, capture=False, deliver=None, monitor_only=False):
     sources = []
     for kind, settings in config.items():
         for name, v in settings.items():
@@ -315,7 +315,7 @@ def poll(config, state, capture=False, deliver=None):
                 except (OSError, ValueError, TimeoutError) as e:
                     failures.append({"source": url, "stage": "body", "reason": str(e)})
             db.commit()
-        if deliver:
+        if deliver and not monitor_only:
             pending = [{"url": u, "source": s} for u, s in db.execute(
                 "SELECT url, source FROM links WHERE fresh=1 AND delivered=0 AND (?=0 OR body IS NOT NULL) "
                 "ORDER BY observed_at, rowid LIMIT 1", (int(capture),))]
@@ -347,6 +347,16 @@ def format_precheck(changes):
     return "\n".join(lines)
 
 
+def pending(state):
+    with closing(sqlite3.connect(state)) as db:
+        if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='links'").fetchone():
+            return []
+        return [{"source": source, "url": url}
+                for url, source in db.execute(
+                    "SELECT url, source FROM links WHERE fresh=1 AND delivered=0 "
+                    "ORDER BY observed_at, rowid")]
+
+
 def main(argv=None):
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -356,6 +366,10 @@ def main(argv=None):
     parser.add_argument("--sources", type=Path, default=Path(__file__).with_name("primary-sources.toml"))
     parser.add_argument("--state", type=Path, default=default_state_path(), help="local SQLite path; never commit it")
     parser.add_argument("--capture-body", action="store_true", help="private local state only")
+    parser.add_argument("--monitor-only", action="store_true",
+                        help="poll and persist changes without dispatching any model or runner")
+    parser.add_argument("--review-pending", action="store_true",
+                        help="list locally retained, unacknowledged changes without polling")
     parser.add_argument("--on-candidate", nargs=argparse.REMAINDER, help="trusted local runner; candidate JSON on stdin")
     parser.add_argument(
         "--precheck",
@@ -363,6 +377,13 @@ def main(argv=None):
         help="Orca --precheck mode: exit 0 with new items on stdout, exit 1 on 0 new items, exit 2 if all sources fail",
     )
     args = parser.parse_args(argv)
+    if args.monitor_only and args.on_candidate:
+        parser.error("--monitor-only cannot be combined with --on-candidate")
+    if args.review_pending and (args.monitor_only or args.on_candidate or args.capture_body or args.precheck):
+        parser.error("--review-pending cannot be combined with polling or dispatch options")
+    if args.review_pending:
+        print(json.dumps(pending(args.state), ensure_ascii=False))
+        return 0
     with args.sources.open("rb") as f:
         config = tomllib.load(f)
     args.state.parent.mkdir(parents=True, exist_ok=True)
@@ -374,11 +395,14 @@ def main(argv=None):
     def deliver(candidate):
         return run(args.on_candidate, input=json.dumps(candidate, ensure_ascii=False), text=True,
                    stdout=sys.stderr, timeout=900).returncode == 0
-    result = poll(config, args.state, args.capture_body, deliver if args.on_candidate else None)
+    result = poll(config, args.state, args.capture_body, deliver if args.on_candidate else None,
+                  monitor_only=args.monitor_only)
     all_failed = not result["sources"] or all(s == "error" for s in result["sources"].values())
     if args.precheck:
         for err in result["errors"]:
             print(f"error: {err['source']}: {err['reason']}", file=sys.stderr)
+        if args.monitor_only:
+            return 2 if all_failed else 1
         if result["new"]:
             print(format_precheck(result["new"]))
             return 0
