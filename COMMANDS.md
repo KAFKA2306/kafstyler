@@ -156,6 +156,32 @@ CLI検索では、採用版の上流checkoutを `OKF_ROOT` に指定し、Python
 | 遠隔・モバイル | [Remote Servers](https://orca.dev/docs/remote-servers) · [Mobile](https://orca.dev/docs/mobile) · [Usage](https://orca.dev/docs/agents/usage-tracking)。ホストの認可と利用枠を維持 |
 | 拡張 | [Plugin catalog](https://orca.dev/plugins) · [Manifest](https://github.com/stablyai/orca/blob/main/docs/reference/plugin-manifest.md) · [MCP settings](https://orca.dev/docs/cli/skills#mcp-servers)。Excalidraw、Spreadsheet、SQLite Browser、Word Document Viewer、Image Markupは必要時だけ選ぶ |
 
+**CLI実行契約（2026-12-19、公式仕様確認）。** Linuxでは以下の `orca` を `orca-ide` に読み替える。GNOMEのスクリーンリーダーと混同しない。実行版の組み込みSkillで差異を確認し、返却IDを後続操作に使う。失敗・未確認の結果を成功扱いしない。
+
+| 意図 | コマンド・操作 |
+| --- | --- |
+| 監督付き作業の開始 | `orca orchestration run-create --objective "目的"` |
+| 作業の定義 | `orca orchestration task-create --spec "成果・完了条件" --task-title "作業名"` |
+| 委譲 | `orca orchestration worker-start --task TASK_ID --worktree current --agent codex` |
+| モデル指定 | worker-start に `--model MODEL_ID --effort high` を追加（対応agent/modelのみ、--terminalと併用不可） |
+| 進捗記録（起動なし） | `orca orchestration task-update --id TASK_ID --note "進捗"` |
+| 通信（相手を起動） | `orca orchestration send --to dispatch:DISPATCH_ID --subject "件名" --body "本文"` |
+| 受信 | `orca orchestration check --run RUN_ID` |
+| 完了通知 | `orca orchestration send --type worker_done --subject "完了" --body "成果・残件" --task-id TASK_ID --dispatch-id DISPATCH_ID --outcome succeeded`（遂行不能なら failed、各dispatch一度だけ） |
+| 状態確認 | `orca orchestration task-list` / `orca orchestration worker-show --dispatch DISPATCH_ID` |
+| 出力確認・解放 | `orca orchestration worker-read --dispatch DISPATCH_ID --limit 50` / `orca orchestration worker-release --dispatch DISPATCH_ID` |
+| 再試行 | `orca orchestration worker-start --task TASK_ID --retry-of DISPATCH_ID --agent codex` |
+| 判断待ち | `orca orchestration gate-create --task TASK_ID --question "質問" --options '["yes","no"]'` / `orca orchestration gate-resolve --id GATE_ID --resolution yes` |
+| 定期実行 | `orca automations create --name "監視" --trigger hourly --prompt "差分を確認" --provider codex --workspace active --disabled --json` |
+| 定期実行の抑制 | create時に `--precheck COMMAND --precheck-timeout 60` を指定。終了コード0のみ実行。必要時だけ `--reuse-session` |
+| 実行履歴 | `orca automations runs --id AUTOMATION_ID --json` |
+
+Runは管理名前空間、Taskは依存関係付き作業、Dispatchは実行試行。Worker起動後はCoordinatorのターンを終了し通知を待つ。終了不明時はworker-showで確認し、二重起動しない。廃止された orchestration run/run-stop/coordinator-start/coordinator-stop は使用しない。並列読取は許容するが同一checkoutへの書込み担当は一人とする。
+
+BotのItemはOrchestration Taskと別物。継続受付は既存Itemを再利用し、目的・担当・完了条件・待機理由を保持する。Needs youは人の判断、WaitingはCI等の外部条件待ち。同一ホストのBotへのAssignee変更は引継ぎ先を起動する。自分への割当はBotを起動しない。ItemのCLI構文は実行版の公式Skillで確認できたものだけ使用し、未確認ならBot Homeの既存操作を使う。GitHub Issueを成果管理の正本とする既存規則は維持し、同一仕事の独立した台帳を増やさない。
+
+一次資料：[CLI](https://orca.dev/docs/cli/reference) / [Orchestration](https://orca.dev/docs/cli/orchestration) / [Automations](https://orca.dev/docs/cli/automations) / [Bots](https://orca.dev/docs/bots)。
+
 Orca標準の新規worktree・自動PRはKafstylerのmain一本と競合するため、既存checkoutの単一書き手を優先する。No Worktrees等のコミュニティ拡張を排他の代わりにしない。
 
 ## 開発・実行・運用
