@@ -110,6 +110,21 @@ response=$(curl --fail-with-body --silent --show-error -H "Authorization: Bearer
 printf '%s\n' "$response" | jq -e 'if .code == 0 then . else error("Tripo API code " + (.code | tostring)) end'
 '''
 
+[tasks.pc-opt-sample]
+description = "Append one read-only PC memory/power telemetry sample for zero-token tracking"
+raw_args = true
+run = "uv run --no-project --python 3.12 scripts/pc_optimize.py sample"
+
+[tasks.pc-opt-check]
+description = "Report safe memory-reclaim candidates read-only; exit 1 on noop"
+raw_args = true
+run = "uv run --no-project --python 3.12 scripts/pc_optimize.py check"
+
+[tasks.pc-opt-summarize]
+description = "Summarize local PC telemetry JSONL for the last N days"
+raw_args = true
+run = "uv run --no-project --python 3.12 scripts/pc_optimize.py summarize"
+
 [tasks.skills-export]
 description = "Generate portable Agent Skills and Gemini Apps ZIPs into a new directory"
 raw_args = true

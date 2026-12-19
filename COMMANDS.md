@@ -209,6 +209,8 @@ Bot HomeはItemの作成・状態・担当変更に使う。現行CLIが示す�
 | 秘密情報 | [SOPS](https://getsops.io/docs/) · [mise連携](https://mise.jdx.dev/environments/secrets/sops.html) · [Gitleaks](https://github.com/gitleaks/gitleaks)。秘密をログや会話に出さない。独立した検査ジョブは追加しない |
 | 実行資材 | [agrの設計思想](https://zenn.dev/kafka2306/articles/9f9997babac335) · [公式Agent Skills配布仕様](https://agentskills.io/specification)。既存資材から選び、個別のインストール手順を複製しない |
 
+PCのメモリ・電力計測は `mise run pc-opt-sample`（読み取り専用サンプル追記）・`mise run pc-opt-check`（安全な候補判定、差分なしはexit 1）・`mise run pc-opt-summarize -- --days 7`（0トークン集計）を使い、明示時のみ `uv run --no-project --python 3.12 scripts/pc_optimize.py apply` / `rollback --backup-dir DIR` を実行する。
+
 ## 制作・公開・分析
 
 製品固有のworkflow、Unityプロジェクト、公開先、データ契約、取引方針は対象案件の正本に置く。ここへ個別設定や成果を転記しない。
