@@ -5,7 +5,6 @@ import argparse
 import json
 import os
 from pathlib import Path
-import re
 import shlex
 import shutil
 import subprocess
@@ -14,187 +13,6 @@ import sys
 
 class GitError(ValueError):
     pass
-
-
-HANDOFF_KEYS = ("intent", "decisions", "next_action", "verification")
-
-
-def _nonempty_string(value, label: str) -> str:
-    if not isinstance(value, str) or not value.strip():
-        raise ValueError(f"{label} must be a nonempty string")
-    return value
-
-
-def _require_keys(value, keys, label: str) -> None:
-    if not isinstance(value, dict):
-        raise ValueError(f"{label} must be an object")
-    unknown = sorted(set(value) - set(keys))
-    if unknown:
-        raise ValueError(f"{label} has unknown key(s): {', '.join(unknown)}")
-    missing = [key for key in keys if key not in value]
-    if missing:
-        raise ValueError(f"{label} is missing key(s): {', '.join(missing)}")
-
-
-def _validate_reference(ref, repo: Path, label: str) -> None:
-    _nonempty_string(ref, label)
-    scheme, separator, rest = ref.partition(":")
-    if not separator or not rest:
-        raise ValueError(f"{label} has invalid reference: {ref}")
-    if scheme == "item":
-        if not re.fullmatch(r"[0-9]+", rest):
-            raise ValueError(f"{label} has invalid item reference: {ref}")
-    elif scheme == "event":
-        if not re.fullmatch(r"e[0-9A-Za-z_-]+", rest):
-            raise ValueError(f"{label} has invalid event reference: {ref}")
-    elif scheme == "dispatch":
-        if not re.fullmatch(r"ctx_[0-9A-Za-z_-]+", rest):
-            raise ValueError(f"{label} has invalid dispatch reference: {ref}")
-    elif scheme == "commit":
-        if not re.fullmatch(r"[0-9a-fA-F]{4,40}", rest):
-            raise ValueError(f"{label} has invalid commit reference: {ref}")
-        try:
-            git(repo, "rev-parse", "--verify", rest + "^{commit}")
-        except GitError:
-            raise ValueError(f"{label} commit does not exist: {ref}") from None
-    elif scheme == "path":
-        candidate = Path(rest)
-        if candidate.is_absolute() or candidate.anchor or rest.startswith(("/", "\\")):
-            raise ValueError(f"{label} path must be relative: {ref}")
-        target = (repo / candidate).resolve()
-        root = repo.resolve()
-        if target != root and root not in target.parents:
-            raise ValueError(f"{label} path escapes repository: {ref}")
-        if not target.exists():
-            raise ValueError(f"{label} path does not exist: {ref}")
-    else:
-        raise ValueError(f"{label} has unsupported reference scheme: {ref}")
-
-
-def _contains_nul(value) -> bool:
-    if isinstance(value, str):
-        return "\x00" in value
-    if isinstance(value, dict):
-        return any(_contains_nul(key) or _contains_nul(item) for key, item in value.items())
-    if isinstance(value, list):
-        return any(_contains_nul(item) for item in value)
-    return False
-
-
-def _parse_handoff(raw: bytes, repo: Path) -> dict:
-    if len(raw) > 32_000:
-        raise ValueError("handoff must be at most 32,000 bytes")
-    if b"\x00" in raw:
-        raise ValueError("handoff must not contain NUL")
-    try:
-        text = raw.decode("utf-8")
-    except UnicodeDecodeError:
-        raise ValueError("handoff must be valid UTF-8") from None
-    if not text.strip():
-        raise ValueError("handoff must not be empty")
-    try:
-        packet = json.loads(text)
-    except json.JSONDecodeError as error:
-        raise ValueError(f"handoff is not valid JSON: {error.msg}") from None
-    if _contains_nul(packet):
-        raise ValueError("handoff must not contain NUL")
-    _require_keys(packet, HANDOFF_KEYS, "handoff")
-    intent = packet["intent"]
-    _require_keys(intent, ("request", "source"), "intent")
-    _nonempty_string(intent["request"], "intent.request")
-    _validate_reference(intent["source"], repo, "intent.source")
-    decisions = packet["decisions"]
-    if not isinstance(decisions, list) or not decisions:
-        raise ValueError("decisions must be a nonempty array")
-    for index, item in enumerate(decisions):
-        label = f"decisions[{index}]"
-        _require_keys(item, ("decision", "rationale", "evidence"), label)
-        _nonempty_string(item["decision"], f"{label}.decision")
-        _nonempty_string(item["rationale"], f"{label}.rationale")
-        evidence = item["evidence"]
-        if not isinstance(evidence, list) or not evidence:
-            raise ValueError(f"{label}.evidence must be a nonempty array")
-        for position, ref in enumerate(evidence):
-            _validate_reference(ref, repo, f"{label}.evidence[{position}]")
-    next_action = packet["next_action"]
-    _require_keys(next_action, ("action", "done_when"), "next_action")
-    _nonempty_string(next_action["action"], "next_action.action")
-    _nonempty_string(next_action["done_when"], "next_action.done_when")
-    verification = packet["verification"]
-    if not isinstance(verification, list) or not verification:
-        raise ValueError("verification must be a nonempty array")
-    for index, item in enumerate(verification):
-        label = f"verification[{index}]"
-        if not isinstance(item, dict):
-            raise ValueError(f"{label} must be an object")
-        result = item.get("result")
-        if not isinstance(result, str) or result not in ("passed", "failed", "not_run"):
-            raise ValueError(f"{label}.result must be passed, failed, or not_run")
-        keys = ("command", "result", "exit_code") + (("reason",) if result == "not_run" else ())
-        _require_keys(item, keys, label)
-        _nonempty_string(item["command"], f"{label}.command")
-        exit_code = item["exit_code"]
-        if result == "passed":
-            if type(exit_code) is not int or exit_code != 0:
-                raise ValueError(f"{label}: passed requires integer exit_code 0")
-        elif result == "failed":
-            if type(exit_code) is not int or exit_code == 0:
-                raise ValueError(f"{label}: failed requires a nonzero integer exit_code")
-        else:
-            if exit_code is not None:
-                raise ValueError(f"{label}: not_run requires exit_code null")
-            _nonempty_string(item["reason"], f"{label}.reason")
-    return packet
-
-
-def _render_handoff(packet: dict) -> str:
-    intent = packet["intent"]
-    lines = [
-        "## 意図",
-        f"要求: {intent['request']}",
-        f"出所: {intent['source']}",
-        "",
-        "## 決定と根拠",
-    ]
-    for index, item in enumerate(packet["decisions"], 1):
-        lines.append(f"{index}. 決定: {item['decision']}")
-        lines.append(f"   理由: {item['rationale']}")
-        for ref in item["evidence"]:
-            lines.append(f"   根拠: {ref}")
-    next_action = packet["next_action"]
-    lines.extend([
-        "",
-        "## 次の行動",
-        f"やること: {next_action['action']}",
-        f"完了条件: {next_action['done_when']}",
-        "",
-        "## 検証結果",
-    ])
-    for index, item in enumerate(packet["verification"], 1):
-        lines.append(f"{index}. コマンド: {item['command']}")
-        if item["result"] == "not_run":
-            lines.append("   結果: not_run (exit_code=null)")
-            lines.append(f"   理由: {item['reason']}")
-        else:
-            lines.append(f"   結果: {item['result']} (exit_code={item['exit_code']})")
-    return "\n".join(lines) + "\n"
-
-
-def _load_handoff(source: str, repo: Path) -> str:
-    try:
-        if source == "-":
-            data = sys.stdin.buffer.read(32_001)
-        else:
-            with Path(source).open("rb") as stream:
-                data = stream.read(32_001)
-    except OSError as error:
-        raise ValueError(f"cannot read handoff: {error}") from None
-    if len(data) > 32_000:
-        raise ValueError("handoff must be at most 32,000 bytes")
-    rendered = _render_handoff(_parse_handoff(data, repo))
-    if len(rendered.encode("utf-8")) > 32_000:
-        raise ValueError("rendered handoff must be at most 32,000 bytes")
-    return rendered
 
 
 def git(root: Path, *args: str, timeout: int | None = None) -> str:
@@ -329,17 +147,14 @@ def _add_preconditions(parser) -> None:
 def gate_main(argv=None) -> int:
     parser = argparse.ArgumentParser(description="Run deterministic preconditions and optional verification commands.")
     parser.add_argument("--repo", type=Path, default=Path.cwd())
-    parser.add_argument("--handoff", help="Handoff packet JSON file; use - to read stdin")
     _add_preconditions(parser)
     args = parser.parse_args(argv)
     try:
-        if args.handoff is not None:
-            _load_handoff(args.handoff, args.repo.resolve())
         _run_checks(args)
         _run_verifications(args.verify, str(args.repo.resolve()))
         return 0
     except (OSError, ValueError, subprocess.SubprocessError) as error:
-        print(f"gate: {error}".replace("\r", " ").replace("\n", " "), file=sys.stderr)
+        print(f"gate: {error}", file=sys.stderr)
         return 2
 
 
@@ -347,22 +162,15 @@ RUNNERS = ("agy", "codex", "claude")
 
 
 def run(args: argparse.Namespace) -> int:
-    handoff = getattr(args, "handoff", None)
-    if args.task is not None and handoff is not None:
-        raise ValueError("specify exactly one of --task or --handoff")
-    if args.task is None and handoff is None:
-        raise ValueError("one of --task or --handoff is required")
-    repo = args.repo.resolve()
-    args.repo = repo
-    if handoff is not None:
-        task = _load_handoff(handoff, repo)
-    elif args.task == "-":
+    if args.task == "-":
         task = sys.stdin.read(32_001)
     else:
         with Path(args.task).open(encoding="utf-8", newline="") as source:
             task = source.read(32_001)
-    if handoff is None and (not task.strip() or len(task.encode()) > 32_000 or "\x00" in task):
+    if not task.strip() or len(task.encode()) > 32_000 or "\x00" in task:
         raise ValueError("work item must be nonempty UTF-8, at most 32,000 bytes, without NUL")
+    repo = args.repo.resolve()
+    args.repo = repo
     _run_checks(args)
     for runner in args.runner:
         binary = shutil.which(runner)
@@ -428,8 +236,7 @@ def run(args: argparse.Namespace) -> int:
 def handoff_main(argv=None) -> int:
     parser = argparse.ArgumentParser(description="Pass one approved work item to an available non-interactive coding CLI.")
     parser.add_argument("--repo", required=True, type=Path)
-    parser.add_argument("--task", help="Approved work item; use - to read stdin")
-    parser.add_argument("--handoff", help="Handoff packet JSON file; use - to read stdin")
+    parser.add_argument("--task", required=True, help="Approved work item; use - to read stdin")
     parser.add_argument("--runner", choices=RUNNERS, action="append", required=True, help="Allowed runners, in order")
     parser.add_argument("--timeout", type=int, default=900)
     parser.add_argument("--local-only", action="store_true")
@@ -440,7 +247,7 @@ def handoff_main(argv=None) -> int:
     try:
         return run(args)
     except (OSError, ValueError, subprocess.SubprocessError) as error:
-        print(f"handoff: {error}".replace("\r", " ").replace("\n", " "), file=sys.stderr)
+        print(f"handoff: {error}", file=sys.stderr)
         return 2
 
 
