@@ -24,7 +24,7 @@ tags:
 
 ## MISSIONとIssueの運用
 
-MISSION.mdはプロジェクトの目的、AGENTS.mdは共通規律、COMMANDS.mdは操作契約、SKILL.mdは再利用可能な手順、Issueは仕事、Gitは変更、公開先は成果の正本。Orca BotのSOUL.mdは担当領域・責務・判断権限を定義し、MISSIONと共通規律を参照する接続層とする。目的や共通規律を複製せず、MISSIONをSOULに改名しない。Itemは受付・引継ぎ、Run・Task・Dispatchは実行、Automationは定期起動を担い、同じ状態の独立した正本を作らない。価値の高い既存Issueまたは未登録の問題を選び、認可範囲で実行・公開する。未完了の指示・提案・判断待ちは会話だけに放置せず、完了させるか既存Orca受付（Needs you等）・対象Issueへ渡す。完了したIssueを閉じ、止まった仕事には再開条件だけ残す。単発変更に新しいIssueや台帳を要求しない。
+MISSION.mdはプロジェクトの目的、AGENTS.mdは共通規律、COMMANDS.mdは操作契約、SKILL.mdは再利用可能な手順、Issueは仕事、Gitは変更、公開先は成果の正本。Orca BotのSOUL.mdは担当領域・責務・判断権限を定義し、MISSIONと共通規律を参照する接続層とする。目的や共通規律を複製せず、MISSIONをSOULに改名しない。OrcaのBot・Item・Workspace・Run・Task・Dispatch・Automationの役割と使い分けは[操作契約](COMMANDS.md#orcaの操作契約)を正本とし、Issue・Git・公開先を成果の正本に保つ。価値の高い既存Issueまたは未登録の問題を選び、認可範囲で実行・公開する。未完了の指示・提案・判断待ちは会話だけに放置せず、完了させるか既存Orca受付（Needs you等）・対象Issueへ渡す。完了したIssueを閉じ、止まった仕事には再開条件だけ残す。単発変更に新しいIssueや台帳を要求しない。
 
 ## スキルの役割
 
