@@ -100,9 +100,21 @@ class ConfigTests(unittest.TestCase):
         self.assertEqual(cfg["budgets"]["idle_ram_target_mb"], 8192)
         self.assertEqual(cfg["budgets"]["vr_extra_free_target_mb"], 4096)
         self.assertEqual(cfg["budgets"]["leak_mb_per_24h"], 200)
-        self.assertIn("Orca", cfg["busy_processes"])
+        for key in ("busy_processes", "vr_processes", "work_processes"):
+            self.assertTrue(cfg[key])
+        for key in ("busy_processes", "vr_processes"):
+            self.assertIn("vrmonitor", cfg[key])
+            self.assertNotIn("PICO Connect", cfg[key])
+            self.assertNotIn("pico_connect", cfg[key])
+        self.assertIn("Unity", cfg["work_processes"])
+        for key in ("busy_processes", "vr_processes", "work_processes"):
+            for resident in ("PICO Connect", "pico_connect", "VRCPet", "Orca", "orca-ide", "opencode", "codex", "claude", "tailscale-ipn", "tailscaled", "Everything"):
+                self.assertNotIn(resident, cfg[key])
         steam = pc.get_allowlist(cfg)[0]
-        self.assertIn("vrmonitor", [pc.normalize_name(x) for x in steam["busy_guard"]])
+        guard = [pc.normalize_name(x) for x in steam["busy_guard"]]
+        self.assertIn("vrmonitor", guard)
+        for excluded in ("pico connect", "pico_connect", "vrcpet", "unity", "unityshadercompiler"):
+            self.assertNotIn(excluded, guard)
 
     def test_normalize_name_strips_exe_and_casefolds(self):
         self.assertEqual(pc.normalize_name("VRCHat.exe"), "vrchat")
@@ -127,7 +139,8 @@ class ConfigTests(unittest.TestCase):
         self.assertEqual(cfg["cpu_idle_threshold_pct"], 5.0)
         self.assertEqual(cfg["budgets"]["idle_ram_target_mb"], 4096)
         self.assertEqual(cfg["budgets"]["vr_extra_free_target_mb"], 4096)
-        self.assertIn("Orca", cfg["busy_processes"])
+        self.assertIn("vrmonitor", cfg["busy_processes"])
+        self.assertNotIn("Orca", cfg["busy_processes"])
 
     def test_invalid_config_rejected(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -144,25 +157,43 @@ class SampleTests(TempDirCase):
     def test_mode_deterministic_priority(self):
         cfg = pc.load_config()
         self.assertEqual(pc.determine_mode(["explorer", "steam"], cfg), "idle")
-        self.assertEqual(pc.determine_mode(["explorer", "codex"], cfg), "work")
-        self.assertEqual(pc.determine_mode(["codex", "VRCHat.exe"], cfg), "vr")
+        self.assertEqual(pc.determine_mode(["explorer", "codex"], cfg), "idle")
+        self.assertEqual(pc.determine_mode(["explorer", "Unity"], cfg), "work")
+        self.assertEqual(pc.determine_mode(["Unity", "VRCHat.exe"], cfg), "vr")
         custom = pc.deep_merge(cfg, {"vr_processes": ["MyHeadset"], "work_processes": ["MyEditor"]})
         self.assertEqual(pc.determine_mode(["myheadset", "myeditor"], custom), "vr")
         self.assertEqual(pc.determine_mode(["myeditor"], custom), "work")
+
+    def test_desktop_resident_processes_do_not_trigger_vr_or_work_mode(self):
+        cfg = pc.load_config()
+        residents = [
+            "PICO Connect", "PICO Connect.exe", "pico_connect",
+            "VRCPet", "VRCPet.exe",
+            "Orca", "Orca.exe", "orca-ide",
+            "opencode", "codex", "claude",
+            "tailscale-ipn", "tailscaled", "Everything", "explorer",
+        ]
+        self.assertEqual(pc.determine_mode(residents, cfg), "idle")
+        self.assertEqual(pc.determine_mode(residents + ["vrmonitor.exe"], cfg), "vr")
+        self.assertEqual(pc.determine_mode(residents + ["Unity.exe"], cfg), "work")
 
     def test_select_processes_top20_plus_candidates_dedup(self):
         cfg = pc.load_config()
         raw = [raw_proc(f"app{i}", i, ws_mb=1000 - i) for i in range(1, 30)]
         raw.append(raw_proc("steam", 101, ws_mb=5))
-        raw.append(raw_proc("Orca", 102, ws_mb=1))
-        raw.append(raw_proc("tailscaled", 103, ws_mb=1))
+        raw.append(raw_proc("vrmonitor", 102, ws_mb=1))
+        raw.append(raw_proc("Unity", 103, ws_mb=1))
+        raw.append(raw_proc("Orca", 104, ws_mb=1))
+        raw.append(raw_proc("tailscaled", 105, ws_mb=1))
         selected = pc.select_processes(raw, cfg)
         pids = [p["pid"] for p in selected]
         self.assertEqual(len(pids), len(set(pids)))
         self.assertEqual(len([p for p in selected if p["name"].startswith("app")]), 20)
         names = {pc.normalize_name(p["name"]) for p in selected}
-        for expected in ("steam", "orca", "tailscaled"):
+        for expected in ("steam", "vrmonitor", "unity"):
             self.assertIn(expected, names)
+        for resident in ("orca", "tailscaled"):
+            self.assertNotIn(resident, names)
         # 上位20に既に含まれる候補は重複しない
         raw2 = [raw_proc("steam", 1, ws_mb=999)] + [raw_proc(f"z{i}", i + 2, ws_mb=1) for i in range(30)]
         selected2 = pc.select_processes(raw2, cfg)
@@ -415,18 +446,56 @@ class CheckTests(TempDirCase):
         self.assertFalse(report["noop"])
 
     def test_busy_guard_and_busy_processes_skip(self):
-        procs1 = [proc_entry("steam", 100, cpu_seconds=10.0), proc_entry("Unity", 200, cpu_seconds=1.0)]
-        procs2 = [proc_entry("steam", 100, cpu_seconds=10.01), proc_entry("Unity", 200, cpu_seconds=1.01)]
+        procs1 = [proc_entry("steam", 100, cpu_seconds=10.0), proc_entry("vrmonitor", 200, cpu_seconds=1.0)]
+        procs2 = [proc_entry("steam", 100, cpu_seconds=10.01), proc_entry("vrmonitor", 200, cpu_seconds=1.01)]
         report = pc.evaluate_check(pc.load_config(), *self.pair(procs1, procs2))
         self.assertTrue(report["noop"])
         reasons = report["skipped"][0]["reasons"]
         self.assertTrue(any(r.startswith("busy_guard") for r in reasons))
         self.assertTrue(any(r.startswith("busy_process") for r in reasons))
-        procs1.append(proc_entry("Orca", 300, cpu_seconds=1.0))
-        procs2.append(proc_entry("Orca", 300, cpu_seconds=1.01))
-        report2 = pc.evaluate_check(pc.load_config(), *self.pair(procs1, procs2))
+        custom = pc.deep_merge(pc.load_config(), {
+            "allowlist": [{"name": "steam", "busy_guard": []}],
+            "busy_processes": ["Orca"],
+        })
+        orca_procs1 = [proc_entry("steam", 100, cpu_seconds=10.0), proc_entry("Orca", 300, cpu_seconds=1.0)]
+        orca_procs2 = [proc_entry("steam", 100, cpu_seconds=10.01), proc_entry("Orca", 300, cpu_seconds=1.01)]
+        report2 = pc.evaluate_check(custom, *self.pair(orca_procs1, orca_procs2))
+        self.assertTrue(report2["noop"])
         self.assertTrue(any(any("Orca" in r for r in item["reasons"]) for item in report2["skipped"]))
         self.assertEqual(report2["eligible"], [])
+
+    def test_desktop_residents_do_not_block_steam_allowlist(self):
+        residents = [
+            proc_entry("PICO Connect", 201, cpu_seconds=10.0),
+            proc_entry("PICO Connect", 202, cpu_seconds=10.0),
+            proc_entry("VRCPet", 203, cpu_seconds=10.0),
+            proc_entry("Orca", 204, cpu_seconds=10.0),
+            proc_entry("Orca", 205, cpu_seconds=10.0),
+            proc_entry("opencode", 206, cpu_seconds=10.0),
+            proc_entry("codex", 207, cpu_seconds=10.0),
+            proc_entry("tailscale-ipn", 208, cpu_seconds=10.0),
+            proc_entry("tailscaled", 209, cpu_seconds=10.0),
+            proc_entry("Everything", 210, cpu_seconds=10.0),
+            proc_entry("explorer", 211, cpu_seconds=10.0),
+        ]
+        procs1 = [proc_entry("steam", 100, cpu_seconds=10.0)] + residents
+        procs2 = [proc_entry("steam", 100, cpu_seconds=10.01)] + residents
+        report = pc.evaluate_check(pc.load_config(), *self.pair(procs1, procs2))
+        self.assertFalse(report["noop"])
+        self.assertEqual(report["decision"], "eligible")
+        self.assertEqual([item["name"] for item in report["eligible"]], ["steam"])
+        self.assertEqual(report["skipped"], [])
+
+    def test_real_vr_runtime_blocks_steam_allowlist(self):
+        procs1 = [proc_entry("steam", 100, cpu_seconds=10.0), proc_entry("vrmonitor", 200, cpu_seconds=10.0)]
+        procs2 = [proc_entry("steam", 100, cpu_seconds=10.01), proc_entry("vrmonitor", 200, cpu_seconds=10.0)]
+        report = pc.evaluate_check(pc.load_config(), *self.pair(procs1, procs2))
+        self.assertTrue(report["noop"])
+        self.assertEqual(report["eligible"], [])
+        self.assertEqual(report["skipped"][0]["name"], "steam")
+        reasons = report["skipped"][0]["reasons"]
+        self.assertTrue(any(r.startswith("busy_process") for r in reasons))
+        self.assertTrue(any(r.startswith("busy_guard") for r in reasons))
 
     def test_custom_allowlist_threshold_and_busy_override(self):
         cfg = pc.deep_merge(pc.load_config(), {

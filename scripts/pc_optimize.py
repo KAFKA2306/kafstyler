@@ -28,10 +28,11 @@ from typing import Any
 MB = 1024.0 * 1024.0
 GUID_RE = re.compile(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
 
-VR_GUARD = [
-    "vrmonitor", "vrserver", "vrcompositor", "vrchat", "VRCHat",
-    "Unity", "UnityShaderCompiler", "PICO Connect", "VRCPet",
+VR_RUNTIME_PROCESSES = [
+    "vrmonitor", "vrserver", "vrcompositor", "vrdashboard",
+    "vrchat", "VRCHat", "steamvr", "virtual desktop",
 ]
+VR_GUARD = list(VR_RUNTIME_PROCESSES)
 
 DEFAULT_CONFIG: dict[str, Any] = {
     "allowlist": [
@@ -41,18 +42,10 @@ DEFAULT_CONFIG: dict[str, Any] = {
         {"name": "upc", "busy_guard": list(VR_GUARD)},
         {"name": "UplayWebCore", "busy_guard": list(VR_GUARD)},
     ],
-    "busy_processes": [
-        "vrmonitor", "vrserver", "vrchat", "VRCHat", "Unity", "UnityShaderCompiler",
-        "PICO Connect", "VRCPet", "Orca", "opencode", "codex",
-        "tailscale-ipn", "tailscaled", "Everything",
-    ],
-    "vr_processes": [
-        "vrmonitor", "vrserver", "vrcompositor", "vrdashboard", "vrchat",
-        "PICO Connect", "pico_connect", "virtual desktop", "steamvr",
-    ],
+    "busy_processes": list(VR_RUNTIME_PROCESSES),
+    "vr_processes": list(VR_RUNTIME_PROCESSES),
     "work_processes": [
-        "Unity", "UnityHub", "opencode", "codex", "Orca", "orca-ide", "claude",
-        "blender", "devenv", "msbuild", "cargo", "rustc",
+        "Unity", "UnityHub", "blender", "devenv", "msbuild", "cargo", "rustc",
     ],
     "cpu_idle_threshold_pct": 2.0,
     "sample_interval_seconds": 2.0,
