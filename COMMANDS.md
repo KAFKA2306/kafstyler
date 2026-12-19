@@ -211,6 +211,8 @@ Bot HomeはItemの作成・状態・担当変更に使う。現行CLIが示す�
 
 PCのメモリ・電力計測は `mise run pc-opt-sample`（読み取り専用サンプル追記）・`mise run pc-opt-check`（安全な候補判定、差分なしはexit 1）・`mise run pc-opt-summarize -- --days 7`（0トークン集計）を使い、明示時のみ `uv run --no-project --python 3.12 scripts/pc_optimize.py apply` / `rollback --backup-dir DIR` を実行する。
 
+転用キットは `mise run transfer-kit -- scaffold TARGET --kit SLUG --domain DOMAIN --title TITLE` で雛形を作り、`mise run transfer-kit -- validate KIT_DIR` で `transfer-kit.json` の来歴・機械ゲート（正例/負例と終了コード0/1/2）・人間確認ブリーフ・既存手順の変更/廃止を検証する。`--execute` を付けると機械ゲートを同梱フィクスチャに対して実行して期待終了コードと出力を確認する。契約の正本は [transfer_kit.py](scripts/transfer_kit.py)。
+
 ## 制作・公開・分析
 
 製品固有のworkflow、Unityプロジェクト、公開先、データ契約、取引方針は対象案件の正本に置く。ここへ個別設定や成果を転記しない。
