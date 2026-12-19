@@ -3,7 +3,7 @@
 
 転用キットは、現場で得た再現可能な知見を「実行できる証拠」として移す単位:
   - transfer-kit.json: 来歴、機械ゲート、人間確認ゲート、既存手順の変更/廃止
-  - machine gate: 正例・負例のフィクスチャに対する終了コードと出力の期待
+  - machine gate: 正例・負例・エラー入力のフィクスチャに対する終了コードと出力の期待
   - human gate: 機械では確定できない確認手順・結果表・停止条件のブリーフ
 
 終了コード: 0 = 合格、1 = 契約またはゲート失敗、2 = 使い方・対象パスのエラー。
@@ -177,9 +177,15 @@ def _validate_machine_gate(manifest: dict[str, Any], root: Path, errors: list[st
         errors.append("machine_gate.cases: expected list")
         return
     seen_ids: set[str] = set()
-    kinds = {"positive": 0, "negative": 0}
+    kinds = {"positive": 0, "negative": 0, "error": 0}
     pass_code = codes.get("pass") if isinstance(codes, dict) else 0
     fail_code = codes.get("fail") if isinstance(codes, dict) else 1
+    error_code = codes.get("error") if isinstance(codes, dict) else 2
+    expected_by_kind = {
+        "positive": ("pass", pass_code),
+        "negative": ("fail", fail_code),
+        "error": ("error", error_code),
+    }
     for index, case in enumerate(cases):
         base = f"machine_gate.cases[{index}]"
         required = ("id", "kind", "fixture", "expect_exit", "expect_contains")
@@ -194,7 +200,7 @@ def _validate_machine_gate(manifest: dict[str, Any], root: Path, errors: list[st
             seen_ids.add(identifier)
         kind = case.get("kind")
         if kind not in kinds:
-            errors.append(f"{base}.kind: expected 'positive' or 'negative'")
+            errors.append(f"{base}.kind: expected 'positive', 'negative', or 'error'")
         else:
             kinds[kind] += 1
         _relative_file(root, case.get("fixture"), f"{base}.fixture", errors, kind="any")
@@ -207,10 +213,10 @@ def _validate_machine_gate(manifest: dict[str, Any], root: Path, errors: list[st
         expected_exit = case.get("expect_exit")
         if isinstance(expected_exit, bool) or not isinstance(expected_exit, int):
             errors.append(f"{base}.expect_exit: expected integer")
-        elif kind == "positive" and expected_exit != pass_code:
-            errors.append(f"{base}.expect_exit: positive case must expect pass exit {pass_code}, got {expected_exit}")
-        elif kind == "negative" and expected_exit != fail_code:
-            errors.append(f"{base}.expect_exit: negative case must expect fail exit {fail_code}, got {expected_exit}")
+        elif kind in expected_by_kind:
+            code_name, expected_code = expected_by_kind[kind]
+            if isinstance(expected_code, int) and not isinstance(expected_code, bool) and expected_exit != expected_code:
+                errors.append(f"{base}.expect_exit: {kind} case must expect {code_name} exit {expected_code}, got {expected_exit}")
         _check_string_list(case.get("expect_contains"), f"{base}.expect_contains", errors, nonempty=True)
         if "expect_not_contains" in case:
             _check_string_list(case.get("expect_not_contains"), f"{base}.expect_not_contains", errors, nonempty=False)
@@ -417,12 +423,16 @@ def validate_kit(manifest_path: Path, root: Path, *, execute: bool) -> dict[str,
     if errors:
         return report
     gate = manifest["machine_gate"]
-    report["summary"] = {
+    error_cases = sum(1 for case in gate["cases"] if case["kind"] == "error")
+    summary = {
         "positive": sum(1 for case in gate["cases"] if case["kind"] == "positive"),
         "negative": sum(1 for case in gate["cases"] if case["kind"] == "negative"),
-        "evidence": len(manifest["provenance"]["evidence"]),
-        "workflow_changes": len(manifest["workflow_changes"]),
     }
+    if error_cases:
+        summary["error"] = error_cases
+    summary["evidence"] = len(manifest["provenance"]["evidence"])
+    summary["workflow_changes"] = len(manifest["workflow_changes"])
+    report["summary"] = summary
     if execute:
         results, failures = execute_cases(manifest, root)
         report["cases"] = results
@@ -497,6 +507,8 @@ def _scaffold_manifest(kit: str, domain: str, title: str, gate_hash: str) -> dic
                  "expect_not_contains": []},
                 {"id": "negative-basic", "kind": "negative", "fixture": "fixtures/negative",
                  "args": [], "expect_exit": 1, "expect_contains": ["TODO: expected failure output"]},
+                {"id": "error-basic", "kind": "error", "fixture": "fixtures/error",
+                 "args": [], "expect_exit": 2, "expect_contains": ["TODO: expected error output"]},
             ],
         },
         "human_gate": {
@@ -527,7 +539,7 @@ def scaffold(target: Path, kit: str, domain: str, title: str) -> list[Path]:
     if target.exists() and (not target.is_dir() or any(target.iterdir())):
         raise ValueError(f"target exists and is not an empty directory: {target}")
     target.mkdir(parents=True, exist_ok=True)
-    for name in ("fixtures/positive", "fixtures/negative"):
+    for name in ("fixtures/positive", "fixtures/negative", "fixtures/error"):
         (target / name).mkdir(parents=True, exist_ok=True)
     gate = target / "check.py"
     gate.write_text(SCAFFOLD_GATE, encoding="utf-8", newline="\n")
@@ -549,9 +561,12 @@ def _print_report(report: dict[str, Any], *, execute: bool, as_json: bool) -> in
         print(f"RESULT: FAIL contract ({len(report['errors'])} issue(s))")
         return 1
     summary = report["summary"]
+    counts = f"{summary['positive']} positive, {summary['negative']} negative"
+    if "error" in summary:
+        counts += f", {summary['error']} error"
     print(
         f"PASS contract: {report['manifest']} "
-        f"({summary['positive']} positive, {summary['negative']} negative cases; "
+        f"({counts} cases; "
         f"{summary['evidence']} evidence, {summary['workflow_changes']} workflow changes)"
     )
     if execute:

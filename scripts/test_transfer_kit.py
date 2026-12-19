@@ -491,5 +491,170 @@ class CliAndScaffoldTests(unittest.TestCase):
         self.assertIn("must match", err)
 
 
+class ErrorCaseTests(TransferKitTestCase):
+    def add_error_case(self, manifest: dict, **overrides) -> dict:
+        case = {
+            "id": "error-crash", "kind": "error", "fixture": "fixtures/negative",
+            "args": ["crash"], "expect_exit": 2, "expect_contains": ["boom"],
+            "expect_not_contains": ["PASS marker"],
+        }
+        case.update(overrides)
+        manifest["machine_gate"]["cases"].append(case)
+        return case
+
+    def test_valid_error_case_passes_contract_and_execution(self):
+        manifest = copy.deepcopy(self.manifest)
+        self.add_error_case(manifest)
+        self.write_manifest(manifest)
+        static = tk.validate_kit(self.manifest_path, self.root, execute=False)
+        self.assertEqual(static["status"], "pass")
+        self.assertEqual(static["summary"]["error"], 1)
+        self.assertEqual(static["summary"]["positive"], 1)
+        self.assertEqual(static["summary"]["negative"], 1)
+        executed = tk.validate_kit(self.manifest_path, self.root, execute=True)
+        self.assertEqual(executed["status"], "pass")
+        self.assertEqual(len(executed["cases"]), 3)
+        self.assertEqual(executed["cases"][2]["kind"], "error")
+        self.assertEqual(executed["cases"][2]["actual_exit"], 2)
+        self.assertTrue(executed["cases"][2]["passed"])
+        code, out, _ = run_cli("validate", str(self.root), "--execute")
+        self.assertEqual(code, 0)
+        self.assertIn("1 positive, 1 negative, 1 error cases", out)
+        self.assertIn("PASS case error-crash (error, exit=2)", out)
+        self.assertIn("RESULT: PASS contract + 3/3 gate cases", out)
+
+    def test_error_case_failing_with_fail_exit_is_caught(self):
+        manifest = copy.deepcopy(self.manifest)
+        self.add_error_case(
+            manifest, fixture="fixtures/negative", args=["ok"], expect_contains=["[FAIL] marker"],
+        )
+        self.write_manifest(manifest)
+        report = tk.validate_kit(self.manifest_path, self.root, execute=True)
+        self.assertEqual(report["status"], "fail")
+        self.assertEqual(report["cases"][2]["actual_exit"], 1)
+        self.assertTrue(any("case error-crash: exit 1 != expected 2" in error for error in report["errors"]))
+
+    def test_error_case_returning_pass_exit_is_caught(self):
+        manifest = copy.deepcopy(self.manifest)
+        self.add_error_case(
+            manifest, fixture="fixtures/positive", args=["ok"], expect_contains=["PASS marker"],
+            expect_not_contains=[],
+        )
+        self.write_manifest(manifest)
+        report = tk.validate_kit(self.manifest_path, self.root, execute=True)
+        self.assertEqual(report["status"], "fail")
+        self.assertEqual(report["cases"][2]["actual_exit"], 0)
+        self.assertTrue(any("case error-crash: exit 0 != expected 2" in error for error in report["errors"]))
+
+    def test_error_case_is_not_executed_in_static_validation(self):
+        manifest = copy.deepcopy(self.manifest)
+        self.add_error_case(
+            manifest, fixture="fixtures/positive", args=["always-pass"], expect_contains=["PASS marker"],
+            expect_not_contains=[],
+        )
+        self.write_manifest(manifest)
+        static = tk.validate_kit(self.manifest_path, self.root, execute=False)
+        self.assertEqual(static["status"], "pass")
+        self.assertFalse(static["executed"])
+        self.assertEqual(static["cases"], [])
+        executed = tk.validate_kit(self.manifest_path, self.root, execute=True)
+        self.assertEqual(executed["status"], "fail")
+        self.assertEqual(executed["cases"][2]["actual_exit"], 0)
+
+    def test_error_case_missing_expected_output_is_caught(self):
+        manifest = copy.deepcopy(self.manifest)
+        self.add_error_case(manifest, expect_contains=["boom", "NEVER PRINTED"])
+        self.write_manifest(manifest)
+        report = tk.validate_kit(self.manifest_path, self.root, execute=True)
+        self.assertEqual(report["status"], "fail")
+        self.assertTrue(any("missing output" in error and "NEVER PRINTED" in error for error in report["errors"]))
+
+    def test_error_case_forbidden_output_is_caught(self):
+        manifest = copy.deepcopy(self.manifest)
+        self.add_error_case(manifest, expect_not_contains=["boom"])
+        self.write_manifest(manifest)
+        report = tk.validate_kit(self.manifest_path, self.root, execute=True)
+        self.assertEqual(report["status"], "fail")
+        self.assertTrue(any("forbidden output present" in error and "boom" in error for error in report["errors"]))
+
+    def test_invalid_kind_value_is_rejected(self):
+        manifest = copy.deepcopy(self.manifest)
+        self.add_error_case(manifest, kind="warning")
+        errors = tk.validate_contract(manifest, self.root)
+        self.assertTrue(any("expected 'positive', 'negative', or 'error'" in error for error in errors))
+
+    def test_unknown_field_on_error_case_is_rejected(self):
+        manifest = copy.deepcopy(self.manifest)
+        self.add_error_case(manifest, expect="error")
+        errors = tk.validate_contract(manifest, self.root)
+        self.assertTrue(any("machine_gate.cases[2].expect: unknown field" in error for error in errors))
+
+    def test_error_case_expecting_pass_exit_is_contradictory(self):
+        manifest = copy.deepcopy(self.manifest)
+        self.add_error_case(manifest, expect_exit=0)
+        errors = tk.validate_contract(manifest, self.root)
+        self.assertTrue(any("error case must expect error exit 2" in error for error in errors))
+
+    def test_error_case_expecting_fail_exit_is_contradictory(self):
+        manifest = copy.deepcopy(self.manifest)
+        self.add_error_case(manifest, expect_exit=1)
+        errors = tk.validate_contract(manifest, self.root)
+        self.assertTrue(any("error case must expect error exit 2" in error for error in errors))
+
+    def test_error_case_uses_configured_error_exit_code(self):
+        manifest = copy.deepcopy(self.manifest)
+        manifest["machine_gate"]["exit_codes"]["error"] = 3
+        self.add_error_case(manifest, expect_exit=2)
+        errors = tk.validate_contract(manifest, self.root)
+        self.assertTrue(any("error case must expect error exit 3" in error for error in errors))
+        manifest["machine_gate"]["cases"][2]["expect_exit"] = 3
+        self.assertEqual(tk.validate_contract(manifest, self.root), [])
+
+    def test_error_case_requires_error_exit_code_definition(self):
+        manifest = copy.deepcopy(self.manifest)
+        del manifest["machine_gate"]["exit_codes"]["error"]
+        self.add_error_case(manifest)
+        errors = tk.validate_contract(manifest, self.root)
+        self.assertTrue(any("machine_gate.exit_codes.error: missing required field" in error for error in errors))
+
+    def test_missing_exit_codes_is_rejected_without_crash(self):
+        manifest = copy.deepcopy(self.manifest)
+        manifest["machine_gate"].pop("exit_codes")
+        self.add_error_case(manifest)
+        errors = tk.validate_contract(manifest, self.root)
+        self.assertTrue(any("machine_gate.exit_codes: expected object" in error for error in errors))
+
+    def test_duplicate_case_id_with_error_case_is_rejected(self):
+        manifest = copy.deepcopy(self.manifest)
+        self.add_error_case(manifest, id="positive-basic")
+        errors = tk.validate_contract(manifest, self.root)
+        self.assertTrue(any("duplicate case id" in error for error in errors))
+
+
+class ErrorScaffoldTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.base = Path(self.temp.name)
+
+    def test_scaffold_includes_error_case_template(self):
+        target = self.base / "starter"
+        code, _, err = run_cli(
+            "scaffold", str(target), "--kit", "demo-kit", "--domain", "demo-domain",
+            "--title", "Demo transfer kit",
+        )
+        self.assertEqual(code, 0, err)
+        self.assertTrue((target / "fixtures" / "error").is_dir())
+        manifest = json.loads((target / "transfer-kit.json").read_text(encoding="utf-8"))
+        error_cases = [case for case in manifest["machine_gate"]["cases"] if case["kind"] == "error"]
+        self.assertEqual(len(error_cases), 1)
+        self.assertEqual(error_cases[0]["id"], "error-basic")
+        self.assertEqual(error_cases[0]["expect_exit"], 2)
+        code, out, _ = run_cli("validate", str(target))
+        self.assertEqual(code, 1)
+        for structural_error in ("does not exist", "unknown field", "missing required field"):
+            self.assertNotIn(structural_error, out)
+
+
 if __name__ == "__main__":
     unittest.main()
