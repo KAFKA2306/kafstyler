@@ -46,6 +46,7 @@ description: "MISSIONから仕事を自律選定し実装・制作・公開ま�
 
 - Orca：[操作契約](../../COMMANDS.md#orcaの操作契約) に従い、既存Workspace・checkoutと受付・監督経路を使う。
 - Codex、Antigravity、公式Skill、tj-loop、agent-sessions：起動・再開・監督は [エージェント実行契約](../../COMMANDS.md#エージェント連携)。既存セッションIDを保持し別の仕組みを重ねない。
+- Orcaのローカル利用量・日別ベースライン・差分確認は `uv run --offline --no-project --python 3.12 python skills/autocatalyze/scripts/orca_usage_audit.py --day YYYY-MM-DD --compact` を使う。初回は `--save-baseline PATH`、比較時は同じ日付で `--before PATH` を付ける。欠測をゼロにせず、同じ実行IDを重複加算しない。
 - [知識取り込み・保守](../../COMMANDS.md#知識とデータ)、[開発・配布](../../COMMANDS.md#開発実行運用)、[制作・公開](../../COMMANDS.md#制作公開分析)。
 
 返すものは利用者が得た成果と参照先、何が分かったか、次に価値を生む一手、必要な障害・再開条件。
