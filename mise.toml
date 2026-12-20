@@ -4,6 +4,7 @@ uv = "0.13.10"
 
 [env]
 UV_MANAGED_PYTHON = "true"
+PYTHONDONTWRITEBYTECODE = "1"
 KAFSTYLER_VAULT_PACKAGE = "knowledge-compiler[extract] @ git+https://github.com/GoogleCloudPlatform/knowledge-compiler.git@52e0f4bd2a01f2dec55c380d9ed4b42d38ace7fe"
 
 [tasks.model-select]
@@ -67,7 +68,22 @@ run = "uv run --no-project --python 3.12 skills/autocatalyze/scripts/orca-prefli
 [tasks.handoff]
 description = "Pass one approved work item to an available coding CLI"
 raw_args = true
-run = "uv run --no-project --python 3.12 skills/autocatalyze/scripts/orca-preflight.py handoff"
+run = "uv run --no-project --python 3.12 python -B skills/autocatalyze/scripts/orca-preflight.py handoff"
+
+[tasks.doctor]
+description = "Run 0-token Kafstyler and agent-runtime hygiene check"
+raw_args = true
+run = "uv run --no-project --python 3.12 python -B skills/autocatalyze/scripts/orca-preflight.py doctor"
+
+[tasks.consolidate-precheck]
+description = "0-token SHA-256 unchanged-skip precheck for memory consolidation"
+raw_args = true
+run = "uv run --no-project --python 3.12 python -B skills/autocatalyze/scripts/orca-preflight.py consolidate-precheck"
+
+[tasks.usage-audit]
+description = "Aggregate local Codex, Claude, OpenCode DB/log, and Orca usage telemetry"
+raw_args = true
+run = "uv run --no-project --python 3.12 python -B skills/autocatalyze/scripts/orca_usage_audit.py"
 
 [tasks.comfy-submit]
 description = "Submit an API-format workflow to an authorized ComfyUI endpoint"
@@ -133,4 +149,4 @@ run = "uv run --no-project --python 3.12 scripts/transfer_kit.py"
 [tasks.skills-export]
 description = "Generate portable Agent Skills and Gemini Apps ZIPs into a new directory"
 raw_args = true
-run = "uv run --no-project skills/canonicalize/scripts/export-skills.py"
+run = "uv run --no-project --python 3.12 python -B skills/canonicalize/scripts/export-skills.py"

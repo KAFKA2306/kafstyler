@@ -126,5 +126,74 @@ class GateTests(RepoCase):
                 preflight._run_verifications(["verify"], str(self.repo))
 
 
+class DoctorAndRecoveryTests(RepoCase):
+    def test_classify_error_policies(self):
+        self.assertTrue(preflight.classify_error_signal("ECONNRESET")["retryable"])
+        self.assertEqual(preflight.classify_error_signal("ECONNRESET")["max_retries"], 2)
+        self.assertEqual(preflight.classify_error_signal("HTTP 429 rate limit")["max_retries"], 0)
+        self.assertEqual(preflight.classify_error_signal("No audited ZDR providers")["exit_code"], 2)
+        self.assertEqual(preflight.classify_error_signal("Pending SSE event exceeded")["exit_code"], 2)
+        self.assertEqual(preflight.classify_error_signal("MSYS Program Files/Git/v1")["error_class"], "cli_path_mangling")
+        self.assertEqual(preflight.classify_error_signal("__pycache__")["error_class"], "dirty_generated_cache")
+        self.assertEqual(preflight.classify_error_signal("WindowsApps\\python.exe")["error_class"], "stub_runtime")
+        self.assertEqual(preflight.classify_error_signal("CAPTCHA required")["error_class"], "true_human_gate")
+
+    def test_doctor_lints_config_without_printing_secrets(self):
+        cfg = self.repo / "opencode.json"
+        cfg.write_text(json.dumps({
+            "providers": {
+                "vercel": {"settings": {"encoding": "json"}, "apiKey": "TOP_SECRET_VALUE", "type": "openai-compatible"}
+            },
+            "compaction": {"auto": True},
+        }), encoding="utf-8")
+        log = self.repo / "opencode.log"
+        log.write_text("2099-01-01T00:00:00Z ERROR No audited ZDR providers\n", encoding="utf-8")
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            rc = preflight.doctor_main([
+                "--repo", str(self.repo),
+                "--opencode-config", str(cfg),
+                "--opencode-log", str(log),
+                "--plugin-mirror", str(self.repo / "no-mirror"),
+                "--sync-state", str(self.repo / "no-state.json"),
+            ])
+        self.assertEqual(rc, 2)
+        text = out.getvalue()
+        self.assertNotIn("TOP_SECRET_VALUE", text)
+        data = json.loads(text)
+        self.assertEqual(data["checks"]["opencode_config"]["status"], "warn")
+        self.assertEqual(data["checks"]["opencode_log"]["counts"]["zdr_unavailable"], 1)
+
+    def test_consolidate_precheck_changed_noop_and_missing(self):
+        mem = self.repo / "memory"
+        mem.mkdir()
+        (mem / "a.md").write_text("hello", encoding="utf-8")
+        state = Path(self.temp.name) / "state.json"
+
+        out1 = io.StringIO()
+        with contextlib.redirect_stdout(out1):
+            rc1 = preflight.consolidate_precheck_main(["--input", str(mem), "--state-file", str(state), "--commit-state"])
+        self.assertEqual(rc1, 0)
+        self.assertEqual(json.loads(out1.getvalue())["status"], "changed")
+
+        out2 = io.StringIO()
+        with contextlib.redirect_stdout(out2):
+            rc2 = preflight.consolidate_precheck_main(["--input", str(mem), "--state-file", str(state)])
+        self.assertEqual(rc2, 1)
+        self.assertEqual(json.loads(out2.getvalue())["status"], "noop")
+
+        (mem / "a.md").write_text("updated", encoding="utf-8")
+        out3 = io.StringIO()
+        with contextlib.redirect_stdout(out3):
+            rc3 = preflight.consolidate_precheck_main(["--input", str(mem), "--state-file", str(state)])
+        self.assertEqual(rc3, 0)
+        self.assertEqual(json.loads(out3.getvalue())["delta"]["modified"], ["memory/a.md"])
+
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            rc4 = preflight.consolidate_precheck_main(["--input", str(self.repo / "missing"), "--state-file", str(state)])
+        self.assertEqual(rc4, 2)
+
+
 if __name__ == "__main__":
     unittest.main()

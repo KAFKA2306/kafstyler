@@ -6,9 +6,11 @@ from __future__ import annotations
 import argparse
 from collections import defaultdict
 from datetime import datetime, timedelta, timezone
+import html
 import json
 import os
 from pathlib import Path
+import re
 import sqlite3
 import sys
 
@@ -28,6 +30,278 @@ def _day(timestamp: str) -> str:
     if value.tzinfo is None:
         value = value.replace(tzinfo=timezone.utc)
     return value.astimezone(JST).date().isoformat()
+
+
+def _day_ms(ms: int | float) -> str:
+    return datetime.fromtimestamp(ms / 1000, timezone.utc).astimezone(JST).date().isoformat()
+
+
+def _canonical_dir(raw: str | None) -> str:
+    if not raw:
+        return ""
+    normalized = raw.replace("/", "\\").rstrip("\\")
+    if len(normalized) >= 2 and normalized[1] == ":":
+        return normalized.lower()
+    return raw.rstrip("/")
+
+
+def _resolve_model(value) -> str | None:
+    if isinstance(value, str) and value.strip():
+        return value.strip()
+    if isinstance(value, dict):
+        model_id = value.get("id") or value.get("modelID")
+        provider = value.get("providerID") or value.get("provider")
+        if model_id and provider:
+            return f"{provider}/{model_id}"
+        if model_id:
+            return str(model_id)
+    return None
+
+
+def _open_sqlite_ro(path: Path) -> sqlite3.Connection:
+    return sqlite3.connect(f"file:{path.resolve().as_posix()}?mode=ro", uri=True, timeout=5)
+
+
+def opencode_db_usage(path: Path) -> tuple[dict, dict, dict]:
+    """Read-only per-message OpenCode SQLite aggregation without saving prompts or tool output."""
+    if not path.is_file():
+        return {}, {}, {"available": False, "path": str(path), "sessions": 0, "messages": 0, "tool_calls": 0}
+    daily = defaultdict(lambda: {
+        "messages": 0,
+        "input_tokens": 0,
+        "cached_input_tokens": 0,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 0,
+        "reasoning_output_tokens": 0,
+        "total_tokens": 0,
+        "cache_hit_ratio": None,
+        "tool_calls": 0,
+        "tool_errors": 0,
+        "tools": {},
+    })
+    sessions: dict[str, dict] = {}
+    tool_totals: dict[str, dict[str, int]] = {}
+    msg_count = 0
+    tool_count = 0
+    tool_errors = 0
+    con = _open_sqlite_ro(path)
+    try:
+        tables = {r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()}
+        if "session_v2" in tables:
+            for sid, directory, model_raw, outcome in con.execute(
+                "SELECT id, directory, model, idle_outcome FROM session_v2"
+            ).fetchall():
+                model_obj = None
+                if isinstance(model_raw, str) and model_raw.startswith("{"):
+                    try:
+                        model_obj = json.loads(model_raw)
+                    except json.JSONDecodeError:
+                        model_obj = model_raw
+                else:
+                    model_obj = model_raw
+                sessions[sid] = {
+                    "session_id": sid,
+                    "directory": _canonical_dir(directory),
+                    "model": _resolve_model(model_obj),
+                    "outcome": outcome,
+                    "messages": 0,
+                    "input_tokens": 0,
+                    "cached_input_tokens": 0,
+                    "cache_write_input_tokens": 0,
+                    "output_tokens": 0,
+                    "reasoning_output_tokens": 0,
+                    "total_tokens": 0,
+                }
+        if "session_message" in tables:
+            for sid, time_created, data_raw in con.execute(
+                "SELECT session_id, time_created, data FROM session_message WHERE time_created IS NOT NULL AND data IS NOT NULL"
+            ).fetchall():
+                try:
+                    data = json.loads(data_raw)
+                except (TypeError, json.JSONDecodeError):
+                    continue
+                tokens = data.get("tokens") if isinstance(data, dict) else None
+                if not isinstance(tokens, dict):
+                    continue
+                raw_in = int(tokens.get("input") or 0)
+                raw_out = int(tokens.get("output") or 0)
+                raw_reason = int(tokens.get("reasoning") or 0)
+                cache = tokens.get("cache") if isinstance(tokens.get("cache"), dict) else {}
+                c_read = int(cache.get("read") or 0)
+                c_write = int(cache.get("write") or 0)
+                total_tok = raw_in + c_read + c_write + raw_out + raw_reason
+                day = _day_ms(time_created)
+                row = daily[day]
+                row["messages"] += 1
+                row["input_tokens"] += raw_in
+                row["cached_input_tokens"] += c_read
+                row["cache_write_input_tokens"] += c_write
+                row["output_tokens"] += raw_out
+                row["reasoning_output_tokens"] += raw_reason
+                row["total_tokens"] += total_tok
+                msg_count += 1
+                sess = sessions.setdefault(sid, {
+                    "session_id": sid, "directory": "", "model": None, "outcome": None,
+                    "messages": 0, "input_tokens": 0, "cached_input_tokens": 0,
+                    "cache_write_input_tokens": 0, "output_tokens": 0,
+                    "reasoning_output_tokens": 0, "total_tokens": 0,
+                })
+                sess["messages"] += 1
+                sess["input_tokens"] += raw_in
+                sess["cached_input_tokens"] += c_read
+                sess["cache_write_input_tokens"] += c_write
+                sess["output_tokens"] += raw_out
+                sess["reasoning_output_tokens"] += raw_reason
+                sess["total_tokens"] += total_tok
+                if not sess["model"]:
+                    sess["model"] = _resolve_model(data.get("model"))
+        if "session_part" in tables:
+            for time_created, data_raw in con.execute(
+                "SELECT time_created, data FROM session_part WHERE type='tool' AND time_created IS NOT NULL AND data IS NOT NULL"
+            ).fetchall():
+                try:
+                    data = json.loads(data_raw)
+                except (TypeError, json.JSONDecodeError):
+                    continue
+                if not isinstance(data, dict):
+                    continue
+                name = str(data.get("name") or data.get("tool") or "unknown")
+                state = data.get("state") if isinstance(data.get("state"), dict) else {}
+                is_err = state.get("status") == "error"
+                day = _day_ms(time_created)
+                drow = daily[day]
+                drow["tool_calls"] += 1
+                trow = drow["tools"].setdefault(name, {"calls": 0, "errors": 0})
+                trow["calls"] += 1
+                g = tool_totals.setdefault(name, {"calls": 0, "errors": 0})
+                g["calls"] += 1
+                tool_count += 1
+                if is_err:
+                    drow["tool_errors"] += 1
+                    trow["errors"] += 1
+                    g["errors"] += 1
+                    tool_errors += 1
+    finally:
+        con.close()
+
+    for row in daily.values():
+        denom = row["input_tokens"] + row["cached_input_tokens"]
+        row["cache_hit_ratio"] = round(row["cached_input_tokens"] / denom, 4) if denom > 0 else None
+    for sess in sessions.values():
+        denom = sess["input_tokens"] + sess["cached_input_tokens"]
+        sess["cache_hit_ratio"] = round(sess["cached_input_tokens"] / denom, 4) if denom > 0 else None
+
+    check = {
+        "available": True,
+        "path": str(path),
+        "sessions": len(sessions),
+        "messages": msg_count,
+        "tool_calls": tool_count,
+        "tool_errors": tool_errors,
+        "tools": tool_totals,
+        "cache_formula": "cache_read / (input + cache_read); input is uncached in opencode.db",
+    }
+    return dict(sorted(daily.items())), {"sessions": list(sessions.values())}, check
+
+
+_LOG_TS_RE = re.compile(r"\b(\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:\.\d+)?Z?)\b")
+_LOG_BUCKETS = (
+    ("zdr_unavailable", re.compile(r"No audited ZDR providers|zdr.*unavailable", re.I)),
+    ("sse_event_too_large", re.compile(r"Pending SSE event exceeded|SSE.*exceed", re.I)),
+    ("cli_path_or_usage_error", re.compile(r"Program Files/Git/|MSYS|unknown option|usage:", re.I)),
+    ("rate_limit", re.compile(r"\b429\b|rate.?limit|quota.?exhaust", re.I)),
+    ("econnreset_or_net", re.compile(r"ECONNRESET|ETIMEDOUT|ENOTFOUND|socket hang up|fetch failed|50[234]\b", re.I)),
+)
+
+
+def opencode_log_errors(path: Path, *, since_hours: int | None = None) -> dict:
+    """Classify ERROR/WARN lines from opencode.log into deterministic buckets without storing raw lines."""
+    if not path.is_file():
+        return {"available": False, "path": str(path), "total": 0, "buckets": {}}
+    cutoff = None
+    if since_hours is not None:
+        cutoff = datetime.now(timezone.utc) - timedelta(hours=since_hours)
+    buckets = {name: 0 for name, _ in _LOG_BUCKETS}
+    buckets["other"] = 0
+    total = 0
+    earliest = None
+    latest = None
+    with path.open(encoding="utf-8", errors="replace") as source:
+        for line in source:
+            if "ERROR" not in line and "WARN" not in line:
+                continue
+            ts_match = _LOG_TS_RE.search(line)
+            ts_str = ts_match.group(1) if ts_match else None
+            if cutoff is not None and ts_str:
+                try:
+                    dt = datetime.fromisoformat(ts_str.replace(" ", "T").replace("Z", "+00:00"))
+                    if dt.tzinfo is None:
+                        dt = dt.replace(tzinfo=timezone.utc)
+                    if dt < cutoff:
+                        continue
+                except ValueError:
+                    pass
+            if ts_str:
+                earliest = ts_str if earliest is None or ts_str < earliest else earliest
+                latest = ts_str if latest is None or ts_str > latest else latest
+            matched = False
+            for name, pattern in _LOG_BUCKETS:
+                if pattern.search(line):
+                    buckets[name] += 1
+                    matched = True
+                    break
+            if not matched:
+                buckets["other"] += 1
+            total += 1
+    return {
+        "available": True,
+        "path": str(path),
+        "total": total,
+        "buckets": {k: v for k, v in buckets.items() if v > 0},
+        "window": {"earliest": earliest, "latest": latest},
+    }
+
+
+def tool_output_stats(path: Path) -> dict:
+    """Scan tool-output directory metadata only; never read file contents."""
+    if not path.is_dir():
+        return {"available": False, "path": str(path), "file_count": 0, "total_bytes": 0, "max_bytes": 0, "over_50kb_count": 0}
+    count = 0
+    total_bytes = 0
+    max_bytes = 0
+    over_50kb = 0
+    threshold = 50 * 1024
+    for entry in path.rglob("*"):
+        if not entry.is_file():
+            continue
+        try:
+            size = entry.stat().st_size
+        except OSError:
+            continue
+        count += 1
+        total_bytes += size
+        if size > max_bytes:
+            max_bytes = size
+        if size > threshold:
+            over_50kb += 1
+    return {
+        "available": True,
+        "path": str(path),
+        "file_count": count,
+        "total_bytes": total_bytes,
+        "max_bytes": max_bytes,
+        "over_50kb_count": over_50kb,
+    }
+
+
+def pi_probe(path: Path) -> dict:
+    """Report presence of ~/.pi/agent without guessing token schema."""
+    return {
+        "available": path.exists(),
+        "path": str(path),
+        "schema": "unsupported",
+        "tokens": "missing",
+    }
 
 
 def codex_usage(paths: list[Path]) -> tuple[dict, dict]:
@@ -245,20 +519,55 @@ def bot_work(path: Path) -> tuple[dict, dict]:
     return dict(sorted(result.items())), {"available": True, "rows": len(rows), "tokens": "missing from schema"}
 
 
-def aggregate(codex_paths: list[Path], orca_path: Path, bot_db: Path, quota_path: Path | None = None, claude_paths: list[Path] | None = None) -> dict:
+def aggregate(
+    codex_paths: list[Path],
+    orca_path: Path,
+    bot_db: Path,
+    quota_path: Path | None = None,
+    claude_paths: list[Path] | None = None,
+    opencode_db: Path | None = None,
+    opencode_log: Path | None = None,
+    opencode_tool_output: Path | None = None,
+    pi_root: Path | None = None,
+) -> dict:
     codex, codex_missing = codex_usage(codex_paths)
     claude, claude_check = claude_usage(claude_paths or [])
     orca, orca_check = orca_usage(orca_path)
     bots, bot_check = bot_work(bot_db)
     quota, quota_check = quota_readings(quota_path) if quota_path else ({}, {"available": False, "points": 0})
-    days = sorted(set(codex) | set(claude) | set(orca) | set(bots) | set(quota))
+    oc_daily, oc_meta, oc_check = opencode_db_usage(opencode_db) if opencode_db else ({}, {}, {"available": False})
+    oc_log = opencode_log_errors(opencode_log) if opencode_log else {"available": False, "total": 0, "buckets": {}}
+    oc_out = tool_output_stats(opencode_tool_output) if opencode_tool_output else {"available": False, "file_count": 0, "total_bytes": 0, "max_bytes": 0, "over_50kb_count": 0}
+    pi = pi_probe(pi_root) if pi_root else {"available": False, "schema": "unsupported", "tokens": "missing"}
+    days = sorted(set(codex) | set(claude) | set(orca) | set(bots) | set(quota) | set(oc_daily))
     return {
         "timezone": "Asia/Tokyo",
-        "method": "Codex token_count uses final cumulative usage once per session ID; Claude totals sum input, cache-read, cache-create, and output fields per unique message ID; Orca aggregates have no run ID and are summed by row; cached input is a subset of input; bot-work rows contain no token usage.",
-        "unavailable_metrics": ["communication bytes", "per-bot token usage from bot-work", "token usage for providers absent from Codex, Claude, and Orca usage sources"],
-        "daily": {day: {"codex": codex.get(day, {"runs": 0, "tokens": "missing"}), "claude": claude.get(day, {"events": 0, "tokens": "missing"}), "orca": orca.get(day, {"rows": 0, "tokens": "missing"}), "bot_work": bots.get(day, {"work_items": 0, "tokens": "missing"}), "quota_readings": quota.get(day, {})} for day in days},
+        "method": "Codex token_count uses final cumulative usage once per session ID; Claude totals sum input, cache-read, cache-create, and output fields per unique message ID; OpenCode DB aggregates per-message tokens by JST message timestamp with cache_hit_ratio = cache_read / (input + cache_read); Orca aggregates have no run ID and are summed by row; bot-work rows contain no token usage.",
+        "unavailable_metrics": ["communication bytes", "per-bot token usage from bot-work", "token usage for providers absent from Codex, Claude, OpenCode DB, and Orca usage sources"],
+        "daily": {
+            day: {
+                "codex": codex.get(day, {"runs": 0, "tokens": "missing"}),
+                "claude": claude.get(day, {"events": 0, "tokens": "missing"}),
+                "opencode_db": oc_daily.get(day, {"messages": 0, "tokens": "missing"}),
+                "orca": orca.get(day, {"rows": 0, "tokens": "missing"}),
+                "bot_work": bots.get(day, {"work_items": 0, "tokens": "missing"}),
+                "quota_readings": quota.get(day, {}),
+            }
+            for day in days
+        },
         "duplicate_candidates": {day: orca.get(day, {}).get("duplicate_candidates", []) for day in days if orca.get(day, {}).get("duplicate_candidates")},
-        "source_checks": {"codex": codex_missing, "claude": claude_check, "orca_total_formula": orca_check, "bot_work": bot_check, "quota_readings": quota_check},
+        "opencode_sessions_count": len(oc_meta.get("sessions", [])),
+        "opencode_log": oc_log,
+        "opencode_tool_output": oc_out,
+        "pi_agent": pi,
+        "source_checks": {
+            "codex": codex_missing,
+            "claude": claude_check,
+            "opencode_db": oc_check,
+            "orca_total_formula": orca_check,
+            "bot_work": bot_check,
+            "quota_readings": quota_check,
+        },
     }
 
 
@@ -333,6 +642,16 @@ def compact_report(report: dict) -> dict:
             anomalies.extend({"kind": "duplicate_candidate", **item} for item in orca["duplicate_candidates"])
         if orca_checks.get("available") and orca_checks["rows"] != orca_checks["total_equals_input_plus_output_plus_reasoning"]:
             anomalies.append({"kind": "orca_total_formula_mismatch", "rows": orca_checks["rows"], "matching_rows": orca_checks["total_equals_input_plus_output_plus_reasoning"]})
+        oc_day = sources.get("opencode_db", {"tokens": "missing"})
+        if isinstance(oc_day.get("total_tokens"), int) and isinstance(orca.get("total_tokens"), int):
+            delta = orca["total_tokens"] - oc_day["total_tokens"]
+            if delta != 0:
+                anomalies.append({
+                    "kind": "orca_aggregate_vs_opencode_db_delta",
+                    "orca_total_tokens": orca["total_tokens"],
+                    "opencode_db_total_tokens": oc_day["total_tokens"],
+                    "delta_tokens": delta,
+                })
         bot = sources["bot_work"]
         if bot.get("tokens") == "missing":
             missing.append("bot-work token usage")
@@ -342,38 +661,119 @@ def compact_report(report: dict) -> dict:
         days[day] = {
             "codex": {key: codex[key] for key in ("runs", *METRICS, "missing_metrics") if key in codex},
             "claude": {key: claude[key] for key in ("events", *METRICS, "missing_metrics") if key in claude},
+            "opencode_db": oc_day,
             "orca": {key: orca[key] for key in ("rows", "events", *METRICS, "missing_metrics", "estimated_cost_usd", "providers") if key in orca},
             "bot_work": {"work_items": bot.get("work_items", 0), "by_bot_id": bot.get("by_bot_id", {})},
             "quota_readings": quota,
             "missing": missing,
             "anomalies": anomalies,
         }
-    compact = {"timezone": report["timezone"], "daily": days}
+    compact = {
+        "timezone": report["timezone"],
+        "daily": days,
+        "opencode_log": report.get("opencode_log", {}),
+        "opencode_tool_output": report.get("opencode_tool_output", {}),
+        "pi_agent": report.get("pi_agent", {}),
+    }
     if "comparison" in report:
         compact["comparison"] = report["comparison"]
     return compact
+
+
+def render_html_snapshot(report: dict) -> str:
+    """Render a standalone single-file HTML snapshot with all dynamic values escaped."""
+    esc = lambda v: html.escape(str(v), quote=True)
+    rows_html = []
+    for day, sources in sorted(report.get("daily", {}).items()):
+        oc = sources.get("opencode_db", {})
+        orca = sources.get("orca", {})
+        oc_tot = oc.get("total_tokens", "—")
+        orca_tot = orca.get("total_tokens", "—")
+        delta = (orca_tot - oc_tot) if isinstance(orca_tot, int) and isinstance(oc_tot, int) else "—"
+        ratio = oc.get("cache_hit_ratio")
+        ratio_str = f"{ratio * 100:.1f}%" if isinstance(ratio, (int, float)) else "—"
+        tcalls = oc.get("tool_calls", 0)
+        terrs = oc.get("tool_errors", 0)
+        rows_html.append(
+            f"<tr><td>{esc(day)}</td><td>{esc(oc_tot)}</td><td>{esc(orca_tot)}</td>"
+            f"<td>{esc(delta)}</td><td>{esc(ratio_str)}</td><td>{esc(tcalls)} ({esc(terrs)} err)</td></tr>"
+        )
+    oc_log = report.get("opencode_log", {})
+    log_items = "".join(
+        f"<li><strong>{esc(k)}</strong>: {esc(v)}</li>"
+        for k, v in sorted(oc_log.get("buckets", {}).items())
+    ) or "<li>No ERROR/WARN lines</li>"
+    out = report.get("opencode_tool_output", {})
+    pi = report.get("pi_agent", {})
+    missing = "".join(f"<li>{esc(m)}</li>" for m in report.get("unavailable_metrics", []))
+    return f"""<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Kafstyler Usage Audit Snapshot</title>
+<style>
+:root {{ color-scheme: light dark; --bg:#fff; --fg:#18181b; --muted:#52525b; --card:#f4f4f5; --border:#d4d4d8; }}
+@media (prefers-color-scheme: dark) {{ :root {{ --bg:#09090b; --fg:#f4f4f5; --muted:#a1a1aa; --card:#18181b; --border:#27272a; }} }}
+body {{ font-family: system-ui, sans-serif; background: var(--bg); color: var(--fg); margin: 24px auto; max-width: 960px; padding: 0 16px; line-height: 1.5; }}
+h1, h2 {{ margin: 0 0 12px; }}
+.card {{ background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 16px; margin: 16px 0; }}
+table {{ width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }}
+th, td {{ border-bottom: 1px solid var(--border); padding: 8px; text-align: left; }}
+.muted {{ color: var(--muted); font-size: 0.9em; }}
+</style>
+</head>
+<body>
+<h1>Kafstyler Usage Audit Snapshot</h1>
+<p class="muted">Timezone: {esc(report.get("timezone", "Asia/Tokyo"))}</p>
+<div class="card">
+<h2>Daily Tokens (OpenCode DB vs Orca Aggregate)</h2>
+<table>
+<thead><tr><th>Day</th><th>OpenCode DB</th><th>Orca Aggregate</th><th>Delta</th><th>Cache Hit</th><th>Tools</th></tr></thead>
+<tbody>{"".join(rows_html) or '<tr><td colspan="6">No rows</td></tr>'}</tbody>
+</table>
+</div>
+<div class="card">
+<h2>opencode.log Error Buckets (total: {esc(oc_log.get("total", 0))})</h2>
+<ul>{log_items}</ul>
+</div>
+<div class="card">
+<h2>tool-output Metadata</h2>
+<p>Files: {esc(out.get("file_count", 0))} | Total bytes: {esc(out.get("total_bytes", 0))} | Max bytes: {esc(out.get("max_bytes", 0))} | &gt;50 KB: {esc(out.get("over_50kb_count", 0))}</p>
+</div>
+<div class="card">
+<h2>Missing / Unsupported Telemetry</h2>
+<p>Pi Agent: available={esc(pi.get("available", False))}, schema={esc(pi.get("schema", "unsupported"))}</p>
+<ul>{missing}</ul>
+</div>
+</body>
+</html>
+"""
 
 
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--codex-root", type=Path, action="append", dest="codex_roots", help="Codex sessions root; repeat for additional local roots")
     parser.add_argument("--claude-root", type=Path, action="append", dest="claude_roots", help="Claude project sessions root; repeat for additional local roots")
+    parser.add_argument("--wsl-root", type=Path, help="Optional WSL home root to probe for Codex/Claude sessions (never probed by default)")
     parser.add_argument("--orca-usage", type=Path, default=Path(os.environ.get("APPDATA", "~")) / "orca" / "orca-opencode-usage.json")
     parser.add_argument("--quota-readings", type=Path, default=Path(os.environ.get("APPDATA", "~")) / "orca" / "orca-usage-readings.json")
     parser.add_argument("--bot-work-db", type=Path, default=Path(os.environ.get("APPDATA", "~")) / "orca" / "bot-work.sqlite")
+    parser.add_argument("--opencode-db", type=Path, default=Path.home() / ".local" / "share" / "opencode" / "opencode.db")
+    parser.add_argument("--opencode-log", type=Path, default=Path.home() / ".local" / "share" / "opencode" / "log" / "opencode.log")
+    parser.add_argument("--opencode-tool-output", type=Path, default=Path.home() / ".local" / "share" / "opencode" / "tool-output")
+    parser.add_argument("--pi-root", type=Path, default=Path.home() / ".pi" / "agent")
+    parser.add_argument("--html", type=Path, help="Write a standalone single-file HTML snapshot to this path")
     parser.add_argument("--day", help="Show one JST date, YYYY-MM-DD")
     parser.add_argument("--compact", action="store_true", help="Show per-day totals with missing metrics and anomalies")
     parser.add_argument("--before", type=Path, help="Compare current token totals with a prior JSON report")
     parser.add_argument("--save-baseline", type=Path, help="Save this token-only daily snapshot locally for later --before comparison")
     args = parser.parse_args(argv)
-    codex_roots = args.codex_roots or [
-        Path(os.environ.get("USERPROFILE", "~")) / ".codex" / "sessions",
-        Path(r"\\wsl.localhost\Ubuntu-22.04-LTS-Recovered\home\kafka\.codex\sessions"),
-    ]
-    claude_roots = args.claude_roots or [
-        Path(os.environ.get("USERPROFILE", "~")) / ".claude" / "projects",
-        Path(r"\\wsl.localhost\Ubuntu-22.04-LTS-Recovered\home\kafka\.claude\projects"),
-    ]
+    codex_roots = list(args.codex_roots or [Path(os.environ.get("USERPROFILE", "~")) / ".codex" / "sessions"])
+    claude_roots = list(args.claude_roots or [Path(os.environ.get("USERPROFILE", "~")) / ".claude" / "projects"])
+    if args.wsl_root:
+        codex_roots.append(args.wsl_root / ".codex" / "sessions")
+        claude_roots.append(args.wsl_root / ".claude" / "projects")
     if args.day:
         try:
             selected_day = datetime.strptime(args.day, "%Y-%m-%d")
@@ -389,7 +789,11 @@ def main(argv=None) -> int:
         paths = [path for root in codex_roots if root.exists() for path in root.rglob("*.jsonl")]
     claude_paths = [path for root in claude_roots if root.exists() for path in root.rglob("*.jsonl")]
     try:
-        result = aggregate(paths, args.orca_usage, args.bot_work_db, args.quota_readings, claude_paths)
+        result = aggregate(
+            paths, args.orca_usage, args.bot_work_db, args.quota_readings, claude_paths,
+            opencode_db=args.opencode_db, opencode_log=args.opencode_log,
+            opencode_tool_output=args.opencode_tool_output, pi_root=args.pi_root,
+        )
         if args.before:
             baseline = json.loads(args.before.read_text(encoding="utf-8"))
             result["comparison"] = compare_reports(baseline, result)
@@ -397,8 +801,15 @@ def main(argv=None) -> int:
         print(f"usage-audit: {error}", file=sys.stderr)
         return 2
     if args.day:
-        result["daily"] = {args.day: result["daily"].get(args.day, {"codex": {"tokens": "missing"}, "orca": {"tokens": "missing"}, "bot_work": {"tokens": "missing"}})}
+        result["daily"] = {args.day: result["daily"].get(args.day, {"codex": {"tokens": "missing"}, "opencode_db": {"tokens": "missing"}, "orca": {"tokens": "missing"}, "bot_work": {"tokens": "missing"}})}
         result["duplicate_candidates"] = {args.day: result["duplicate_candidates"][args.day]} if args.day in result["duplicate_candidates"] else {}
+    if args.html:
+        try:
+            args.html.parent.mkdir(parents=True, exist_ok=True)
+            args.html.write_text(render_html_snapshot(result), encoding="utf-8")
+        except OSError as error:
+            print(f"usage-audit: could not write html: {error}", file=sys.stderr)
+            return 2
     compact = compact_report(result) if args.compact else result
     serialized = json.dumps(compact, ensure_ascii=False, separators=(",", ":") if args.compact else None, indent=None if args.compact else 2)
     if args.save_baseline:

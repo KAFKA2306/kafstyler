@@ -2,13 +2,18 @@
 """Read-only Git checkout gate and authorized worker handoff."""
 
 import argparse
+from datetime import datetime, timedelta, timezone
+import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import shlex
 import shutil
 import subprocess
 import sys
+import tempfile
+import time
 
 
 class GitError(ValueError):
@@ -251,10 +256,362 @@ def handoff_main(argv=None) -> int:
         return 2
 
 
+ERROR_POLICIES = {
+    "transient_net": {
+        "retryable": True, "max_retries": 2, "escalate": False, "exit_code": 1, "ms_hint": 2000,
+        "action": "Retry with exponential backoff (up to 2 attempts).",
+    },
+    "rate_limit": {
+        "retryable": False, "max_retries": 0, "escalate": False, "exit_code": 1, "ms_hint": 60000,
+        "action": "Pause and wait for cooldown; do not busy-loop.",
+    },
+    "dirty_generated_cache": {
+        "retryable": True, "max_retries": 1, "escalate": False, "exit_code": 1, "ms_hint": 0,
+        "action": "Re-run with PYTHONDONTWRITEBYTECODE=1 or python -B.",
+    },
+    "stub_runtime": {
+        "retryable": True, "max_retries": 1, "escalate": False, "exit_code": 1, "ms_hint": 0,
+        "action": "Switch to uv run --no-project --managed-python --python 3.12 python -B.",
+    },
+    "cli_path_mangling": {
+        "retryable": True, "max_retries": 1, "escalate": False, "exit_code": 1, "ms_hint": 0,
+        "action": "Re-run with MSYS_NO_PATHCONV=1.",
+    },
+    "zdr_unavailable": {
+        "retryable": False, "max_retries": 0, "escalate": True, "exit_code": 2, "ms_hint": 0,
+        "action": "Stop immediately and escalate; never weaken ZDR policy.",
+    },
+    "sse_event_too_large": {
+        "retryable": False, "max_retries": 0, "escalate": True, "exit_code": 2, "ms_hint": 0,
+        "action": "Stop and compact context; do not blindly retry.",
+    },
+    "missing_prerequisite": {
+        "retryable": False, "max_retries": 0, "escalate": True, "exit_code": 2, "ms_hint": 0,
+        "action": "Fail fast and install or configure the missing tool, path, or env var.",
+    },
+    "provider_misconfig": {
+        "retryable": False, "max_retries": 0, "escalate": True, "exit_code": 2, "ms_hint": 0,
+        "action": "Fail fast; inspect the reported config path and key name only.",
+    },
+    "true_human_gate": {
+        "retryable": False, "max_retries": 0, "escalate": True, "exit_code": 2, "ms_hint": 0,
+        "action": "Stop immediately and request owner action (auth/CAPTCHA/force-push/conflict/scope).",
+    },
+}
+
+_ERROR_PATTERNS = (
+    ("zdr_unavailable", re.compile(r"zdr_unavailable|No audited ZDR providers", re.I)),
+    ("sse_event_too_large", re.compile(r"sse_event_too_large|Pending SSE event exceeded|SSE.*exceed", re.I)),
+    ("true_human_gate", re.compile(r"true_human_gate|CAPTCHA|force[- ]push|non-fast-forward|permission denied|unauthorized", re.I)),
+    ("stub_runtime", re.compile(r"stub_runtime|WindowsApps.*python|System32\\python|Python was not found", re.I)),
+    ("cli_path_mangling", re.compile(r"cli_path_mangling|Program Files/Git/|MSYS_NO_PATHCONV", re.I)),
+    ("dirty_generated_cache", re.compile(r"dirty_generated_cache|__pycache__|\.py[cod]\b", re.I)),
+    ("rate_limit", re.compile(r"rate_limit|\b429\b|quota.?exhaust|too many requests", re.I)),
+    ("transient_net", re.compile(r"transient_net|ECONNRESET|ETIMEDOUT|timeout|socket hang up|50[234]\b", re.I)),
+    ("provider_misconfig", re.compile(r"provider_misconfig|openai-compatible|invalid.*provider|corrupt.*config", re.I)),
+    ("missing_prerequisite", re.compile(r"missing_prerequisite|not found|command not found|does not exist", re.I)),
+)
+
+
+def classify_error_signal(text: str) -> dict:
+    signal = text.strip()
+    if signal in ERROR_POLICIES:
+        return {"error_class": signal, **ERROR_POLICIES[signal]}
+    for error_class, pattern in _ERROR_PATTERNS:
+        if pattern.search(signal):
+            return {"error_class": error_class, **ERROR_POLICIES[error_class]}
+    return {
+        "error_class": "missing_prerequisite",
+        **ERROR_POLICIES["missing_prerequisite"],
+    }
+
+
+def classify_error_main(argv=None) -> int:
+    parser = argparse.ArgumentParser(description="Classify an error signal into a bounded recovery policy.")
+    parser.add_argument("signal", nargs="?", help="Error class or message; reads stdin when omitted")
+    args = parser.parse_args(argv)
+    text = args.signal if args.signal is not None else sys.stdin.read(8192)
+    result = classify_error_signal(text)
+    print(json.dumps(result, ensure_ascii=False))
+    return 0
+
+
+def _is_windows_stub(path_str: str | None) -> bool:
+    if not path_str:
+        return False
+    lower = path_str.replace("/", "\\").lower()
+    return "\\windowsapps\\python" in lower or "\\system32\\python" in lower
+
+
+def _lint_opencode_config(path: Path) -> dict:
+    if not path.is_file():
+        return {"status": "ok", "available": False, "path": str(path), "warnings": [], "errors": []}
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        return {"status": "error", "available": True, "path": str(path), "warnings": [], "errors": [f"invalid JSON: {type(exc).__name__}"]}
+    warnings = []
+    errors = []
+    if not isinstance(data, dict):
+        return {"status": "error", "available": True, "path": str(path), "warnings": [], "errors": ["root must be a JSON object"]}
+    provider_obj = data.get("provider") if isinstance(data.get("provider"), dict) else {}
+    providers_obj = data.get("providers") if isinstance(data.get("providers"), dict) else {}
+    vercel = providers_obj.get("vercel") or provider_obj.get("vercel")
+    encoding = None
+    if isinstance(vercel, dict):
+        settings = vercel.get("settings") if isinstance(vercel.get("settings"), dict) else {}
+        encoding = settings.get("encoding")
+        if vercel.get("npm") == "@ai-sdk/openai-compatible" or vercel.get("type") == "openai-compatible":
+            warnings.append("vercel provider overrides built-in with openai-compatible")
+    compaction = data.get("compaction")
+    compaction_keys = sorted(compaction.keys()) if isinstance(compaction, dict) else None
+    return {
+        "status": "warn" if warnings else "ok",
+        "available": True,
+        "path": str(path),
+        "has_provider": bool(provider_obj or providers_obj),
+        "vercel_encoding": encoding if isinstance(encoding, str) else None,
+        "compaction_keys": compaction_keys,
+        "warnings": warnings,
+        "errors": errors,
+    }
+
+
+def _scan_opencode_log(path: Path, since_hours: int) -> dict:
+    if not path.is_file():
+        return {"status": "ok", "available": False, "path": str(path), "counts": {}}
+    cutoff = datetime.now(timezone.utc) - timedelta(hours=since_hours)
+    ts_re = re.compile(r"\b(\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:\.\d+)?Z?)\b")
+    patterns = (
+        ("zdr_unavailable", re.compile(r"No audited ZDR providers|zdr.*unavailable", re.I)),
+        ("sse_event_too_large", re.compile(r"Pending SSE event exceeded|SSE.*exceed", re.I)),
+        ("cli_path_or_usage_error", re.compile(r"Program Files/Git/|MSYS|unknown option|usage:", re.I)),
+    )
+    counts = {name: 0 for name, _ in patterns}
+    with path.open(encoding="utf-8", errors="replace") as source:
+        for line in source:
+            if "ERROR" not in line and "WARN" not in line:
+                continue
+            m = ts_re.search(line)
+            if m:
+                try:
+                    dt = datetime.fromisoformat(m.group(1).replace(" ", "T").replace("Z", "+00:00"))
+                    if dt.tzinfo is None:
+                        dt = dt.replace(tzinfo=timezone.utc)
+                    if dt < cutoff:
+                        continue
+                except ValueError:
+                    pass
+            for name, pat in patterns:
+                if pat.search(line):
+                    counts[name] += 1
+                    break
+    nonzero = {k: v for k, v in counts.items() if v > 0}
+    status = "error" if nonzero.get("zdr_unavailable") else ("warn" if nonzero else "ok")
+    return {"status": status, "available": True, "path": str(path), "since_hours": since_hours, "counts": nonzero}
+
+
+def _check_checkout_hygiene(repo: Path, *, fetch: bool = False) -> dict:
+    if not (repo / ".git").exists():
+        return {"status": "warn", "available": False, "path": str(repo), "reason": "not a git checkout"}
+    if fetch:
+        try:
+            git(repo, "fetch", "--no-tags", "--quiet", "origin", "refs/heads/main", timeout=15)
+        except (GitError, subprocess.TimeoutExpired):
+            pass
+    head = git(repo, "rev-parse", "HEAD")
+    behind_ahead = None
+    try:
+        counts = git(repo, "rev-list", "--left-right", "--count", "HEAD...origin/main")
+        parts = counts.split()
+        if len(parts) == 2:
+            behind_ahead = {"ahead": int(parts[0]), "behind": int(parts[1])}
+    except GitError:
+        pass
+    porcelain = git(repo, "status", "--porcelain", "-uall")
+    cache_files = 0
+    real_dirty = []
+    for line in porcelain.splitlines():
+        if not line:
+            continue
+        rel = line[3:].strip()
+        if "__pycache__" in rel or rel.endswith((".pyc", ".pyo", ".pyd")):
+            cache_files += 1
+        else:
+            real_dirty.append(rel)
+    status = "warn" if (real_dirty or cache_files or (behind_ahead and behind_ahead["behind"] > 0)) else "ok"
+    return {
+        "status": status,
+        "available": True,
+        "path": str(repo),
+        "head": head,
+        "origin_main": behind_ahead,
+        "dirty_files": len(real_dirty),
+        "cache_files": cache_files,
+    }
+
+
+def _check_plugin_mirror(mirror_dir: Path, sync_state: Path | None) -> dict:
+    result: dict = {"status": "ok", "available": mirror_dir.exists(), "path": str(mirror_dir)}
+    if sync_state and sync_state.is_file():
+        try:
+            state = json.loads(sync_state.read_text(encoding="utf-8"))
+            if isinstance(state, dict):
+                result["sync_status"] = state.get("status")
+                result["last_sha"] = state.get("sha") or state.get("head")
+        except (OSError, json.JSONDecodeError):
+            result["status"] = "warn"
+            result["sync_status"] = "corrupt"
+    return result
+
+
+def doctor_main(argv=None) -> int:
+    start = time.monotonic()
+    parser = argparse.ArgumentParser(description="0-token Kafstyler and agent-runtime hygiene check.")
+    parser.add_argument("--repo", type=Path, default=Path.cwd())
+    parser.add_argument("--opencode-config", type=Path, default=Path.home() / ".config" / "opencode" / "opencode.json")
+    parser.add_argument("--opencode-log", type=Path, default=Path.home() / ".local" / "share" / "opencode" / "log" / "opencode.log")
+    parser.add_argument("--plugin-mirror", type=Path, default=Path.home() / ".gemini" / "config" / "plugins" / "kafstyler")
+    parser.add_argument("--sync-state", type=Path, default=Path.home() / ".codex" / "skills" / "kafstyler" / "sync-state.json")
+    parser.add_argument("--since-hours", type=int, default=24)
+    parser.add_argument("--fetch", action="store_true")
+    parser.add_argument("--strict", action="store_true", help="Treat dirty upstream checkout as blocking error (exit 2)")
+    args = parser.parse_args(argv)
+
+    py_which = shutil.which("python")
+    uv_which = shutil.which("uv")
+    py_stub = _is_windows_stub(py_which)
+    runtime_check = {
+        "status": "error" if (py_stub and not uv_which) else ("warn" if py_stub else "ok"),
+        "python_on_path": py_which,
+        "python_is_windows_stub": py_stub,
+        "uv_available": bool(uv_which),
+    }
+    checkout_check = _check_checkout_hygiene(args.repo.resolve(), fetch=args.fetch)
+    if args.strict and checkout_check.get("dirty_files", 0) > 0:
+        checkout_check["status"] = "error"
+    config_check = _lint_opencode_config(args.opencode_config)
+    log_check = _scan_opencode_log(args.opencode_log, args.since_hours)
+    mirror_check = _check_plugin_mirror(args.plugin_mirror, args.sync_state)
+
+    checks = {
+        "runtime": runtime_check,
+        "checkout": checkout_check,
+        "opencode_config": config_check,
+        "opencode_log": log_check,
+        "plugin_mirror": mirror_check,
+    }
+    recovery_hints = []
+    if runtime_check["python_is_windows_stub"]:
+        recovery_hints.append(classify_error_signal("stub_runtime"))
+    if checkout_check.get("cache_files", 0) > 0:
+        recovery_hints.append(classify_error_signal("dirty_generated_cache"))
+    if config_check.get("status") == "error":
+        recovery_hints.append(classify_error_signal("provider_misconfig"))
+    if log_check.get("counts", {}).get("zdr_unavailable"):
+        recovery_hints.append(classify_error_signal("zdr_unavailable"))
+    if log_check.get("counts", {}).get("sse_event_too_large"):
+        recovery_hints.append(classify_error_signal("sse_event_too_large"))
+    if log_check.get("counts", {}).get("cli_path_or_usage_error"):
+        recovery_hints.append(classify_error_signal("cli_path_mangling"))
+
+    statuses = [c["status"] for c in checks.values()]
+    overall = "error" if "error" in statuses else ("warn" if "warn" in statuses else "ok")
+    exit_code = 2 if overall == "error" else (1 if overall == "warn" else 0)
+    elapsed_ms = int((time.monotonic() - start) * 1000)
+    print(json.dumps({
+        "status": overall,
+        "elapsed_ms": elapsed_ms,
+        "checks": checks,
+        "recovery_hints": recovery_hints,
+    }, ensure_ascii=False))
+    return exit_code
+
+
+def _fingerprint_inputs(inputs: list[Path]) -> tuple[str, dict[str, str]]:
+    files: dict[str, str] = {}
+    for raw in inputs:
+        target = raw.resolve()
+        if not target.exists():
+            raise FileNotFoundError(f"input does not exist: {raw}")
+        if target.is_file():
+            digest = hashlib.sha256(target.read_bytes()).hexdigest()
+            files[target.as_posix()] = digest
+        elif target.is_dir():
+            for entry in sorted(target.rglob("*")):
+                if not entry.is_file():
+                    continue
+                rel = entry.relative_to(target)
+                if any(part in ("__pycache__", ".git") for part in rel.parts):
+                    continue
+                digest = hashlib.sha256(entry.read_bytes()).hexdigest()
+                files[f"{target.name}/{rel.as_posix()}"] = digest
+        else:
+            raise ValueError(f"unsupported input: {raw}")
+    h = hashlib.sha256()
+    for rel_key in sorted(files):
+        h.update(f"{rel_key}\0{files[rel_key]}\n".encode("utf-8"))
+    return h.hexdigest(), files
+
+
+def consolidate_precheck_main(argv=None) -> int:
+    parser = argparse.ArgumentParser(description="0-token SHA-256 unchanged-skip precheck for memory consolidation.")
+    parser.add_argument("--input", type=Path, action="append", required=True, dest="inputs", help="Input file or directory (repeatable, read-only)")
+    parser.add_argument("--state-file", type=Path, required=True, help="Local state JSON file outside the repo")
+    parser.add_argument("--commit-state", action="store_true", help="Atomically write the new fingerprint to --state-file")
+    args = parser.parse_args(argv)
+    try:
+        fingerprint, current_files = _fingerprint_inputs(args.inputs)
+    except (OSError, ValueError) as exc:
+        print(json.dumps({"status": "error", "reason": str(exc)}, ensure_ascii=False), file=sys.stderr)
+        return 2
+
+    prev_fingerprint = None
+    prev_files: dict[str, str] = {}
+    if args.state_file.is_file():
+        try:
+            saved = json.loads(args.state_file.read_text(encoding="utf-8"))
+            if isinstance(saved, dict):
+                prev_fingerprint = saved.get("fingerprint")
+                if isinstance(saved.get("files"), dict):
+                    prev_files = saved["files"]
+        except (OSError, json.JSONDecodeError):
+            prev_fingerprint = None
+
+    if prev_fingerprint == fingerprint:
+        print(json.dumps({"status": "noop", "reason": "unchanged", "fingerprint": fingerprint, "file_count": len(current_files)}, ensure_ascii=False))
+        return 1
+
+    added = sorted(k for k in current_files if k not in prev_files)
+    removed = sorted(k for k in prev_files if k not in current_files)
+    modified = sorted(k for k in current_files if k in prev_files and current_files[k] != prev_files[k])
+    if args.commit_state:
+        args.state_file.parent.mkdir(parents=True, exist_ok=True)
+        payload = json.dumps({"fingerprint": fingerprint, "files": current_files}, ensure_ascii=False, indent=2) + "\n"
+        with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=args.state_file.parent, delete=False, suffix=".tmp") as tmp:
+            tmp.write(payload)
+            tmp_path = Path(tmp.name)
+        tmp_path.replace(args.state_file)
+    print(json.dumps({
+        "status": "changed",
+        "fingerprint": fingerprint,
+        "file_count": len(current_files),
+        "delta": {"added": added, "modified": modified, "removed": removed},
+        "state_committed": bool(args.commit_state),
+    }, ensure_ascii=False))
+    return 0
+
+
 if __name__ == "__main__":
     command = sys.argv[1:2]
     if command == ["handoff"]:
         sys.exit(handoff_main(sys.argv[2:]))
     if command == ["gate"]:
         sys.exit(gate_main(sys.argv[2:]))
+    if command == ["doctor"]:
+        sys.exit(doctor_main(sys.argv[2:]))
+    if command == ["classify-error"]:
+        sys.exit(classify_error_main(sys.argv[2:]))
+    if command == ["consolidate-precheck"]:
+        sys.exit(consolidate_precheck_main(sys.argv[2:]))
     sys.exit(main(sys.argv[1:]))

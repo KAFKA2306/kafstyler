@@ -211,6 +211,8 @@ Bot HomeはItemの作成・状態・担当変更に使う。現行CLIが示す�
 
 PCのメモリ・電力計測は `mise run pc-opt-sample`（読み取り専用サンプル追記）・`mise run pc-opt-check`（安全な候補判定、差分なしはexit 1）・`mise run pc-opt-summarize -- --days 7`（0トークン集計）を使い、明示時のみ `uv run --no-project --python 3.12 scripts/pc_optimize.py apply` / `rollback --backup-dir DIR` を実行する。
 
+ランタイム衛生・回復分類・差分スキップは `mise run doctor`（0トークン・2秒未満、正常0/警告1/阻害2）・`uv run --no-project --python 3.12 python -B skills/autocatalyze/scripts/orca-preflight.py classify-error <signal>`（上限付き回復方針）・`mise run consolidate-precheck -- --input PATH --state-file FILE [--commit-state]`（不変時exit 1でLLMスキップ、変化時exit 0、入力欠落exit 2）・`mise run usage-audit -- --day YYYY-MM-DD --compact [--html PATH]`（OpenCode DB/log/`tool-output` 読み取り専用集計、`--wsl-root` 明示時のみWSL探索）を使う。`mise run skills-export` は既定で共通文書を同梱せず正本リンクへ書き換え（`--include-common-docs` / `--offline` で同梱）、dirty checkoutはexit 2で拒否する（`--allow-dirty` で解除）。
+
 転用キットは `mise run transfer-kit -- scaffold TARGET --kit SLUG --domain DOMAIN --title TITLE` で雛形を作り、`mise run transfer-kit -- validate KIT_DIR` で `transfer-kit.json` の来歴・機械ゲート（ケースは `kind` が `positive`/`negative`/`error` で、それぞれ `machine_gate.exit_codes` の `pass`/`fail`/`error` 終了コードを `expect_exit` に指定。既定は0/1/2）・人間確認ブリーフ・既存手順の変更/廃止を検証する。`--execute` を付けると機械ゲートを同梱フィクスチャに対して実行して期待終了コードと出力を確認する。契約の正本は [transfer_kit.py](scripts/transfer_kit.py)。
 
 ## 制作・公開・分析

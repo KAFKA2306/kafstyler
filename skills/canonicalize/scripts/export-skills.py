@@ -3,6 +3,8 @@ import argparse
 import posixpath
 import re
 import shutil
+import subprocess
+import sys
 import tempfile
 from pathlib import Path
 from urllib.parse import quote, urlsplit
@@ -34,18 +36,31 @@ def rewrite(text, source, destinations, revision):
     return LINK.sub(replace, text), needs_gemini
 
 
-def bundle(skill, skill_files, destination, gemini, revision):
+def is_dirty_checkout(root: Path) -> bool:
+    """Return True if root is inside a Git checkout with staged, unstaged, or untracked changes."""
+    if not (root / ".git").exists():
+        return False
+    result = subprocess.run(
+        ["git", "-C", str(root), "status", "--porcelain"],
+        capture_output=True, text=True, encoding="utf-8", errors="replace", check=False,
+    )
+    if result.returncode != 0:
+        return False
+    return bool(result.stdout.strip())
+
+
+def bundle(skill, skill_files, destination, gemini, revision, *, include_common_docs=False, root=ROOT):
     own = "skills/" + skill + "/"
     primary = own + "SKILL.md"
-    files = {path: "references/kafstyler/" + path for path in COMMON}
+    files = ({path: "references/kafstyler/" + path for path in COMMON} if include_common_docs else {})
     for path in skill_files:
         name = path.split("/")[1]
         files[path] = "references/kafstyler/skills/" + name + ".md"
     files[primary] = "SKILL.md"
-    for path in sorted((ROOT / own).rglob("*")):
-        if not path.is_file() or path.is_symlink() or any(part.startswith(".") or part == "__pycache__" for part in path.relative_to(ROOT / own).parts):
+    for path in sorted((root / own).rglob("*")):
+        if not path.is_file() or path.is_symlink() or any(part.startswith(".") or part == "__pycache__" for part in path.relative_to(root / own).parts):
             continue
-        relative = path.relative_to(ROOT / own).as_posix()
+        relative = path.relative_to(root / own).as_posix()
         if relative != "scripts/export-skills.py":
             files[own + relative] = relative
 
@@ -53,7 +68,7 @@ def bundle(skill, skill_files, destination, gemini, revision):
     gemini.parent.mkdir(parents=True, exist_ok=True)
     with ZipFile(gemini, "w", compression=ZIP_DEFLATED) as archive:
         for source, target in sorted(files.items(), key=lambda item: item[1]):
-            src, dst = ROOT / source, destination / target
+            src, dst = root / source, destination / target
             dst.parent.mkdir(parents=True, exist_ok=True)
             if source not in documents:
                 shutil.copy2(src, dst)
@@ -62,11 +77,16 @@ def bundle(skill, skill_files, destination, gemini, revision):
             agent_text, needs_gemini = rewrite(original, source, files, revision)
             gemini_text = rewrite(original, source, documents, revision)[0] if needs_gemini else agent_text
             if source == primary:
+                common_note = (
+                    "共通規約と他Skillの本文は references/kafstyler/ に同梱する。"
+                    if include_common_docs
+                    else "他Skillの本文は references/kafstyler/skills/ に同梱し、共通規約は正本リンクを参照する。"
+                )
                 note = (
                     "\n\n## 配布版の実行契約\n\n"
                     "この配布版はKafstylerの正本から生成したスナップショット。"
-                    "共通規約と他Skillの本文は references/kafstyler/ に同梱する。"
-                    "他Skillは登録済みのSkillを優先し、未登録なら同梱本文を参照する。\n\n"
+                    + common_note
+                    + "他Skillは登録済みのSkillを優先し、未登録なら同梱本文を参照する。\n\n"
                 )
                 agent_text += note + (
                     "miseのタスクやリポジトリ相対の実行入口はKafstylerの既存checkoutから実行する。"
@@ -81,33 +101,41 @@ def bundle(skill, skill_files, destination, gemini, revision):
             archive.writestr(target, gemini_text)
 
 
-def main():
+def main(argv=None, root=ROOT):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", required=True, type=Path, help="New output directory outside the checkout")
     parser.add_argument("--revision", help="Full source commit SHA for same-version links in published packages")
-    args = parser.parse_args()
+    parser.add_argument("--include-common-docs", "--offline", action="store_true", dest="include_common_docs",
+                        help="Embed AGENTS.md, MISSION.md, BIBLES.md, and COMMANDS.md into every exported skill")
+    parser.add_argument("--allow-dirty", action="store_true", help="Allow exporting from a dirty Git checkout")
+    args = parser.parse_args(argv)
     if args.revision is not None and not re.fullmatch(r"[a-f0-9]{40}", args.revision):
         parser.error("--revision must be a full lowercase Git commit SHA")
+    if not args.allow_dirty and is_dirty_checkout(root):
+        print("export-skills: checkout is dirty; commit changes or pass --allow-dirty", file=sys.stderr)
+        return 2
     revision = args.revision or "main"
     output = args.output.expanduser().resolve()
-    if output == ROOT or ROOT in output.parents:
+    if output == root or root in output.parents:
         parser.error("Choose an output directory outside the canonical checkout")
     if output.exists() or output.is_symlink():
         parser.error("Output already exists; choose a new directory (no overwrite)")
     output.parent.mkdir(parents=True, exist_ok=True)
-    skill_files = sorted(p.relative_to(ROOT).as_posix() for p in (ROOT / "skills").glob("*/SKILL.md"))
+    skill_files = sorted(p.relative_to(root).as_posix() for p in (root / "skills").glob("*/SKILL.md"))
     if not skill_files:
         raise RuntimeError("No canonical skills found")
     with tempfile.TemporaryDirectory(prefix=".kafstyler-export-", dir=output.parent) as temporary:
         stage = Path(temporary) / "export"
         for path in skill_files:
             name = path.split("/")[1]
-            bundle(name, skill_files, stage / "agents" / "skills" / name, stage / "gemini" / (name + ".zip"), revision)
+            bundle(name, skill_files, stage / "agents" / "skills" / name, stage / "gemini" / (name + ".zip"), revision,
+                   include_common_docs=args.include_common_docs, root=root)
         if output.exists() or output.is_symlink():
             raise FileExistsError(output)
         stage.rename(output)
     print(output)
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

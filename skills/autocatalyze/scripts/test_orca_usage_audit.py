@@ -114,6 +114,77 @@ class UsageAuditTests(unittest.TestCase):
         self.assertIn("duplicate_candidate", [item["kind"] for item in day["anomalies"]])
         self.assertIn("orca_total_formula_mismatch", [item["kind"] for item in day["anomalies"]])
 
+    def test_opencode_db_multiday_casefold_and_readonly(self):
+        db = self.root / "opencode.db"
+        con = sqlite3.connect(db)
+        con.execute("CREATE TABLE session_v2 (id TEXT, directory TEXT, model TEXT, idle_outcome TEXT)")
+        con.execute("CREATE TABLE session_message (session_id TEXT, time_created INTEGER, data TEXT)")
+        con.execute("CREATE TABLE session_part (type TEXT, time_created INTEGER, data TEXT)")
+        con.execute("INSERT INTO session_v2 VALUES (?, ?, ?, ?)", ("s1", "C:/Dev/KaihenFactory", None, "failed"))
+        con.execute("INSERT INTO session_v2 VALUES (?, ?, ?, ?)", ("s2", "c:\\dev\\kaihenfactory", "opencode/m1", "completed"))
+        # 2026-12-19 14:00Z = 2026-12-19 23:00 JST; 2026-12-19 16:00Z = 2026-12-20 01:00 JST
+        ts1 = 1797688800000
+        ts2 = 1797696000000
+        con.execute("INSERT INTO session_message VALUES (?, ?, ?)", ("s1", ts1, json.dumps({
+            "model": {"providerID": "opencode", "id": "m1"},
+            "tokens": {"input": 10, "output": 5, "reasoning": 2, "cache": {"read": 40, "write": 3}},
+        })))
+        con.execute("INSERT INTO session_message VALUES (?, ?, ?)", ("s1", ts2, json.dumps({
+            "tokens": {"input": 20, "output": 10, "reasoning": 0, "cache": {"read": 80, "write": 0}},
+        })))
+        con.execute("INSERT INTO session_part VALUES (?, ?, ?)", ("tool", ts2, json.dumps({
+            "name": "shell", "state": {"status": "error", "input": "SECRET_PROMPT"}
+        })))
+        con.commit()
+        con.close()
+        before_bytes = db.read_bytes()
+        daily, meta, check = audit.opencode_db_usage(db)
+        self.assertEqual(db.read_bytes(), before_bytes)
+        self.assertEqual(check["messages"], 2)
+        self.assertEqual(check["tool_calls"], 1)
+        self.assertEqual(check["tool_errors"], 1)
+        self.assertEqual(daily["2026-12-19"]["total_tokens"], 60)
+        self.assertEqual(daily["2026-12-20"]["total_tokens"], 110)
+        self.assertAlmostEqual(daily["2026-12-20"]["cache_hit_ratio"], 0.8)
+        dirs = {s["directory"] for s in meta["sessions"]}
+        self.assertEqual(dirs, {"c:\\dev\\kaihenfactory"})
+        self.assertEqual([s["outcome"] for s in meta["sessions"] if s["session_id"] == "s1"], ["failed"])
+        self.assertNotIn("SECRET_PROMPT", json.dumps(daily))
+
+    def test_opencode_log_tool_output_and_html_escape(self):
+        log = self.root / "opencode.log"
+        log.write_text("\n".join([
+            "2026-12-20T01:00:00Z ERROR No audited ZDR providers available secret=XYZ",
+            "2026-12-20T01:01:00Z ERROR Pending SSE event exceeded limit",
+            "2026-12-20T01:02:00Z WARN C:/Program Files/Git/v1/chat",
+            "2026-12-20T01:03:00Z INFO ignored",
+        ]), encoding="utf-8")
+        res = audit.opencode_log_errors(log)
+        self.assertEqual(res["total"], 3)
+        self.assertEqual(res["buckets"]["zdr_unavailable"], 1)
+        self.assertEqual(res["buckets"]["sse_event_too_large"], 1)
+        self.assertEqual(res["buckets"]["cli_path_or_usage_error"], 1)
+        self.assertNotIn("XYZ", json.dumps(res))
+
+        out_dir = self.root / "tool-output"
+        out_dir.mkdir()
+        (out_dir / "small.txt").write_bytes(b"a" * 100)
+        (out_dir / "big.txt").write_bytes(b"b" * (60 * 1024))
+        stats = audit.tool_output_stats(out_dir)
+        self.assertEqual(stats["file_count"], 2)
+        self.assertEqual(stats["over_50kb_count"], 1)
+
+        html_text = audit.render_html_snapshot({
+            "timezone": "<script>alert(1)</script>",
+            "daily": {"2026-12-20": {"opencode_db": {"total_tokens": 100, "cache_hit_ratio": 0.5, "tool_calls": 2, "tool_errors": 1}, "orca": {"total_tokens": 120}}},
+            "opencode_log": res,
+            "opencode_tool_output": stats,
+            "pi_agent": {"available": False, "schema": "unsupported"},
+            "unavailable_metrics": ["<b>none</b>"],
+        })
+        self.assertNotIn("<script>alert(1)</script>", html_text)
+        self.assertIn("&lt;script&gt;alert(1)&lt;/script&gt;", html_text)
+
 
 if __name__ == "__main__":
     unittest.main()
