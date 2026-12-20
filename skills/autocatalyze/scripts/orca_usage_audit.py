@@ -1105,7 +1105,11 @@ def collect_pareto_metrics(
 
     rows: list[dict] = []
     for b in buckets.values():
-        denom = b["input_tokens"] + b["cached_input_tokens"]
+        # Codex input_tokens already includes cached_input_tokens; OpenCode DB and Pi exclude them.
+        if b["source"] == "codex":
+            denom = b["input_tokens"]
+        else:
+            denom = b["input_tokens"] + b["cached_input_tokens"]
         cache_hit_ratio = round(b["cached_input_tokens"] / denom, 4) if denom > 0 else None
         est_cost = round(b["_cost_sum"], 6) if b["_cost_seen"] else None
         cost_per_1m = round(b["_cost_sum"] * 1_000_000 / b["total_tokens"], 4) if (b["_cost_seen"] and b["total_tokens"] > 0) else None

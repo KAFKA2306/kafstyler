@@ -427,6 +427,77 @@ class UsageAuditTests(unittest.TestCase):
         self.assertNotIn("ok<script>", html_out)
         self.assertIn("ok&lt;script&gt;", html_out)
 
+    def test_pareto_codex_inclusive_input_denominator_and_no_cumulative_double_count(self):
+        codex_path = self.root / "codex-session.jsonl"
+        records = [
+            {"type": "session_meta", "payload": {"id": "sess-1", "model_provider": "openai", "model": "gpt-6-luna"}},
+            # Earlier cumulative snapshot (must NOT be summed with the final snapshot)
+            {
+                "type": "event_msg",
+                "timestamp": "2026-12-20T01:00:00Z",
+                "payload": {
+                    "type": "token_count",
+                    "info": {
+                        "total_token_usage": {
+                            "input_tokens": 500,
+                            "cached_input_tokens": 480,
+                            "output_tokens": 20,
+                            "total_tokens": 520,
+                        }
+                    },
+                },
+            },
+            # Final cumulative snapshot for sess-1: 960 / 1000 = 0.96 (NOT 960 / 1960 = 0.4898)
+            {
+                "type": "event_msg",
+                "timestamp": "2026-12-20T02:00:00Z",
+                "payload": {
+                    "type": "token_count",
+                    "info": {
+                        "total_token_usage": {
+                            "input_tokens": 1000,
+                            "cached_input_tokens": 960,
+                            "output_tokens": 40,
+                            "total_tokens": 1040,
+                        }
+                    },
+                },
+            },
+        ]
+        codex_path.write_text("\n".join(json.dumps(r) for r in records), encoding="utf-8")
+
+        db = self.root / "oc-pareto.db"
+        con = sqlite3.connect(db)
+        con.execute("CREATE TABLE session_v2 (id TEXT, directory TEXT, model TEXT, idle_outcome TEXT)")
+        con.execute("CREATE TABLE session_message (session_id TEXT, time_created INTEGER, data TEXT)")
+        con.execute("INSERT INTO session_v2 VALUES (?, ?, ?, ?)", ("s1", "C:/repo", "openrouter/m1", "completed"))
+        con.execute("INSERT INTO session_message VALUES (?, ?, ?)", ("s1", int(audit._iso_to_ms("2026-12-20T02:00:00Z")), json.dumps({
+            "tokens": {"input": 40, "output": 10, "reasoning": 0, "cache": {"read": 960, "write": 0}},
+        })))
+        con.commit()
+        con.close()
+
+        pi_root = self.root / "pi-pareto-denom"
+        sess_dir = pi_root / "sessions" / "proj"
+        sess_dir.mkdir(parents=True)
+        (sess_dir / "p1.jsonl").write_text(json.dumps({
+            "type": "message",
+            "message": {
+                "timestamp": int(audit._iso_to_ms("2026-12-20T02:00:00Z")),
+                "provider": "local-bonsai",
+                "model": "m2",
+                "usage": {"input": 40, "output": 10, "cacheRead": 960, "totalTokens": 1010, "cost": {"total": 0.0}},
+            },
+        }), encoding="utf-8")
+
+        pareto = audit.collect_pareto_metrics([codex_path], db, pi_root, min_samples=1)
+        by_source = {m["source"]: m for m in pareto["models"]}
+        self.assertEqual(by_source["codex"]["records"], 1)
+        self.assertEqual(by_source["codex"]["total_tokens"], 1040)
+        self.assertAlmostEqual(by_source["codex"]["cache_hit_ratio"], 0.96)
+        self.assertAlmostEqual(by_source["opencode_db"]["cache_hit_ratio"], 0.96)
+        self.assertAlmostEqual(by_source["pi"]["cache_hit_ratio"], 0.96)
+
 
 if __name__ == "__main__":
     unittest.main()
