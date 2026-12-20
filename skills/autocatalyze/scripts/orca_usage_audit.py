@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 from collections import defaultdict
 from datetime import datetime, timedelta, timezone
+import hashlib
 import html
 import json
 import os
@@ -333,6 +334,8 @@ def pi_usage(path: Path) -> tuple[dict, dict]:
     total_msgs = 0
     total_errs = 0
     malformed = 0
+    duplicate_records = 0
+    seen: set[str] = set()
     global_err_buckets: dict[str, int] = {}
     for jsonl in sorted(sessions_dir.glob("*/*.jsonl")):
         if not jsonl.is_file():
@@ -350,6 +353,15 @@ def pi_usage(path: Path) -> tuple[dict, dict]:
                 msg = record.get("message")
                 if not isinstance(msg, dict):
                     continue
+                dedup_id = msg.get("responseId") or record.get("id")
+                if isinstance(dedup_id, str) and dedup_id.strip():
+                    dedup_key = f"id:{dedup_id.strip()}"
+                else:
+                    dedup_key = "sha:" + hashlib.sha256(line.strip().encode("utf-8")).hexdigest()
+                if dedup_key in seen:
+                    duplicate_records += 1
+                    continue
+                seen.add(dedup_key)
                 ts = msg.get("timestamp") or record.get("timestamp")
                 if isinstance(ts, (int, float)):
                     day = _day_ms(ts)
@@ -403,6 +415,7 @@ def pi_usage(path: Path) -> tuple[dict, dict]:
         "messages": total_msgs,
         "errors": total_errs,
         "error_buckets": global_err_buckets,
+        "duplicate_records": duplicate_records,
         "malformed_lines": malformed,
         "cache_formula": "cacheRead / (input + cacheRead)",
     }

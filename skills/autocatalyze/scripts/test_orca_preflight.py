@@ -180,6 +180,27 @@ class DoctorAndRecoveryTests(RepoCase):
         self.assertEqual(data["checks"]["pi_settings"]["status"], "warn")
         self.assertEqual(len(data["checks"]["pi_settings"]["warnings"]), 2)
 
+        out_ack = io.StringIO()
+        with contextlib.redirect_stdout(out_ack):
+            rc_ack = preflight.doctor_main([
+                "--repo", str(self.repo),
+                "--opencode-config", str(cfg),
+                "--opencode-log", str(log),
+                "--pi-settings", str(pi_settings),
+                "--plugin-mirror", str(self.repo / "no-mirror"),
+                "--sync-state", str(self.repo / "no-state.json"),
+                "--acknowledged-before", "2099-01-01T00:00:01Z",
+            ])
+        self.assertNotEqual(rc_ack, 2)
+        ack_data = json.loads(out_ack.getvalue())
+        self.assertEqual(ack_data["checks"]["opencode_log"]["acknowledged_errors"]["zdr_unavailable"], 1)
+        self.assertEqual(ack_data["checks"]["opencode_log"]["counts"], {})
+
+        err_ack = io.StringIO()
+        with contextlib.redirect_stderr(err_ack):
+            rc_bad = preflight.doctor_main(["--repo", str(self.repo), "--acknowledged-before", "not-a-date"])
+        self.assertEqual(rc_bad, 2)
+
     def test_consolidate_precheck_changed_noop_and_missing(self):
         mem = self.repo / "memory"
         mem.mkdir()

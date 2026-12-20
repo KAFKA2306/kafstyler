@@ -397,9 +397,9 @@ def _lint_opencode_config(path: Path) -> dict:
     }
 
 
-def _scan_opencode_log(path: Path, since_hours: int) -> dict:
+def _scan_opencode_log(path: Path, since_hours: int, acknowledged_before: datetime | None = None) -> dict:
     if not path.is_file():
-        return {"status": "ok", "available": False, "path": str(path), "counts": {}}
+        return {"status": "ok", "available": False, "path": str(path), "counts": {}, "acknowledged_errors": {}}
     cutoff = datetime.now(timezone.utc) - timedelta(hours=since_hours)
     ts_re = re.compile(r"\b(\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:\.\d+)?Z?)\b")
     patterns = (
@@ -408,10 +408,12 @@ def _scan_opencode_log(path: Path, since_hours: int) -> dict:
         ("cli_path_or_usage_error", re.compile(r"Program Files/Git/|MSYS|unknown option|usage:", re.I)),
     )
     counts = {name: 0 for name, _ in patterns}
+    acked = {name: 0 for name, _ in patterns}
     with path.open(encoding="utf-8", errors="replace") as source:
         for line in source:
             if "ERROR" not in line and "WARN" not in line:
                 continue
+            dt = None
             m = ts_re.search(line)
             if m:
                 try:
@@ -421,14 +423,25 @@ def _scan_opencode_log(path: Path, since_hours: int) -> dict:
                     if dt < cutoff:
                         continue
                 except ValueError:
-                    pass
+                    dt = None
             for name, pat in patterns:
                 if pat.search(line):
-                    counts[name] += 1
+                    if acknowledged_before is not None and dt is not None and dt <= acknowledged_before:
+                        acked[name] += 1
+                    else:
+                        counts[name] += 1
                     break
     nonzero = {k: v for k, v in counts.items() if v > 0}
+    nonzero_acked = {k: v for k, v in acked.items() if v > 0}
     status = "error" if nonzero.get("zdr_unavailable") else ("warn" if nonzero else "ok")
-    return {"status": status, "available": True, "path": str(path), "since_hours": since_hours, "counts": nonzero}
+    return {
+        "status": status,
+        "available": True,
+        "path": str(path),
+        "since_hours": since_hours,
+        "counts": nonzero,
+        "acknowledged_errors": nonzero_acked,
+    }
 
 
 def _check_checkout_hygiene(repo: Path, *, fetch: bool = False) -> dict:
@@ -526,9 +539,20 @@ def doctor_main(argv=None) -> int:
     parser.add_argument("--plugin-mirror", type=Path, default=Path.home() / ".gemini" / "config" / "plugins" / "kafstyler")
     parser.add_argument("--sync-state", type=Path, default=Path.home() / ".codex" / "skills" / "kafstyler" / "sync-state.json")
     parser.add_argument("--since-hours", type=int, default=24)
+    parser.add_argument("--acknowledged-before", help="ISO-8601 watermark; log errors <= this timestamp are reported under acknowledged_errors instead of blocking")
     parser.add_argument("--fetch", action="store_true")
     parser.add_argument("--strict", action="store_true", help="Treat dirty upstream checkout as blocking error (exit 2)")
     args = parser.parse_args(argv)
+
+    ack_dt = None
+    if args.acknowledged_before:
+        try:
+            ack_dt = datetime.fromisoformat(args.acknowledged_before.replace("Z", "+00:00"))
+            if ack_dt.tzinfo is None:
+                ack_dt = ack_dt.replace(tzinfo=timezone.utc)
+        except ValueError:
+            print(json.dumps({"status": "error", "reason": f"invalid --acknowledged-before timestamp: {args.acknowledged_before}"}, ensure_ascii=False), file=sys.stderr)
+            return 2
 
     py_which = shutil.which("python")
     uv_which = shutil.which("uv")
@@ -543,7 +567,7 @@ def doctor_main(argv=None) -> int:
     if args.strict and checkout_check.get("dirty_files", 0) > 0:
         checkout_check["status"] = "error"
     config_check = _lint_opencode_config(args.opencode_config)
-    log_check = _scan_opencode_log(args.opencode_log, args.since_hours)
+    log_check = _scan_opencode_log(args.opencode_log, args.since_hours, acknowledged_before=ack_dt)
     pi_settings_check = _lint_pi_settings(args.pi_settings)
     mirror_check = _check_plugin_mirror(args.plugin_mirror, args.sync_state)
 

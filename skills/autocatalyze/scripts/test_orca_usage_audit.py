@@ -232,11 +232,14 @@ class UsageAuditTests(unittest.TestCase):
             "{malformed",
         ]
         (sess_dir / "s1.jsonl").write_text("\n".join(lines), encoding="utf-8")
+        # Duplicate the entire session file to verify cross-file dedup
+        (sess_dir / "s1-copy.jsonl").write_text("\n".join(lines), encoding="utf-8")
         daily, meta = audit.pi_usage(pi_root)
         self.assertEqual(meta["schema"], "jsonl_v1")
         self.assertEqual(meta["messages"], 1)
         self.assertEqual(meta["errors"], 2)
-        self.assertEqual(meta["malformed_lines"], 1)
+        self.assertEqual(meta["duplicate_records"], 3)
+        self.assertEqual(meta["malformed_lines"], 2)
         self.assertEqual(daily["2026-12-20"]["total_tokens"], 425)
         self.assertAlmostEqual(daily["2026-12-20"]["cache_hit_ratio"], 0.75)
         self.assertEqual(meta["error_buckets"]["local_queue_saturated"], 1)
