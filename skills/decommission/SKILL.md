@@ -18,6 +18,6 @@ description: "使われていないもの、重複、旧方式を取り除き、
 
 ## 記録・記憶の統合（consolidate）
 
-将来の累積推論トークン・ツール呼び出しを減らす記憶統合は、[OpenAI Codex Memory Consolidation](https://github.com/openai/codex/blob/main/codex-rs/memories/write/templates/memories/consolidation.md) を唯一の外部手順とし、独自の統合手順やプロンプトを複製しない。Codexでは既存の記憶機能を利用する。他の実行環境では、公式テンプレートの入力・変数・出力契約を満たす既存の実行入口がある場合だけ利用し、未対応なら明示する。原本・秘密・認可の境界は共通規約に従い、差分なしなら起動しない。
+将来の累積推論トークン・ツール呼び出しを減らす記憶統合は、[OpenAI Codex Memory Consolidation](https://github.com/openai/codex/blob/main/codex-rs/memories/write/templates/memories/consolidation.md) を唯一の外部手順とし、独自の統合手順やプロンプトを複製しない。Codexでは既存の記憶機能を利用する。他の実行環境では、公式テンプレートの入力・変数・出力契約を満たす既存の実行入口がある場合だけ利用し、未対応なら明示する。原本・秘密・認可の境界は共通規約に従う。
 
 根拠：[かふかの原典](../../references/bibles/kafka-originals.md)・[開発の原理](../../references/bibles/dev-principles.md)・[知識とデータ](../../references/bibles/knowledge-and-data.md)
