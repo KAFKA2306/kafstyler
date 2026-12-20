@@ -248,5 +248,72 @@ class UsageAuditTests(unittest.TestCase):
         self.assertNotIn("SECRET_BODY", json.dumps(daily))
 
 
+    def test_stale_giant_sessions_detection_and_html_escape(self):
+        oc_sessions = [
+            {
+                "session_id": "ses_giant_1234567890",
+                "directory": "C:/repos/evil<script>",
+                "model": "openai/gpt-5",
+                "total_tokens": 25_000_000,
+                "cache_hit_ratio": 0.9,
+                "first_ts_ms": 1_765_000_000_000,
+                "last_ts_ms": 1_765_108_000_000,  # 30 hours
+            },
+            {
+                "session_id": "ses_small_fresh",
+                "directory": "C:/repos/small",
+                "model": "openai/gpt-5",
+                "total_tokens": 100_000,
+                "cache_hit_ratio": 0.5,
+                "first_ts_ms": 1_765_000_000_000,
+                "last_ts_ms": 1_765_003_600_000,  # 1 hour
+            },
+        ]
+        codex_sessions = [
+            {
+                "session_id": "codex_old_999999",
+                "label": "codex",
+                "total_tokens": 5_000_000,
+                "cache_hit_ratio": 0.8,
+                "first_timestamp": "2026-12-18T00:00:00Z",
+                "last_timestamp": "2026-12-20T00:00:00Z",  # 48 hours
+            },
+        ]
+        pi_sessions = [
+            {
+                "session_id": "pi_giant_777777",
+                "label": "workspace/local/muse",
+                "total_tokens": 30_000_000,
+                "cache_hit_ratio": 0.4,
+                "first_ts_ms": 1_765_000_000_000,
+                "last_ts_ms": 1_765_007_200_000,  # 2 hours
+            },
+        ]
+        flagged = audit.detect_stale_giant_sessions(
+            oc_sessions, codex_sessions, pi_sessions,
+            max_session_tokens=20_000_000, max_session_hours=24.0,
+        )
+        self.assertEqual([r["source"] for r in flagged], ["pi", "opencode", "codex"])
+        self.assertEqual(flagged[0]["reason"], ["over_token_budget"])
+        self.assertEqual(flagged[1]["reason"], ["over_token_budget", "over_age_hours"])
+        self.assertEqual(flagged[2]["reason"], ["over_age_hours"])
+        self.assertEqual(flagged[1]["recommendation"], "start_fresh_with_summary")
+
+        report = {
+            "timezone": "Asia/Tokyo",
+            "unavailable_metrics": [],
+            "daily": {"2026-12-20": {"codex": {"tokens": "missing"}, "claude": {"tokens": "missing"}, "opencode_db": {"tokens": "missing"}, "pi": {"tokens": "missing"}, "orca": {"tokens": "missing"}, "bot_work": {"work_items": 0, "tokens": "missing"}, "quota_readings": {}}},
+            "stale_giant_sessions": flagged,
+            "source_checks": {"codex": {"malformed_lines": 0, "sessions_without_token_count": 0}, "claude": {"malformed_lines": 0, "duplicate_event_ids": 0, "events_without_usage": 0}, "orca_total_formula": {"available": False, "rows": 0, "total_equals_input_plus_output_plus_reasoning": 0}},
+        }
+        compact = audit.compact_report(report)
+        anoms = compact["daily"]["2026-12-20"]["anomalies"]
+        self.assertTrue(any(a["kind"] == "stale_giant_session" and a["count"] == 3 for a in anoms))
+        html_out = audit.render_html_snapshot(report)
+        self.assertIn("長大・長期セッション（切替候補）", html_out)
+        self.assertNotIn("evil<script>", html_out)
+        self.assertIn("evil&lt;script&gt;", html_out)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -232,5 +232,99 @@ class DoctorAndRecoveryTests(RepoCase):
         self.assertEqual(rc4, 2)
 
 
+    def test_local_llm_lock_free_busy_release_and_validation(self):
+        lock_dir = Path(self.temp.name) / "locks"
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            rc = preflight.local_llm_lock_main(["--slot", "local-muse", "--lock-dir", str(lock_dir), "--check"])
+        self.assertEqual(rc, 0)
+        self.assertEqual(json.loads(out.getvalue())["status"], "free")
+
+        # Invalid slot and wait-ms > 30000
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            rc_bad_slot = preflight.local_llm_lock_main(["--slot", "../bad", "--lock-dir", str(lock_dir), "--check"])
+        self.assertEqual(rc_bad_slot, 2)
+        err2 = io.StringIO()
+        with contextlib.redirect_stderr(err2):
+            rc_bad_wait = preflight.local_llm_lock_main(["--slot", "ok-slot", "--lock-dir", str(lock_dir), "--wait-ms", "30001", "--check"])
+        self.assertEqual(rc_bad_wait, 2)
+
+        # Hold lock and verify --check and --run return busy (exit 1) without running second command
+        lock_path = lock_dir / "local-muse.lock"
+        meta_path = lock_dir / "local-muse.meta.json"
+        lock_dir.mkdir(parents=True, exist_ok=True)
+        meta_path.write_text(json.dumps({"pid": 12345, "started_at_utc": "2026-12-20T00:00:00+00:00", "label": "holder", "slot": "local-muse"}), encoding="utf-8")
+        marker = Path(self.temp.name) / "should_not_exist.txt"
+        with lock_path.open("a+") as held:
+            preflight._locking(held)
+            out_busy = io.StringIO()
+            with contextlib.redirect_stdout(out_busy):
+                rc_busy = preflight.local_llm_lock_main(["--slot", "local-muse", "--lock-dir", str(lock_dir), "--check"])
+            self.assertEqual(rc_busy, 1)
+            busy_payload = json.loads(out_busy.getvalue())
+            self.assertEqual(busy_payload["status"], "busy")
+            self.assertEqual(busy_payload["holder"]["label"], "holder")
+
+            out_run_busy = io.StringIO()
+            with contextlib.redirect_stdout(out_run_busy):
+                rc_run_busy = preflight.local_llm_lock_main([
+                    "--slot", "local-muse", "--lock-dir", str(lock_dir),
+                    "--run", "--", sys.executable, "-c", f"from pathlib import Path; Path({str(marker)!r}).write_text('ran')",
+                ])
+            self.assertEqual(rc_run_busy, 1)
+            self.assertEqual(json.loads(out_run_busy.getvalue())["action"], "defer_or_fallback")
+            self.assertFalse(marker.exists())
+
+        # After lock released, --run succeeds and propagates failure cleanly, always releasing lock
+        rc_ok = preflight.local_llm_lock_main([
+            "--slot", "local-muse", "--lock-dir", str(lock_dir), "--label", "ok-test",
+            "--run", "--", sys.executable, "-c", "pass",
+        ])
+        self.assertEqual(rc_ok, 0)
+        self.assertFalse(meta_path.exists())
+
+        rc_fail = preflight.local_llm_lock_main([
+            "--slot", "local-muse", "--lock-dir", str(lock_dir),
+            "--run", "--", sys.executable, "-c", "raise SystemExit(7)",
+        ])
+        self.assertEqual(rc_fail, 7)
+        self.assertFalse(meta_path.exists())
+
+        out_free = io.StringIO()
+        with contextlib.redirect_stdout(out_free):
+            rc_free = preflight.local_llm_lock_main(["--slot", "local-muse", "--lock-dir", str(lock_dir), "--check"])
+        self.assertEqual(rc_free, 0)
+
+    def test_trim_output_passthrough_errors_minified_and_save_dir(self):
+        small = "line1\nline2\n"
+        out, trimmed = preflight.trim_output_text(small, max_lines=10, max_bytes=1024)
+        self.assertFalse(trimmed)
+        self.assertEqual(out, small)
+
+        lines = [f"head {i}" for i in range(5)]
+        lines += ["ok middle 1", "ERROR: boom happened", "ERROR: boom happened", "WARNING: slow timeout", "ok middle 2"]
+        lines += [f"tail {i}" for i in range(5)]
+        big = "\n".join(lines) + "\n"
+        save_dir = Path(self.temp.name) / "saved"
+        out2, trimmed2 = preflight.trim_output_text(big, max_lines=10, max_bytes=4096, head=3, tail=3, max_errors=5, save_dir=save_dir)
+        self.assertTrue(trimmed2)
+        self.assertIn("[trimmed: 15 lines,", out2)
+        self.assertIn("[saved_full:", out2)
+        self.assertIn("head 0", out2)
+        self.assertIn("L7: ERROR: boom happened", out2)
+        self.assertEqual(out2.count("ERROR: boom happened"), 1)
+        self.assertIn("L9: WARNING: slow timeout", out2)
+        self.assertIn("tail 4", out2)
+        saved_files = list(save_dir.glob("trimmed-*.txt"))
+        self.assertEqual(len(saved_files), 1)
+        self.assertEqual(saved_files[0].read_text(encoding="utf-8"), big)
+
+        minified = "X" * 200_000
+        out3, trimmed3 = preflight.trim_output_text(minified, max_lines=10, max_bytes=1024, head=2, tail=2)
+        self.assertTrue(trimmed3)
+        self.assertLessEqual(len(out3.encode("utf-8")), 1024 + 512)
+
+
 if __name__ == "__main__":
     unittest.main()

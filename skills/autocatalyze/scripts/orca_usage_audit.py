@@ -112,6 +112,8 @@ def opencode_db_usage(path: Path) -> tuple[dict, dict, dict]:
                     "output_tokens": 0,
                     "reasoning_output_tokens": 0,
                     "total_tokens": 0,
+                    "first_ts_ms": None,
+                    "last_ts_ms": None,
                 }
         if "session_message" in tables:
             for sid, time_created, data_raw in con.execute(
@@ -146,6 +148,7 @@ def opencode_db_usage(path: Path) -> tuple[dict, dict, dict]:
                     "messages": 0, "input_tokens": 0, "cached_input_tokens": 0,
                     "cache_write_input_tokens": 0, "output_tokens": 0,
                     "reasoning_output_tokens": 0, "total_tokens": 0,
+                    "first_ts_ms": None, "last_ts_ms": None,
                 })
                 sess["messages"] += 1
                 sess["input_tokens"] += raw_in
@@ -154,6 +157,10 @@ def opencode_db_usage(path: Path) -> tuple[dict, dict, dict]:
                 sess["output_tokens"] += raw_out
                 sess["reasoning_output_tokens"] += raw_reason
                 sess["total_tokens"] += total_tok
+                if sess["first_ts_ms"] is None or time_created < sess["first_ts_ms"]:
+                    sess["first_ts_ms"] = time_created
+                if sess["last_ts_ms"] is None or time_created > sess["last_ts_ms"]:
+                    sess["last_ts_ms"] = time_created
                 if not sess["model"]:
                     sess["model"] = _resolve_model(data.get("model"))
         if "session_part" in tables:
@@ -337,10 +344,17 @@ def pi_usage(path: Path) -> tuple[dict, dict]:
     duplicate_records = 0
     seen: set[str] = set()
     global_err_buckets: dict[str, int] = {}
+    pi_sessions: list[dict] = []
     for jsonl in sorted(sessions_dir.glob("*/*.jsonl")):
         if not jsonl.is_file():
             continue
         files_seen += 1
+        s_in = 0
+        s_cread = 0
+        s_total = 0
+        s_first_ms: float | None = None
+        s_last_ms: float | None = None
+        s_model: str | None = None
         with jsonl.open(encoding="utf-8", errors="replace") as source:
             for line in source:
                 try:
@@ -363,11 +377,17 @@ def pi_usage(path: Path) -> tuple[dict, dict]:
                     continue
                 seen.add(dedup_key)
                 ts = msg.get("timestamp") or record.get("timestamp")
+                ts_ms: float | None = None
                 if isinstance(ts, (int, float)):
                     day = _day_ms(ts)
+                    ts_ms = float(ts)
                 elif isinstance(ts, str) and ts:
                     try:
                         day = _day(ts)
+                        dt_val = datetime.fromisoformat(ts.replace("Z", "+00:00"))
+                        if dt_val.tzinfo is None:
+                            dt_val = dt_val.replace(tzinfo=timezone.utc)
+                        ts_ms = dt_val.timestamp() * 1000.0
                     except ValueError:
                         continue
                 else:
@@ -392,9 +412,17 @@ def pi_usage(path: Path) -> tuple[dict, dict]:
                     row["total_tokens"] += tot
                     row["cost_total"] += cost_val
                     total_msgs += 1
+                    s_in += raw_in
+                    s_cread += c_read
+                    s_total += tot
+                    if ts_ms is not None:
+                        s_first_ms = ts_ms if s_first_ms is None or ts_ms < s_first_ms else s_first_ms
+                        s_last_ms = ts_ms if s_last_ms is None or ts_ms > s_last_ms else s_last_ms
                     prov = str(msg.get("provider") or "unknown")
                     model = str(msg.get("model") or "unknown")
                     pm_key = f"{prov}/{model}"
+                    if not s_model:
+                        s_model = pm_key
                     pm = row["providers"].setdefault(pm_key, {"messages": 0, "total_tokens": 0})
                     pm["messages"] += 1
                     pm["total_tokens"] += tot
@@ -404,6 +432,16 @@ def pi_usage(path: Path) -> tuple[dict, dict]:
                     row["error_buckets"][bucket] = row["error_buckets"].get(bucket, 0) + 1
                     global_err_buckets[bucket] = global_err_buckets.get(bucket, 0) + 1
                     total_errs += 1
+        if s_total > 0:
+            denom = s_in + s_cread
+            pi_sessions.append({
+                "session_id": jsonl.stem,
+                "label": f"{jsonl.parent.name}/{s_model or 'unknown'}",
+                "total_tokens": s_total,
+                "cache_hit_ratio": round(s_cread / denom, 4) if denom > 0 else None,
+                "first_ts_ms": s_first_ms,
+                "last_ts_ms": s_last_ms,
+            })
     for row in daily.values():
         denom = row["input_tokens"] + row["cached_input_tokens"]
         row["cache_hit_ratio"] = round(row["cached_input_tokens"] / denom, 4) if denom > 0 else None
@@ -418,6 +456,7 @@ def pi_usage(path: Path) -> tuple[dict, dict]:
         "duplicate_records": duplicate_records,
         "malformed_lines": malformed,
         "cache_formula": "cacheRead / (input + cacheRead)",
+        "sessions": pi_sessions,
     }
     return dict(sorted(daily.items())), meta
 
@@ -438,6 +477,7 @@ def codex_usage(paths: list[Path]) -> tuple[dict, dict]:
         missing["files"] += 1
         session_id = path.stem
         latest = None
+        first_ts = None
         with path.open(encoding="utf-8") as source:
             for line in source:
                 try:
@@ -450,6 +490,8 @@ def codex_usage(paths: list[Path]) -> tuple[dict, dict]:
                     continue
                 if record.get("type") == "session_meta":
                     session_id = payload.get("id") or session_id
+                    if record.get("timestamp") and (first_ts is None or record["timestamp"] < first_ts):
+                        first_ts = record["timestamp"]
                     continue
                 if record.get("type") != "event_msg" or payload.get("type") != "token_count":
                     continue
@@ -457,12 +499,14 @@ def codex_usage(paths: list[Path]) -> tuple[dict, dict]:
                 usage = info.get("total_token_usage")
                 timestamp = record.get("timestamp")
                 if isinstance(usage, dict) and timestamp:
+                    if first_ts is None or timestamp < first_ts:
+                        first_ts = timestamp
                     latest = (timestamp, usage)
         if latest is None:
             missing["sessions_without_token_count"] += 1
             continue
         timestamp, usage = latest
-        row = {"day": _day(timestamp), "session_id": session_id}
+        row = {"day": _day(timestamp), "session_id": session_id, "first_timestamp": first_ts or timestamp}
         for metric in METRICS:
             row[metric] = usage.get(metric)
         # Repeated files for one run keep the latest timestamp, never sum cumulatives.
@@ -489,6 +533,22 @@ def codex_usage(paths: list[Path]) -> tuple[dict, dict]:
             formula["total_equals_input_plus_output"] += row["total_tokens"] == row["input_tokens"] + row["output_tokens"]
             formula["total_equals_input_plus_output_plus_reasoning"] += row["total_tokens"] == row["input_tokens"] + row["output_tokens"] + row["reasoning_output_tokens"]
     missing["total_formula"] = formula
+    missing["sessions"] = [
+        {
+            "session_id": row["session_id"],
+            "label": "codex",
+            "total_tokens": row.get("total_tokens") or 0,
+            "cache_hit_ratio": (
+                round(row["cached_input_tokens"] / row["input_tokens"], 4)
+                if isinstance(row.get("cached_input_tokens"), int) and isinstance(row.get("input_tokens"), int) and row["input_tokens"] > 0
+                else None
+            ),
+            "first_timestamp": row.get("first_timestamp"),
+            "last_timestamp": row.get("timestamp"),
+        }
+        for row in sessions.values()
+        if isinstance(row.get("total_tokens"), int)
+    ]
     return dict(sorted(daily.items())), missing
 
 
@@ -643,6 +703,77 @@ def bot_work(path: Path) -> tuple[dict, dict]:
     return dict(sorted(result.items())), {"available": True, "rows": len(rows), "tokens": "missing from schema"}
 
 
+def _span_hours_from_ms(first_ms: float | None, last_ms: float | None) -> float:
+    if first_ms is None or last_ms is None or last_ms <= first_ms:
+        return 0.0
+    return round((last_ms - first_ms) / 3_600_000.0, 2)
+
+
+def _iso_to_ms(value: str | None) -> float | None:
+    if not value:
+        return None
+    try:
+        dt_val = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        if dt_val.tzinfo is None:
+            dt_val = dt_val.replace(tzinfo=timezone.utc)
+        return dt_val.timestamp() * 1000.0
+    except ValueError:
+        return None
+
+
+def _short_id(raw: str | None) -> str:
+    text = str(raw or "")
+    return text[:12] if len(text) > 12 else text
+
+
+def detect_stale_giant_sessions(
+    opencode_sessions: list[dict],
+    codex_sessions: list[dict],
+    pi_sessions: list[dict],
+    *,
+    max_session_tokens: int = 20_000_000,
+    max_session_hours: float = 24.0,
+    limit: int = 15,
+) -> list[dict]:
+    """Identify oversized or long-lived sessions across OpenCode, Codex, and Pi without raw prompts."""
+    flagged: list[dict] = []
+
+    def _consider(source: str, label: str, session_id: str, total_tokens: int, cache_hit_ratio, age_hours: float):
+        reasons = []
+        if total_tokens >= max_session_tokens:
+            reasons.append("over_token_budget")
+        if age_hours >= max_session_hours:
+            reasons.append("over_age_hours")
+        if not reasons:
+            return
+        flagged.append({
+            "source": source,
+            "label": (label or source)[:80],
+            "session_id_short": _short_id(session_id),
+            "total_tokens": int(total_tokens),
+            "cache_hit_ratio": cache_hit_ratio,
+            "age_hours": round(age_hours, 2),
+            "reason": reasons,
+            "recommendation": "start_fresh_with_summary",
+        })
+
+    for s in opencode_sessions:
+        label = Path(s.get("directory") or "").name or (s.get("model") or "opencode")
+        age = _span_hours_from_ms(s.get("first_ts_ms"), s.get("last_ts_ms"))
+        _consider("opencode", label, s.get("session_id", ""), int(s.get("total_tokens") or 0), s.get("cache_hit_ratio"), age)
+
+    for s in codex_sessions:
+        age = _span_hours_from_ms(_iso_to_ms(s.get("first_timestamp")), _iso_to_ms(s.get("last_timestamp")))
+        _consider("codex", s.get("label") or "codex", s.get("session_id", ""), int(s.get("total_tokens") or 0), s.get("cache_hit_ratio"), age)
+
+    for s in pi_sessions:
+        age = _span_hours_from_ms(s.get("first_ts_ms"), s.get("last_ts_ms"))
+        _consider("pi", s.get("label") or "pi", s.get("session_id", ""), int(s.get("total_tokens") or 0), s.get("cache_hit_ratio"), age)
+
+    flagged.sort(key=lambda row: (-row["total_tokens"], -row["age_hours"], row["source"], row["session_id_short"]))
+    return flagged[:limit]
+
+
 def aggregate(
     codex_paths: list[Path],
     orca_path: Path,
@@ -653,6 +784,8 @@ def aggregate(
     opencode_log: Path | None = None,
     opencode_tool_output: Path | None = None,
     pi_root: Path | None = None,
+    max_session_tokens: int = 20_000_000,
+    max_session_hours: float = 24.0,
 ) -> dict:
     codex, codex_missing = codex_usage(codex_paths)
     claude, claude_check = claude_usage(claude_paths or [])
@@ -662,7 +795,16 @@ def aggregate(
     oc_daily, oc_meta, oc_check = opencode_db_usage(opencode_db) if opencode_db else ({}, {}, {"available": False})
     oc_log = opencode_log_errors(opencode_log) if opencode_log else {"available": False, "total": 0, "buckets": {}}
     oc_out = tool_output_stats(opencode_tool_output) if opencode_tool_output else {"available": False, "file_count": 0, "total_bytes": 0, "max_bytes": 0, "over_50kb_count": 0}
-    pi_daily, pi = pi_usage(pi_root) if pi_root else ({}, {"available": False, "schema": "sessions_missing", "files": 0, "messages": 0, "errors": 0, "error_buckets": {}})
+    pi_daily, pi = pi_usage(pi_root) if pi_root else ({}, {"available": False, "schema": "sessions_missing", "files": 0, "messages": 0, "errors": 0, "error_buckets": {}, "sessions": []})
+    stale_giant = detect_stale_giant_sessions(
+        oc_meta.get("sessions", []),
+        codex_missing.get("sessions", []),
+        pi.get("sessions", []),
+        max_session_tokens=max_session_tokens,
+        max_session_hours=max_session_hours,
+    )
+    pi_public = {k: v for k, v in pi.items() if k != "sessions"}
+    codex_check_public = {k: v for k, v in codex_missing.items() if k != "sessions"}
     days = sorted(set(codex) | set(claude) | set(orca) | set(bots) | set(quota) | set(oc_daily) | set(pi_daily))
     return {
         "timezone": "Asia/Tokyo",
@@ -684,9 +826,10 @@ def aggregate(
         "opencode_sessions_count": len(oc_meta.get("sessions", [])),
         "opencode_log": oc_log,
         "opencode_tool_output": oc_out,
-        "pi_agent": pi,
+        "pi_agent": pi_public,
+        "stale_giant_sessions": stale_giant,
         "source_checks": {
-            "codex": codex_missing,
+            "codex": codex_check_public,
             "claude": claude_check,
             "opencode_db": oc_check,
             "orca_total_formula": orca_check,
@@ -783,6 +926,14 @@ def compact_report(report: dict) -> dict:
         quota = sources.get("quota_readings", {})
         if not quota:
             missing.append("provider quota percentage observations")
+        stale_list = report.get("stale_giant_sessions", [])
+        if stale_list:
+            anomalies.append({
+                "kind": "stale_giant_session",
+                "count": len(stale_list),
+                "max_tokens": max(s["total_tokens"] for s in stale_list),
+                "max_age_hours": max(s["age_hours"] for s in stale_list),
+            })
         days[day] = {
             "codex": {key: codex[key] for key in ("runs", *METRICS, "missing_metrics") if key in codex},
             "claude": {key: claude[key] for key in ("events", *METRICS, "missing_metrics") if key in claude},
@@ -800,6 +951,7 @@ def compact_report(report: dict) -> dict:
         "opencode_log": report.get("opencode_log", {}),
         "opencode_tool_output": report.get("opencode_tool_output", {}),
         "pi_agent": report.get("pi_agent", {}),
+        "stale_giant_sessions": report.get("stale_giant_sessions", []),
     }
     if "comparison" in report:
         compact["comparison"] = report["comparison"]
@@ -831,6 +983,16 @@ def render_html_snapshot(report: dict) -> str:
     ) or "<li>No ERROR/WARN lines</li>"
     out = report.get("opencode_tool_output", {})
     pi = report.get("pi_agent", {})
+    stale_rows = []
+    for s in report.get("stale_giant_sessions", []):
+        ratio = s.get("cache_hit_ratio")
+        ratio_str = f"{ratio * 100:.1f}%" if isinstance(ratio, (int, float)) else "—"
+        stale_rows.append(
+            f"<tr><td>{esc(s.get('source', ''))}</td><td>{esc(s.get('label', ''))}</td>"
+            f"<td>{esc(s.get('session_id_short', ''))}</td><td>{esc(s.get('total_tokens', 0))}</td>"
+            f"<td>{esc(ratio_str)}</td><td>{esc(s.get('age_hours', 0))}h</td>"
+            f"<td>{esc(', '.join(s.get('reason', [])))}</td></tr>"
+        )
     missing = "".join(f"<li>{esc(m)}</li>" for m in report.get("unavailable_metrics", []))
     return f"""<!doctype html>
 <html lang="en">
@@ -873,6 +1035,13 @@ th, td {{ border-bottom: 1px solid var(--border); padding: 8px; text-align: left
 <p class="muted">Error buckets: {esc(json.dumps(pi.get("error_buckets", {}), ensure_ascii=False))}</p>
 </div>
 <div class="card">
+<h2>長大・長期セッション（切替候補）</h2>
+<table>
+<thead><tr><th>Source</th><th>Label</th><th>ID</th><th>Total Tokens</th><th>Cache Hit</th><th>Age</th><th>Reason</th></tr></thead>
+<tbody>{"".join(stale_rows) or '<tr><td colspan="7">No stale giant sessions</td></tr>'}</tbody>
+</table>
+</div>
+<div class="card">
 <h2>Missing / Unsupported Telemetry</h2>
 <ul>{missing}</ul>
 </div>
@@ -893,6 +1062,8 @@ def main(argv=None) -> int:
     parser.add_argument("--opencode-log", type=Path, default=Path.home() / ".local" / "share" / "opencode" / "log" / "opencode.log")
     parser.add_argument("--opencode-tool-output", type=Path, default=Path.home() / ".local" / "share" / "opencode" / "tool-output")
     parser.add_argument("--pi-root", type=Path, default=Path.home() / ".pi" / "agent")
+    parser.add_argument("--max-session-tokens", type=int, default=20_000_000, help="Threshold for stale giant session token budget")
+    parser.add_argument("--max-session-hours", type=float, default=24.0, help="Threshold for stale giant session span hours")
     parser.add_argument("--html", type=Path, help="Write a standalone single-file HTML snapshot to this path")
     parser.add_argument("--day", help="Show one JST date, YYYY-MM-DD")
     parser.add_argument("--compact", action="store_true", help="Show per-day totals with missing metrics and anomalies")
@@ -923,6 +1094,7 @@ def main(argv=None) -> int:
             paths, args.orca_usage, args.bot_work_db, args.quota_readings, claude_paths,
             opencode_db=args.opencode_db, opencode_log=args.opencode_log,
             opencode_tool_output=args.opencode_tool_output, pi_root=args.pi_root,
+            max_session_tokens=args.max_session_tokens, max_session_hours=args.max_session_hours,
         )
         if args.before:
             baseline = json.loads(args.before.read_text(encoding="utf-8"))

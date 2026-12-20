@@ -81,9 +81,21 @@ raw_args = true
 run = "uv run --no-project --python 3.12 python -B skills/autocatalyze/scripts/orca-preflight.py consolidate-precheck"
 
 [tasks.usage-audit]
-description = "Aggregate local Codex, Claude, OpenCode DB/log, and Orca usage telemetry"
+description = "Aggregate local Codex, Claude, OpenCode DB/log, Pi, and Orca usage telemetry"
 raw_args = true
 run = "uv run --no-project --python 3.12 python -B skills/autocatalyze/scripts/orca_usage_audit.py"
+
+[tasks.local-llm-lock]
+description = "0-token OS file lock for direct GPU/llama.cpp launchers only (never HTTP gateway callers)"
+raw_args = true
+env = { PYTHONDONTWRITEBYTECODE = "1" }
+run = "uv run --no-project --managed-python --python 3.12 python -B skills/autocatalyze/scripts/orca-preflight.py local-llm-lock"
+
+[tasks.trim-output]
+description = "0-token bounded output trimmer preserving head, middle errors, and tail"
+raw_args = true
+env = { PYTHONDONTWRITEBYTECODE = "1" }
+run = "uv run --no-project --managed-python --python 3.12 python -B skills/autocatalyze/scripts/orca-preflight.py trim-output"
 
 [tasks.comfy-submit]
 description = "Submit an API-format workflow to an authorized ComfyUI endpoint"

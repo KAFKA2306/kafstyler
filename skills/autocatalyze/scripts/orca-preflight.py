@@ -680,6 +680,222 @@ def consolidate_precheck_main(argv=None) -> int:
     return 0
 
 
+_SLOT_RE = re.compile(r"^[A-Za-z0-9._-]+$")
+_TRIM_ERROR_RE = re.compile(
+    r"\b(?:error|err|warn|warning|fail|failed|failure|exception|traceback|timeout|timed\s*out|zdr|denied|refused|econnrefused|econnreset)\b",
+    re.I,
+)
+
+
+def _read_lock_holder(meta_path: Path) -> dict | None:
+    if not meta_path.is_file():
+        return None
+    try:
+        data = json.loads(meta_path.read_text(encoding="utf-8"))
+        if isinstance(data, dict):
+            return {k: data[k] for k in ("pid", "started_at_utc", "label", "slot") if k in data}
+    except (OSError, json.JSONDecodeError):
+        return None
+    return None
+
+
+def _try_acquire_lock(lock_path: Path):
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    handle = lock_path.open("a+")
+    try:
+        _locking(handle)
+        return handle
+    except (BlockingIOError, OSError) as error:
+        handle.close()
+        if isinstance(error, OSError) and error.errno not in (None, 13, 36) and getattr(error, "winerror", None) not in (None, 33, 36):
+            raise
+        return None
+
+
+def local_llm_lock_main(argv=None) -> int:
+    parser = argparse.ArgumentParser(
+        description=(
+            "0-token non-blocking OS file lock for direct GPU/llama.cpp launchers only "
+            "(trials, evals, perf checks, model downloads). NEVER wrap HTTP gateway callers "
+            "(pi, bots, automations), which are already FIFO-serialized by the gateway."
+        )
+    )
+    parser.add_argument("--slot", required=True, help="Safe slot name matching [A-Za-z0-9._-]+")
+    parser.add_argument("--lock-dir", type=Path, default=Path.home() / ".orca" / "locks", help="Lock directory (outside repos)")
+    parser.add_argument("--label", default="", help="Short caller label (capped at 120 chars; no secrets)")
+    parser.add_argument("--wait-ms", type=int, default=0, help="Max wait milliseconds (0..30000)")
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--check", action="store_true", help="Non-blocking probe")
+    mode.add_argument("--run", action="store_true", help="Acquire lock, execute command after --, release lock")
+    parser.add_argument("cmd", nargs=argparse.REMAINDER, help="Command to run after --")
+    args = parser.parse_args(argv)
+
+    if not _SLOT_RE.match(args.slot):
+        print(json.dumps({"status": "error", "reason": "invalid --slot; allowed [A-Za-z0-9._-]+"}, ensure_ascii=False), file=sys.stderr)
+        return 2
+    if args.wait_ms < 0 or args.wait_ms > 30000:
+        print(json.dumps({"status": "error", "reason": "--wait-ms must be between 0 and 30000"}, ensure_ascii=False), file=sys.stderr)
+        return 2
+
+    lock_dir = args.lock_dir.expanduser().resolve()
+    lock_path = lock_dir / f"{args.slot}.lock"
+    meta_path = lock_dir / f"{args.slot}.meta.json"
+    label = (args.label or "")[:120]
+
+    if args.check:
+        handle = _try_acquire_lock(lock_path)
+        if handle is None:
+            holder = _read_lock_holder(meta_path)
+            print(json.dumps({"status": "busy", "slot": args.slot, "holder": holder, "action": "defer_or_fallback"}, ensure_ascii=False))
+            return 1
+        handle.close()
+        print(json.dumps({"status": "free", "slot": args.slot}, ensure_ascii=False))
+        return 0
+
+    cmd = list(args.cmd)
+    if cmd and cmd[0] == "--":
+        cmd = cmd[1:]
+    if not cmd:
+        print(json.dumps({"status": "error", "reason": "--run requires a command after --"}, ensure_ascii=False), file=sys.stderr)
+        return 2
+
+    deadline = time.monotonic() + (args.wait_ms / 1000.0)
+    handle = _try_acquire_lock(lock_path)
+    while handle is None and time.monotonic() < deadline:
+        remaining = deadline - time.monotonic()
+        time.sleep(min(0.05, max(0.0, remaining)))
+        handle = _try_acquire_lock(lock_path)
+
+    if handle is None:
+        holder = _read_lock_holder(meta_path)
+        print(json.dumps({"status": "busy", "slot": args.slot, "holder": holder, "action": "defer_or_fallback"}, ensure_ascii=False))
+        return 1
+
+    meta = {
+        "pid": os.getpid(),
+        "started_at_utc": datetime.now(timezone.utc).isoformat(),
+        "label": label,
+        "slot": args.slot,
+    }
+    try:
+        try:
+            meta_path.write_text(json.dumps(meta, ensure_ascii=False) + "\n", encoding="utf-8")
+        except OSError:
+            pass
+        result = subprocess.run(cmd, shell=False, check=False)
+        return result.returncode if result.returncode >= 0 else 128 - result.returncode
+    finally:
+        try:
+            meta_path.unlink(missing_ok=True)
+        except OSError:
+            pass
+        handle.close()
+
+
+def _truncate_utf8_line(text: str, max_chars: int = 240) -> str:
+    if len(text) <= max_chars:
+        return text
+    return text[: max_chars - 3] + "..."
+
+
+def trim_output_text(
+    raw_text: str,
+    *,
+    max_lines: int = 120,
+    max_bytes: int = 16384,
+    head: int = 30,
+    tail: int = 40,
+    max_errors: int = 20,
+    save_dir: Path | None = None,
+) -> tuple[str, bool]:
+    raw_bytes = raw_text.encode("utf-8", errors="replace")
+    lines = raw_text.splitlines()
+    if len(lines) <= max_lines and len(raw_bytes) <= max_bytes:
+        return raw_text, False
+
+    saved_path_str = None
+    if save_dir is not None:
+        save_dir.mkdir(parents=True, exist_ok=True)
+        digest = hashlib.sha256(raw_bytes).hexdigest()[:12]
+        stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+        saved_path = save_dir / f"trimmed-{stamp}-{digest}.txt"
+        saved_path.write_bytes(raw_bytes)
+        saved_path_str = str(saved_path)
+
+    head_count = min(max(0, head), len(lines))
+    tail_count = min(max(0, tail), max(0, len(lines) - head_count))
+    middle_start = head_count
+    middle_end = len(lines) - tail_count if tail_count > 0 else len(lines)
+
+    head_lines = [_truncate_utf8_line(line) for line in lines[:head_count]]
+    tail_lines = [_truncate_utf8_line(line) for line in lines[middle_end:]] if tail_count > 0 else []
+
+    seen_errors: set[str] = set()
+    error_lines: list[str] = []
+    for idx in range(middle_start, middle_end):
+        if len(error_lines) >= max(0, max_errors):
+            break
+        line = lines[idx]
+        if _TRIM_ERROR_RE.search(line):
+            normalized = _truncate_utf8_line(line.strip())
+            if normalized in seen_errors:
+                continue
+            seen_errors.add(normalized)
+            error_lines.append(f"L{idx + 1}: {normalized}")
+
+    header = f"[trimmed: {len(lines)} lines, {len(raw_bytes)} bytes -> head={len(head_lines)}, errors={len(error_lines)}, tail={len(tail_lines)}]"
+    if saved_path_str:
+        header += f"\n[saved_full: {saved_path_str}]"
+
+    sections = [header]
+    if head_lines:
+        sections.append("\n".join(head_lines))
+    if error_lines:
+        sections.append(f"--- middle errors ({len(error_lines)}) ---\n" + "\n".join(error_lines))
+    if tail_lines:
+        sections.append(f"--- tail ({len(tail_lines)}) ---\n" + "\n".join(tail_lines))
+    out = "\n".join(sections)
+
+    hard_cap = max_bytes + 512
+    encoded = out.encode("utf-8", errors="replace")
+    if len(encoded) > hard_cap:
+        suffix = f"\n[hard_capped_at: {hard_cap} bytes]"
+        budget = max(0, hard_cap - len(suffix.encode("utf-8")))
+        clipped = encoded[:budget].decode("utf-8", errors="ignore")
+        out = clipped + suffix
+    return out, True
+
+
+def trim_output_main(argv=None) -> int:
+    parser = argparse.ArgumentParser(description="0-token bounded output trimmer preserving head, middle errors, and tail.")
+    parser.add_argument("--input", type=Path, help="Input file path; defaults to stdin")
+    parser.add_argument("--max-lines", type=int, default=120)
+    parser.add_argument("--max-bytes", type=int, default=16384)
+    parser.add_argument("--head", type=int, default=30)
+    parser.add_argument("--tail", type=int, default=40)
+    parser.add_argument("--max-errors", type=int, default=20)
+    parser.add_argument("--save-dir", type=Path, help="When trimming occurs, save full original to this directory")
+    args = parser.parse_args(argv)
+
+    if args.input is not None:
+        raw_text = args.input.read_bytes().decode("utf-8", errors="replace")
+    else:
+        raw_text = sys.stdin.buffer.read().decode("utf-8", errors="replace")
+    trimmed, _ = trim_output_text(
+        raw_text,
+        max_lines=args.max_lines,
+        max_bytes=args.max_bytes,
+        head=args.head,
+        tail=args.tail,
+        max_errors=args.max_errors,
+        save_dir=args.save_dir,
+    )
+    sys.stdout.buffer.write(trimmed.encode("utf-8", errors="replace"))
+    if trimmed and not trimmed.endswith("\n"):
+        sys.stdout.buffer.write(b"\n")
+    return 0
+
+
 if __name__ == "__main__":
     command = sys.argv[1:2]
     if command == ["handoff"]:
@@ -692,4 +908,8 @@ if __name__ == "__main__":
         sys.exit(classify_error_main(sys.argv[2:]))
     if command == ["consolidate-precheck"]:
         sys.exit(consolidate_precheck_main(sys.argv[2:]))
+    if command == ["local-llm-lock"]:
+        sys.exit(local_llm_lock_main(sys.argv[2:]))
+    if command == ["trim-output"]:
+        sys.exit(trim_output_main(sys.argv[2:]))
     sys.exit(main(sys.argv[1:]))
