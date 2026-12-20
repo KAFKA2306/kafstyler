@@ -674,7 +674,10 @@ def quota_readings(path: Path) -> tuple[dict, dict]:
                 continue
             timestamp, percent = point[0], point[1]
             day = datetime.fromtimestamp(timestamp, timezone.utc).astimezone(JST).date().isoformat()
-            item = daily[day].setdefault(provider, {}).setdefault(quota, {"observations": 0, "latest_percent": None, "timestamp": -1})
+            item = daily[day].setdefault(provider, {}).setdefault(
+                quota,
+                {"observations": 0, "latest_percent": None, "percent_semantics": "unverified", "timestamp": -1},
+            )
             item["observations"] += 1
             points_count += 1
             if timestamp >= item["timestamp"]:

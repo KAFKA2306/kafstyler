@@ -145,6 +145,20 @@ class DoctorAndRecoveryTests(RepoCase):
         self.assertTrue(preflight.classify_error_signal("ECONNREFUSED")["escalate"])
         self.assertEqual(preflight.classify_error_signal("UND_ERR_SOCKET")["error_class"], "socket_drop")
         self.assertEqual(preflight.classify_error_signal("AI.Error: No audited ZDR (Zero Data Retention) providers")["error_class"], "zdr_unavailable")
+        self.assertEqual(
+            preflight.classify_error_signal("OpenCode is rate-limited and retrying. Your Vercel Token Pass 5-hour limit is used up.")["error_class"],
+            "rate_limit",
+        )
+        self.assertEqual(preflight.classify_error_signal("rate limited")["error_class"], "rate_limit")
+        self.assertEqual(preflight.classify_error_signal("usage limit")["error_class"], "rate_limit")
+        self.assertEqual(preflight.classify_error_signal("command not found")["error_class"], "missing_prerequisite")
+        unknown = preflight.classify_error_signal("weird vendor kaboom")
+        self.assertEqual(unknown["error_class"], "unknown")
+        self.assertFalse(unknown["retryable"])
+        self.assertEqual(unknown["max_retries"], 0)
+        self.assertTrue(unknown["escalate"])
+        self.assertEqual(unknown["exit_code"], 2)
+        self.assertEqual(unknown["action"], "inspect redacted error signal before acting")
 
     def test_doctor_lints_config_without_printing_secrets(self):
         cfg = self.repo / "opencode.json"

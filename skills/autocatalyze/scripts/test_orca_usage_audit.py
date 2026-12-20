@@ -54,6 +54,7 @@ class UsageAuditTests(unittest.TestCase):
         path.write_text(json.dumps({"series": {"local|antigravity|private-id|gemini-weekly": {"points": [[1797771600, 20, None], [1797773400, 35, None]]}}}), encoding="utf-8")
         daily, metadata = audit.quota_readings(path)
         self.assertEqual(daily["2026-12-20"]["antigravity"]["gemini-weekly"]["latest_percent"], 35)
+        self.assertEqual(daily["2026-12-20"]["antigravity"]["gemini-weekly"]["percent_semantics"], "unverified")
         self.assertEqual(metadata["metric"], "quota percentage, not token count")
 
     def test_claude_cache_and_event_id_deduplication(self):

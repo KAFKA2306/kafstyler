@@ -313,6 +313,10 @@ ERROR_POLICIES = {
         "retryable": True, "max_retries": 1, "escalate": False, "exit_code": 1, "ms_hint": 2000,
         "action": "Retry once on transient socket drop (UND_ERR_SOCKET).",
     },
+    "unknown": {
+        "retryable": False, "max_retries": 0, "escalate": True, "exit_code": 2, "ms_hint": 0,
+        "action": "inspect redacted error signal before acting",
+    },
 }
 
 _ERROR_PATTERNS = (
@@ -326,10 +330,10 @@ _ERROR_PATTERNS = (
     ("stub_runtime", re.compile(r"stub_runtime|WindowsApps.*python|System32\\python|Python was not found", re.I)),
     ("cli_path_mangling", re.compile(r"cli_path_mangling|Program Files/Git/|MSYS_NO_PATHCONV", re.I)),
     ("dirty_generated_cache", re.compile(r"dirty_generated_cache|__pycache__|\.py[cod]\b", re.I)),
-    ("rate_limit", re.compile(r"rate_limit|\b429\b|quota.?exhaust|too many requests", re.I)),
+    ("rate_limit", re.compile(r"rate[\s_-]?limit(?:ed)?|\b429\b|quota.?exhaust|too many requests|\b\d+[\s-]hour limit\b|limit is used up|usage limit", re.I)),
     ("transient_net", re.compile(r"transient_net|ECONNRESET|ETIMEDOUT|timeout|socket hang up|50[234]\b", re.I)),
     ("provider_misconfig", re.compile(r"provider_misconfig|openai-compatible|invalid.*provider|corrupt.*config", re.I)),
-    ("missing_prerequisite", re.compile(r"missing_prerequisite|not found|command not found|does not exist", re.I)),
+    ("missing_prerequisite", re.compile(r"missing_prerequisite|command not found|not recognized|no such file|enoent|module not found|not set|not installed|missing env", re.I)),
 )
 
 
@@ -341,8 +345,8 @@ def classify_error_signal(text: str) -> dict:
         if pattern.search(signal):
             return {"error_class": error_class, **ERROR_POLICIES[error_class]}
     return {
-        "error_class": "missing_prerequisite",
-        **ERROR_POLICIES["missing_prerequisite"],
+        "error_class": "unknown",
+        **ERROR_POLICIES["unknown"],
     }
 
 
