@@ -48,7 +48,7 @@ Codex・Antigravity CLIなどのAIエージェントと既存の起動基盤を�
 | 理解し、応用できるようにする | 原理が分かり、別の問題にも使える教材にして | [didactization](skills/didactization/SKILL.md) |
 | 無駄な仕組みをなくす | 必要な価値を残し、重複・旧方式・運用負担を減らして | [decommission](skills/decommission/SKILL.md) |
 
-[8 Skillsの役割](MISSION.md#8-skillsの役割)と[人間のための体験設計](MISSION.md#人間のための体験設計)に基づきます。Kafstylerは常駐サービスではなく、既存の起動基盤や[Orca](COMMANDS.md#orcaの操作契約)と組み合わせます。
+[8 Skillsの役割](MISSION.md#8-skillsの役割)と[人間のための体験設計](MISSION.md#人間のための体験設計)に基づきます。Kafstylerは常駐サービスではなく、既存の起動基盤や[Orca](references/commands/agents-and-orchestration.md#orcaの操作契約)と組み合わせます。
 
 ## プラグインの使い方
 
@@ -67,7 +67,7 @@ agy plugin install https://github.com/KAFKA2306/kafstyler
 
 ### Orca
 
-[接続手順](COMMANDS.md#orcaの操作契約)から既存のAgents・Skills・Automations・Botsを利用する。main一本・単一書き手を守る。
+[接続手順](references/commands/agents-and-orchestration.md#orcaの操作契約)から既存のAgents・Skills・Automations・Botsを利用する。main一本・単一書き手を守る。
 
 ### Muse Code・Orca・その他のAgent Skills対応ハーネス
 

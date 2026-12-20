@@ -11,9 +11,9 @@ description: "依頼・実績・失敗から解くべき問題を自律発見し
 
 ## 判断の根拠
 
-- [使命・評価・執筆](../../BIBLES.md#使命評価執筆)：Schön・Dorst・Argyrisに基づき問題の枠組みと前提を問い直し、AckoffらのIdealized Designで望ましい状態から逆算する。Hamming・Teresa Torresに基づき重要な問題と利用者の機会を優先する。
-- [設計とUI](../../BIBLES.md#設計とui)：Double Diamondで問題探索と解決案探索を区別し、GOV.UKに基づき利用者の目的全体を扱う。[体験価値と学習](../../BIBLES.md#体験価値と学習) のMDA・Sylvester・Normanを使い、望む体験から仕組みを逆算する。
-- [かふかの原典](../../BIBLES.md#かふかの原典)：実装量より次に解くべき問題の価値を優先する。
+- [使命・評価・執筆](../../references/bibles/mission-eval-writing.md)：Schön・Dorst・Argyrisに基づき問題の枠組みと前提を問い直し、AckoffらのIdealized Designで望ましい状態から逆算する。Hamming・Teresa Torresに基づき重要な問題と利用者の機会を優先する。
+- [設計とUI](../../references/bibles/design-and-ui.md)：Double Diamondで問題探索と解決案探索を区別し、GOV.UKに基づき利用者の目的全体を扱う。[体験価値と学習](../../references/bibles/experience-and-learning.md) のMDA・Sylvester・Normanを使い、望む体験から仕組みを逆算する。
+- [かふかの原典](../../references/bibles/kafka-originals.md)：実装量より次に解くべき問題の価値を優先する。
 
 ## 問題と完成像の再構築
 

@@ -11,9 +11,9 @@ description: "研究・失敗・記事から再利用できる原則を導き、
 
 ## 判断の根拠
 
-- [使命・評価・執筆](../../BIBLES.md#使命評価執筆)：Schönの振り返りから経験の前提を抽出し、imozの文章編集ガイド、GOV.UKのcontent design、George Mason UniversityのWhite Papers、NISTの著者指針を文書の種類に応じて使う。
-- [知識とデータ](../../BIBLES.md#知識とデータ)：Diátaxisで学習・実践・参照・理解の目的を区別し、PROV-Oの原理で知見の来歴を保持する。
-- [設計とUI](../../BIBLES.md#設計とui)：利用者の情報需要とNN/gの見出しによる情報探索の原理から構成を決める。[体験価値と学習](../../BIBLES.md#体験価値と学習) のHow People Learn IIに基づき既有知識と別問題への転用を考える。
+- [使命・評価・執筆](../../references/bibles/mission-eval-writing.md)：Schönの振り返りから経験の前提を抽出し、imozの文章編集ガイド、GOV.UKのcontent design、George Mason UniversityのWhite Papers、NISTの著者指針を文書の種類に応じて使う。
+- [知識とデータ](../../references/bibles/knowledge-and-data.md)：Diátaxisで学習・実践・参照・理解の目的を区別し、PROV-Oの原理で知見の来歴を保持する。
+- [設計とUI](../../references/bibles/design-and-ui.md)：利用者の情報需要とNN/gの見出しによる情報探索の原理から構成を決める。[体験価値と学習](../../references/bibles/experience-and-learning.md) のHow People Learn IIに基づき既有知識と別問題への転用を考える。
 
 ## 発見を汎用原則に変える
 

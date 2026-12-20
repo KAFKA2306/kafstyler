@@ -1,0 +1,48 @@
+---
+type: guide
+description: "開発・実行・運用の実行契約（COMMANDS.mdから原文移動）"
+tags:
+  - kafstyler/operation
+---
+
+索引は [COMMANDS.md](../../COMMANDS.md) を正本とする。
+
+## 開発・実行・運用
+
+標準コマンドに独自ラッパーを重ねない。案件の定型処理は利用先のmiseタスクへ定義し、横断する契約だけ共有する。
+
+### 変更範囲の探索・検証・復元
+
+- 探索・編集：文字列は [`rg -n PATTERN PATH`](https://github.com/BurntSushi/ripgrep)、構文は [ast-grep](https://ast-grep.github.io/guide/rewrite-code)、依存関係は [Entire Graph](https://github.com/entireio/entire-graph/blob/main/docs/commands.md) の `query`・`impact`、dbtは [manifest](https://docs.getdbt.com/reference/artifacts/manifest-json)・[ノード選択](https://docs.getdbt.com/reference/node-selection/syntax)。置換前に対象を確認する。構文一致は意味の等価性を、依存解析は完全性や認可を保証しない。
+- 検証・復元：Git差分と既存miseタスクを使い、確かな依存関係で検証範囲を絞る。不明なら必要な範囲を広げ、重要な不変条件には既存の性質ベーステストを使う。復元時は自分の変更だけを戻し、公開済みなら必要に応じて `git revert` する。
+- 文脈：標準CLIで必要な範囲を取得し、不足する場合だけ [RTK](https://github.com/rtk-ai/rtk) を試す。診断・根拠の欠落時は原出力を読む。
+- 来歴：既存履歴で不足する場合だけ [Entire Checkpoint](https://docs.entire.com/quickstart) を検討し、記録前に秘密情報・保存対象・保持期間・[ローカル保持設定](https://docs.entire.com/guides/checkpoints/keep-checkpoints-local) を確認する。未認可の外部送信は禁止。
+
+導入は[採否手順](../../skills/adjudicate/SKILL.md#比較手順)に従い、実消費トークンを含む総負担が減る既存処理だけ置換する。推定節約量を実測としない。必須依存・重複フック・常時索引・新規同期・専用検証工程は増やさない。
+
+### 開発・OS・配布の具体操作
+
+| 操作 | コマンド・契約 |
+| --- | --- |
+| 開発環境 | `mise install` / `mise exec -- COMMAND` / `mise run TASK`。[tools/env](https://mise.jdx.dev/configuration.html) · [tasks](https://mise.jdx.dev/tasks/task-configuration.html)。共有版は設定に置き、言語別の重複経路を増やさない |
+| Gitの作業状態 | `git status --short` / `git diff` / `git status --porcelain=v1 -uall` / `git worktree list --porcelain` / `git branch --list`。必要な変更を `git add PATH` → `git commit -m MESSAGE` → `git push origin main`。非強制、単一書き手。[Git](https://git-scm.com/docs) |
+| GitHubの作業 | `gh issue list --repo OWNER/REPO --state open` / `gh issue view NUMBER --repo OWNER/REPO` / `gh issue comment NUMBER --body TEXT` / `gh issue close NUMBER`。Issueは既存の仕事と結果の入口。[GitHub CLI](https://cli.github.com/manual/) |
+| Python依存 | `uv sync --locked` / `uv run COMMAND` / `uv lock`（更新時のみ）/[uv](https://docs.astral.sh/uv/) |
+| Python整形・型 | `uv run ruff format PATH`、[Ruff](https://docs.astral.sh/ruff/) · [ty](https://docs.astral.sh/ty/)。型解析・静的解析の専用検証工程は起動しない |
+| データ・ローカルDB | `sqlite3 -readonly DB "SELECT ..."` / `duckdb -c "SELECT ..."`（[SQLite CLI](https://sqlite.org/cli.html) · [DuckDB CLI](https://duckdb.org/docs/stable/clients/cli/overview)）。SQLは明示されたデータ契約に従う |
+| APIと構造データ | `curl --fail-with-body URL` / `jq FILTER FILE`（[jq](https://jqlang.org/manual/)） / [OpenAPI](https://spec.openapis.org/oas/latest.html)。認証・書込みは対象サービスの認可範囲 |
+| HTTP実装 | [Hono](https://hono.dev/docs/) と対象のWeb標準 |
+| 運用と同期 | [`rclone copy SOURCE DEST`](https://rclone.org/commands/rclone_copy/)。削除を伴うsyncは既存の認可されたキャッシュ処理以外で無条件に使わない。[combine](https://rclone.org/combine/) · [XDG](https://specifications.freedesktop.org/basedir-spec/latest/) |
+| OSの起動契約 | [systemd.timer](https://www.freedesktop.org/software/systemd/man/latest/systemd.timer.html) · [Windows Task Scheduler](https://learn.microsoft.com/en-us/windows/win32/taskschd/task-scheduler-start-page) · [WSL相互運用](https://learn.microsoft.com/en-us/windows/wsl/wsl-config#interop-settings) · `Get-Command NAME`。既存スケジュールを利用 |
+| インフラ | `pulumi stack select STACK` / `pulumi up`。認可されたstackのみ変更。[Pulumi IaC](https://www.pulumi.com/docs/iac/) |
+| リリース・依存更新 | [Renovate](https://docs.renovatebot.com/) · [mise manager](https://docs.renovatebot.com/modules/manager/mise/) · [Automerge](https://docs.renovatebot.com/key-concepts/automerge/) · [Release Please](https://github.com/googleapis/release-please)。既存の配布構成を利用 |
+| 秘密情報 | [SOPS](https://getsops.io/docs/) · [mise連携](https://mise.jdx.dev/environments/secrets/sops.html) · [Gitleaks](https://github.com/gitleaks/gitleaks)。秘密をログや会話に出さない。独立した検査ジョブは追加しない |
+| 実行資材 | [agrの設計思想](https://zenn.dev/kafka2306/articles/9f9997babac335) · [公式Agent Skills配布仕様](https://agentskills.io/specification)。既存資材から選び、個別のインストール手順を複製しない |
+
+PCのメモリ・電力計測は `mise run pc-opt-sample`（読み取り専用サンプル追記）・`mise run pc-opt-check`（安全な候補判定、差分なしはexit 1）・`mise run pc-opt-summarize -- --days 7`（0トークン集計）を使い、明示時のみ `uv run --no-project --python 3.12 scripts/pc_optimize.py apply` / `rollback --backup-dir DIR` を実行する。
+
+ランタイム衛生・回復分類・差分スキップは `mise run doctor`（0トークン・2秒未満、正常0/警告1/阻害2）・`uv run --no-project --python 3.12 python -B skills/autocatalyze/scripts/orca-preflight.py classify-error <signal>`（上限付き回復方針）・`mise run consolidate-precheck -- --input PATH --state-file FILE [--commit-state]`（不変時exit 1でLLMスキップ、変化時exit 0、入力欠落exit 2）・`mise run usage-audit -- --day YYYY-MM-DD --compact [--html PATH] [--max-session-tokens N] [--max-session-hours H]`（OpenCode DB/log/`tool-output`/Codex/Pi読み取り専用集計＋長大・長期セッション検出、`--wsl-root` 明示時のみWSL探索）を使う。`mise run skills-export` は既定で共通文書を同梱せず正本リンクへ書き換え（`--include-common-docs` / `--offline` で同梱）、dirty checkoutはexit 2で拒否する（`--allow-dirty` で解除）。
+`mise run local-llm-lock -- --slot SLUG [--lock-dir DIR] [--label TEXT] [--wait-ms MS] (--check | --run -- CMD...)` は直接GPU/llama.cppを起動する処理（検証・評価・性能計測・モデル取得）専用であり、gatewayでFIFO直列化済みのHTTP呼び出し元（pi/bots/automations）には絶対に使わない。
+`mise run trim-output -- [--input PATH] [--max-lines N] [--max-bytes N] [--head N] [--tail N] [--max-errors N] [--save-dir DIR]` は0トークンで過大出力を先頭・中間エラー（重複除去・行番号付き）・末尾へ圧縮し、上限内はそのまま出力する。
+
+転用キットは `mise run transfer-kit -- scaffold TARGET --kit SLUG --domain DOMAIN --title TITLE` で雛形を作り、`mise run transfer-kit -- validate KIT_DIR` で `transfer-kit.json` の来歴・機械ゲート（ケースは `kind` が `positive`/`negative`/`error` で、それぞれ `machine_gate.exit_codes` の `pass`/`fail`/`error` 終了コードを `expect_exit` に指定。既定は0/1/2）・人間確認ブリーフ・既存手順の変更/廃止を検証する。`--execute` を付けると機械ゲートを同梱フィクスチャに対して実行して期待終了コードと出力を確認する。契約の正本は [transfer_kit.py](../../scripts/transfer_kit.py)。

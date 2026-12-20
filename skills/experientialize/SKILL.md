@@ -11,7 +11,7 @@ description: "人間が得る体験からゲーム・UI・サービス・創作�
 
 ## 判断の根拠
 
-[体験価値と学習](../../BIBLES.md#体験価値と学習)を必要な判断から読む。Hassenzahl・MDA・Sylvesterで体験から仕組みを逆算し、Game Design Patternsで実例の共通原理を比較し、Houde・Hillで試作が答える問いを絞る。直接操作・Game Feelで意図と反応の距離を縮める。自己決定理論・Flow・好奇心から動機と緩急を考え、学習研究・GOV.UKの利用観察で体験の仮説を確かめる。[共通デザインの適用](../../COMMANDS.md#共通デザインの適用)も必要に応じて使う。
+[体験価値と学習](../../references/bibles/experience-and-learning.md)を必要な判断から読む。Hassenzahl・MDA・Sylvesterで体験から仕組みを逆算し、Game Design Patternsで実例の共通原理を比較し、Houde・Hillで試作が答える問いを絞る。直接操作・Game Feelで意図と反応の距離を縮める。自己決定理論・Flow・好奇心から動機と緩急を考え、学習研究・GOV.UKの利用観察で体験の仮説を確かめる。[共通デザインの適用](../../references/commands/publish-and-analysis.md#共通デザインの適用)も必要に応じて使う。
 
 ## 実例を研究し、体験を再構成する
 
