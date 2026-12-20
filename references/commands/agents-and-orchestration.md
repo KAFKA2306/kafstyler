@@ -51,6 +51,15 @@ tags:
 - 候補は同じ受入条件・推論設定ごとの品質、実消費枠・費用、期限で比較し、利用可能な別候補が全指標で同等以上かつ一つ以上で優れる担当を通常割当から除外する。独立枠の残量・更新時刻、専門能力、権限、速度が違う場合は同一資源として扱わず、実行時に残る候補を再計算する。Goの月額枠による試算は同一料金基準でのみ比較し、CodexやAntigravityの非公開枠と混同しない。
 - 実案件の受入条件を満たした成果数、完了時間、再作業、実消費枠・費用を既存履歴で比較し、同等品質なら少ない資源で達成する担当を選ぶ。ベンチマーク順位やリクエスト数を実成果の代用にしない。枠切替時は既存状態から再開し、同一案件の重複実行と書き込み競合を避ける。
 
+#### 実測パレート配分（正本・更新規則）
+
+既存の [orca_usage_audit.py](../../skills/autocatalyze/scripts/orca_usage_audit.py) `--pareto` が OpenCode DB・Codex・Pi の実履歴（生プロンプト非保存）を `(source, provider, model)` 単位で集計し、`cost_group`（`cloud_priced` / `local_zero_cost` / `subscription_or_unpriced`）を分離したままパレート比較する。第三者スコア選定の [select-models.mjs](../../skills/adjudicate/scripts/select-models.mjs) とは入力を混同せず、外部ポリシーJSONを更新する前に実測軸と未測軸を切り分けて確認する。
+
+- **0トークン更新コマンド**:
+  `uv run --no-project --managed-python --python 3.12 python -B skills/autocatalyze/scripts/orca_usage_audit.py --pareto --exclude-window START_ISO..END_ISO [--min-pareto-samples 10] [--html PATH]`
+- **実測軸と未測軸**: 比較対象は `cache_hit_ratio`（高ほど良い）・`actionable_error_rate`（Piの空 `errorMessage` ノイズ除外、低ほど良い）・`cost_per_1m_tokens`（`cloud_priced` 同士のみ、低ほど良い）。`unmeasured_axes`（`task_quality`, `wall_latency_p95`）は同等と仮定しない。ローカル推論の量子化容量計算は `#139` / `bots manager` の管轄。
+- **更新規則**: 既知の障害期間（例: `2026-12-20T00:00:00+09:00..2026-12-20T10:05:00+09:00`）は `--exclude-window` で除外し、`excluded_windows` 件数を明示する。`records < --min-pareto-samples`（既定 `10`）は `insufficient_samples` として判定から外す。他Botの本番設定を変更する前は必ずオーナー承認を得る。
+
 #### ローカル推論の継続性
 
 - 利用枠：受入条件を満たすローカル推論を優先する。週間・短期の残量と更新時刻を共有枠単位で確認し、枠不足時はクラウド依存工程だけ保留する。

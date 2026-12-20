@@ -315,6 +315,118 @@ class UsageAuditTests(unittest.TestCase):
         self.assertNotIn("evil<script>", html_out)
         self.assertIn("evil&lt;script&gt;", html_out)
 
+    def test_pareto_frontier_cost_group_separation_and_min_samples(self):
+        rows = [
+            {
+                "source": "opencode_db", "provider": "openrouter", "model": "fast-cheap",
+                "cost_group": "cloud_priced", "records": 12, "total_tokens": 100000,
+                "input_tokens": 20000, "cached_input_tokens": 80000, "output_tokens": 1000,
+                "cache_hit_ratio": 0.8, "estimated_cost_usd": 0.2, "cost_per_1m_tokens": 2.0,
+                "actionable_errors": 0, "actionable_error_rate": 0.0, "timeout_count": 0,
+            },
+            {
+                "source": "opencode_db", "provider": "openrouter", "model": "slower-worse",
+                "cost_group": "cloud_priced", "records": 12, "total_tokens": 100000,
+                "input_tokens": 50000, "cached_input_tokens": 50000, "output_tokens": 1000,
+                "cache_hit_ratio": 0.5, "estimated_cost_usd": 0.5, "cost_per_1m_tokens": 5.0,
+                "actionable_errors": 2, "actionable_error_rate": 0.1667, "timeout_count": 1,
+            },
+            {
+                "source": "pi", "provider": "local-bonsai", "model": "tiny-local",
+                "cost_group": "local_zero_cost", "records": 20, "total_tokens": 50000,
+                "input_tokens": 5000, "cached_input_tokens": 45000, "output_tokens": 500,
+                "cache_hit_ratio": 0.9, "estimated_cost_usd": 0.0, "cost_per_1m_tokens": 0.0,
+                "actionable_errors": 0, "actionable_error_rate": 0.0, "timeout_count": 0,
+            },
+            {
+                "source": "codex", "provider": "openai", "model": "sub-model",
+                "cost_group": "subscription_or_unpriced", "records": 15, "total_tokens": 80000,
+                "input_tokens": 20000, "cached_input_tokens": 60000, "output_tokens": 2000,
+                "cache_hit_ratio": 0.75, "estimated_cost_usd": None, "cost_per_1m_tokens": None,
+                "actionable_errors": 0, "actionable_error_rate": 0.0, "timeout_count": 0,
+            },
+            {
+                "source": "opencode_db", "provider": "openrouter", "model": "tiny-sample",
+                "cost_group": "cloud_priced", "records": 3, "total_tokens": 10000,
+                "input_tokens": 1000, "cached_input_tokens": 9000, "output_tokens": 100,
+                "cache_hit_ratio": 0.9, "estimated_cost_usd": 0.01, "cost_per_1m_tokens": 1.0,
+                "actionable_errors": 0, "actionable_error_rate": 0.0, "timeout_count": 0,
+            },
+        ]
+        result = audit.compute_pareto_frontier(rows, min_samples=10)
+        by_model = {r["model"]: r for r in result}
+        self.assertEqual(by_model["fast-cheap"]["dominates_status"], "frontier")
+        self.assertEqual(by_model["slower-worse"]["dominates_status"], "dominated")
+        self.assertEqual(by_model["slower-worse"]["dominated_by"], ["opencode_db:openrouter/fast-cheap"])
+        # local_zero_cost and subscription_or_unpriced must NEVER cross-dominate cloud_priced
+        self.assertEqual(by_model["tiny-local"]["dominates_status"], "frontier")
+        self.assertEqual(by_model["sub-model"]["dominates_status"], "frontier")
+        # small sample flagged
+        self.assertEqual(by_model["tiny-sample"]["dominates_status"], "insufficient_samples")
+        self.assertEqual(by_model["fast-cheap"]["unmeasured_axes"], ["task_quality", "wall_latency_p95"])
+
+    def test_pareto_exclude_window_pi_empty_error_noise_and_html_escape(self):
+        pi_root = self.root / "pi-pareto"
+        sess_dir = pi_root / "sessions" / "proj-b"
+        sess_dir.mkdir(parents=True)
+        # 2026-12-20T05:00:00+09:00 is inside outage window 00:00..10:05 JST
+        ts_excluded = int(audit._iso_to_ms("2026-12-20T05:00:00+09:00"))
+        ts_ok = int(audit._iso_to_ms("2026-12-20T10:30:00+09:00"))
+        lines = [
+            # Inside excluded window
+            json.dumps({
+                "type": "message",
+                "message": {
+                    "timestamp": ts_excluded, "provider": "local-muse", "model": "bad<img src=x>",
+                    "usage": {"input": 100, "output": 10, "cacheRead": 0, "totalTokens": 110, "cost": {"total": 0.0}},
+                    "errorMessage": "server down",
+                },
+            }),
+            # Empty errorMessage noise (must NOT count as actionable_error)
+            json.dumps({
+                "type": "message",
+                "message": {
+                    "timestamp": ts_ok, "provider": "local-muse", "model": "ok<script>",
+                    "usage": {"input": 100, "output": 20, "cacheRead": 100, "totalTokens": 220, "cost": {"total": 0.0}},
+                    "isError": True,
+                    "errorMessage": "",
+                },
+            }),
+            # Real actionable timeout error
+            json.dumps({
+                "type": "message",
+                "message": {
+                    "timestamp": ts_ok + 1000, "provider": "local-muse", "model": "ok<script>",
+                    "usage": {"input": 50, "output": 10, "cacheRead": 50, "totalTokens": 110, "cost": {"total": 0.0}},
+                    "errorMessage": "Request timed out",
+                },
+            }),
+        ]
+        (sess_dir / "s1.jsonl").write_text("\n".join(lines), encoding="utf-8")
+        pareto = audit.collect_pareto_metrics(
+            [], None, pi_root,
+            exclude_windows=["2026-12-20T00:00:00+09:00..2026-12-20T10:05:00+09:00"],
+            min_samples=2,
+        )
+        self.assertEqual(pareto["excluded_windows"][0]["excluded_records"], 1)
+        self.assertEqual(len(pareto["models"]), 1)
+        m = pareto["models"][0]
+        self.assertEqual(m["model"], "ok<script>")
+        self.assertEqual(m["records"], 2)
+        self.assertEqual(m["actionable_errors"], 1)
+        self.assertAlmostEqual(m["actionable_error_rate"], 0.5)
+        self.assertEqual(m["timeout_count"], 1)
+
+        report = {
+            "timezone": "Asia/Tokyo", "unavailable_metrics": [], "daily": {},
+            "opencode_log": {}, "opencode_tool_output": {}, "pi_agent": {},
+            "stale_giant_sessions": [], "pareto": pareto,
+        }
+        html_out = audit.render_html_snapshot(report)
+        self.assertIn("実測モデル配分（パレート比較）", html_out)
+        self.assertNotIn("ok<script>", html_out)
+        self.assertIn("ok&lt;script&gt;", html_out)
+
 
 if __name__ == "__main__":
     unittest.main()

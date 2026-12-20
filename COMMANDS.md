@@ -31,7 +31,7 @@ tags:
 | `mise run consolidate-precheck -- --input PATH --state-file FILE [--commit-state]` | 差分なし時 exit 1 でLLM起動をスキップ（変化時0/入力欠落2） |
 | `mise run local-llm-lock -- --slot SLUG [--lock-dir DIR] [--label TEXT] [--wait-ms MS] (--check \| --run -- CMD...)` | 直接GPU/llama.cpp起動専用ロック（gateway経由HTTP呼出には不使用） |
 | `mise run trim-output -- [--input PATH] [--max-lines N] [--max-bytes N] [--head N] [--tail N] [--max-errors N] [--save-dir DIR]` | 過大出力の先頭・重複除去エラー・末尾圧縮（0トークン） |
-| `mise run usage-audit -- --day YYYY-MM-DD --compact [--html PATH] [--max-session-tokens N] [--max-session-hours H]` | OpenCode/Codex/Pi利用量集計と長大・長期セッション検出 |
+| `mise run usage-audit -- --day YYYY-MM-DD --compact [--pareto] [--exclude-window START..END] [--html PATH] [--max-session-tokens N] [--max-session-hours H]` | OpenCode/Codex/Pi利用量集計、長大・長期セッション検出、実測パレート配分（[正本](references/commands/agents-and-orchestration.md#実測パレート配分正本更新規則)） |
 | `mise run skills-export --output PATH [--include-common-docs] [--allow-dirty]` | Agent Skills配布パッケージ生成（既定は共通文書非同梱） |
 | `mise run transfer-kit -- scaffold \| validate [--execute]` | 転用キットの雛形生成と来歴・機械ゲート検証（正本: [transfer_kit.py](scripts/transfer_kit.py)） |
 | `uv run --no-project --python 3.12 python -B scripts/watch_primary_sources.py` | 一次資料監視（`scripts/primary-sources.toml` に基づく差分確認） |

@@ -777,6 +777,373 @@ def detect_stale_giant_sessions(
     return flagged[:limit]
 
 
+_TIMEOUT_RE = re.compile(r"timeout|timed out|operation was aborted|ETIMEDOUT", re.I)
+_LOCAL_PROVIDERS = ("local", "ollama", "lmstudio", "llamacpp", "llama-cpp", "vllm", "bonsai")
+UNMEASURED_PARETO_AXES = ["task_quality", "wall_latency_p95"]
+
+
+def parse_exclude_windows(raw_windows: list[str] | None) -> list[dict]:
+    """Parse repeatable START_ISO..END_ISO windows into ms bounds."""
+    parsed: list[dict] = []
+    for raw in raw_windows or []:
+        if ".." not in raw:
+            raise ValueError(f"--exclude-window must be START_ISO..END_ISO: {raw}")
+        start_s, end_s = raw.split("..", 1)
+        start_ms = _iso_to_ms(start_s.strip())
+        end_ms = _iso_to_ms(end_s.strip())
+        if start_ms is None or end_ms is None or end_ms < start_ms:
+            raise ValueError(f"Invalid --exclude-window range: {raw}")
+        parsed.append({
+            "window": raw,
+            "start": start_s.strip(),
+            "end": end_s.strip(),
+            "start_ms": start_ms,
+            "end_ms": end_ms,
+            "excluded_records": 0,
+        })
+    return parsed
+
+
+def _is_excluded_ms(ts_ms: float | None, windows: list[dict]) -> bool:
+    if ts_ms is None or not windows:
+        return False
+    for w in windows:
+        if w["start_ms"] <= ts_ms <= w["end_ms"]:
+            w["excluded_records"] += 1
+            return True
+    return False
+
+
+def _split_provider_model(raw: str | None) -> tuple[str, str]:
+    if not raw or not str(raw).strip():
+        return ("unknown", "unknown")
+    text = str(raw).strip()
+    if "/" in text:
+        prov, model = text.split("/", 1)
+        return (prov.strip() or "unknown", model.strip() or "unknown")
+    return ("unknown", text)
+
+
+def _classify_cost_group(provider: str, estimated_cost_usd: float | None, cost_per_1m_tokens: float | None) -> str:
+    prov_l = (provider or "").lower()
+    if any(tok in prov_l for tok in _LOCAL_PROVIDERS) and (estimated_cost_usd is None or estimated_cost_usd == 0.0):
+        return "local_zero_cost"
+    if cost_per_1m_tokens is not None and cost_per_1m_tokens > 0:
+        return "cloud_priced"
+    return "subscription_or_unpriced"
+
+
+def compute_pareto_frontier(rows: list[dict], *, min_samples: int = 10) -> list[dict]:
+    """Compute non-dominated models strictly within each cost_group on measured axes only."""
+    by_group: dict[str, list[dict]] = defaultdict(list)
+    output: list[dict] = []
+    for row in rows:
+        item = dict(row)
+        item["unmeasured_axes"] = list(UNMEASURED_PARETO_AXES)
+        item["dominated_by"] = []
+        if item.get("records", 0) < min_samples:
+            item["dominates_status"] = "insufficient_samples"
+            output.append(item)
+        else:
+            by_group[item["cost_group"]].append(item)
+
+    def _dominates(a: dict, b: dict, cost_group: str) -> bool:
+        comparable = 0
+        strictly_better = 0
+        # Higher cache_hit_ratio is better
+        a_chr, b_chr = a.get("cache_hit_ratio"), b.get("cache_hit_ratio")
+        if isinstance(a_chr, (int, float)) and isinstance(b_chr, (int, float)):
+            comparable += 1
+            if a_chr < b_chr:
+                return False
+            if a_chr > b_chr:
+                strictly_better += 1
+        # Lower actionable_error_rate is better
+        a_err, b_err = a.get("actionable_error_rate"), b.get("actionable_error_rate")
+        if isinstance(a_err, (int, float)) and isinstance(b_err, (int, float)):
+            comparable += 1
+            if a_err > b_err:
+                return False
+            if a_err < b_err:
+                strictly_better += 1
+        # Lower cost_per_1m_tokens is better ONLY within cloud_priced
+        if cost_group == "cloud_priced":
+            a_cost, b_cost = a.get("cost_per_1m_tokens"), b.get("cost_per_1m_tokens")
+            if isinstance(a_cost, (int, float)) and isinstance(b_cost, (int, float)):
+                comparable += 1
+                if a_cost > b_cost:
+                    return False
+                if a_cost < b_cost:
+                    strictly_better += 1
+        return comparable > 0 and strictly_better > 0
+
+    for group, group_rows in by_group.items():
+        for b in group_rows:
+            dominators = [
+                f"{a['source']}:{a['provider']}/{a['model']}"
+                for a in group_rows
+                if a is not b and _dominates(a, b, group)
+            ]
+            if dominators:
+                b["dominates_status"] = "dominated"
+                b["dominated_by"] = sorted(dominators)
+            else:
+                b["dominates_status"] = "frontier"
+                b["dominated_by"] = []
+            output.append(b)
+
+    status_order = {"frontier": 0, "dominated": 1, "insufficient_samples": 2}
+    output.sort(key=lambda r: (r["cost_group"], status_order.get(r["dominates_status"], 9), -r["records"], r["provider"], r["model"]))
+    return output
+
+
+def collect_pareto_metrics(
+    codex_paths: list[Path],
+    opencode_db: Path | None,
+    pi_root: Path | None,
+    *,
+    exclude_windows: list[str] | None = None,
+    min_samples: int = 10,
+) -> dict:
+    """Aggregate per-(source, provider, model) history for Pareto allocation without raw prompts."""
+    windows = parse_exclude_windows(exclude_windows)
+    buckets: dict[tuple[str, str, str], dict] = {}
+
+    def _bucket(source: str, provider: str, model: str) -> dict:
+        key = (source, provider, model)
+        if key not in buckets:
+            buckets[key] = {
+                "source": source,
+                "provider": provider,
+                "model": model,
+                "records": 0,
+                "input_tokens": 0,
+                "cached_input_tokens": 0,
+                "output_tokens": 0,
+                "total_tokens": 0,
+                "_cost_seen": False,
+                "_cost_sum": 0.0,
+                "actionable_errors": 0,
+                "timeout_count": 0,
+            }
+        return buckets[key]
+
+    # 1. OpenCode DB
+    if opencode_db and opencode_db.is_file():
+        con = _open_sqlite_ro(opencode_db)
+        try:
+            tables = {r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()}
+            sess_models: dict[str, str | None] = {}
+            if "session_v2" in tables:
+                for sid, model_raw in con.execute("SELECT id, model FROM session_v2").fetchall():
+                    if isinstance(model_raw, str) and model_raw.startswith("{"):
+                        try:
+                            model_raw = json.loads(model_raw)
+                        except json.JSONDecodeError:
+                            pass
+                    sess_models[sid] = _resolve_model(model_raw)
+            if "session_message" in tables:
+                for sid, time_created, data_raw in con.execute(
+                    "SELECT session_id, time_created, data FROM session_message WHERE time_created IS NOT NULL AND data IS NOT NULL"
+                ).fetchall():
+                    if _is_excluded_ms(float(time_created), windows):
+                        continue
+                    try:
+                        data = json.loads(data_raw)
+                    except (TypeError, json.JSONDecodeError):
+                        continue
+                    if not isinstance(data, dict):
+                        continue
+                    tokens = data.get("tokens")
+                    if not isinstance(tokens, dict):
+                        continue
+                    raw_in = int(tokens.get("input") or 0)
+                    raw_out = int(tokens.get("output") or 0)
+                    raw_reason = int(tokens.get("reasoning") or 0)
+                    cache = tokens.get("cache") if isinstance(tokens.get("cache"), dict) else {}
+                    c_read = int(cache.get("read") or 0)
+                    c_write = int(cache.get("write") or 0)
+                    total_tok = raw_in + c_read + c_write + raw_out + raw_reason
+                    resolved = _resolve_model(data.get("model")) or sess_models.get(sid)
+                    provider, model = _split_provider_model(resolved)
+                    b = _bucket("opencode_db", provider, model)
+                    b["records"] += 1
+                    b["input_tokens"] += raw_in
+                    b["cached_input_tokens"] += c_read
+                    b["output_tokens"] += raw_out
+                    b["total_tokens"] += total_tok
+                    cost_raw = data.get("cost")
+                    if isinstance(cost_raw, (int, float)) and not isinstance(cost_raw, bool):
+                        b["_cost_seen"] = True
+                        b["_cost_sum"] += float(cost_raw)
+                    elif isinstance(cost_raw, dict) and isinstance(cost_raw.get("total"), (int, float)):
+                        b["_cost_seen"] = True
+                        b["_cost_sum"] += float(cost_raw["total"])
+                    err = data.get("error")
+                    if err:
+                        err_text = json.dumps(err, ensure_ascii=False) if not isinstance(err, str) else err
+                        if err_text.strip():
+                            b["actionable_errors"] += 1
+                            if _TIMEOUT_RE.search(err_text):
+                                b["timeout_count"] += 1
+        finally:
+            con.close()
+
+    # 2. Codex JSONL (final cumulative per session ID)
+    codex_sessions: dict[str, dict] = {}
+    for path in codex_paths:
+        if not path.is_file():
+            continue
+        session_id = path.stem
+        provider = "openai"
+        model = "unknown"
+        latest = None
+        with path.open(encoding="utf-8", errors="replace") as source:
+            for line in source:
+                try:
+                    record = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                payload = record.get("payload")
+                if not isinstance(payload, dict):
+                    continue
+                if record.get("type") == "session_meta":
+                    session_id = payload.get("id") or session_id
+                    if isinstance(payload.get("model_provider"), str) and payload["model_provider"].strip():
+                        provider = payload["model_provider"].strip()
+                    if isinstance(payload.get("model"), str) and payload["model"].strip():
+                        model = payload["model"].strip()
+                    continue
+                if record.get("type") == "turn_context":
+                    if isinstance(payload.get("model"), str) and payload["model"].strip():
+                        model = payload["model"].strip()
+                    continue
+                if record.get("type") == "event_msg" and payload.get("type") == "token_count":
+                    usage = (payload.get("info") or {}).get("total_token_usage")
+                    ts = record.get("timestamp")
+                    if isinstance(usage, dict) and ts:
+                        latest = (ts, usage)
+        if latest is None:
+            continue
+        ts, usage = latest
+        prev = codex_sessions.get(session_id)
+        if prev is None or ts > prev["ts"]:
+            codex_sessions[session_id] = {"ts": ts, "usage": usage, "provider": provider, "model": model}
+    for row in codex_sessions.values():
+        if _is_excluded_ms(_iso_to_ms(row["ts"]), windows):
+            continue
+        u = row["usage"]
+        b = _bucket("codex", row["provider"], row["model"])
+        b["records"] += 1
+        b["input_tokens"] += int(u.get("input_tokens") or 0)
+        b["cached_input_tokens"] += int(u.get("cached_input_tokens") or 0)
+        b["output_tokens"] += int(u.get("output_tokens") or 0)
+        b["total_tokens"] += int(u.get("total_tokens") or 0)
+
+    # 3. Pi Agent JSONL (deduped)
+    if pi_root and (pi_root / "sessions").is_dir():
+        seen: set[str] = set()
+        for jsonl in sorted((pi_root / "sessions").glob("*/*.jsonl")):
+            if not jsonl.is_file():
+                continue
+            with jsonl.open(encoding="utf-8", errors="replace") as source:
+                for line in source:
+                    try:
+                        record = json.loads(line)
+                    except json.JSONDecodeError:
+                        continue
+                    if not isinstance(record, dict) or record.get("type") != "message":
+                        continue
+                    msg = record.get("message")
+                    if not isinstance(msg, dict):
+                        continue
+                    dedup_id = msg.get("responseId") or record.get("id")
+                    if isinstance(dedup_id, str) and dedup_id.strip():
+                        dedup_key = f"id:{dedup_id.strip()}"
+                    else:
+                        dedup_key = "sha:" + hashlib.sha256(line.strip().encode("utf-8")).hexdigest()
+                    if dedup_key in seen:
+                        continue
+                    seen.add(dedup_key)
+                    ts = msg.get("timestamp") or record.get("timestamp")
+                    if isinstance(ts, (int, float)):
+                        ts_ms = float(ts)
+                    elif isinstance(ts, str):
+                        ts_ms = _iso_to_ms(ts)
+                    else:
+                        continue
+                    if _is_excluded_ms(ts_ms, windows):
+                        continue
+                    usage = msg.get("usage")
+                    err_msg = str(msg.get("errorMessage") or "").strip()
+                    if not isinstance(usage, dict) and not err_msg:
+                        continue
+                    provider = str(msg.get("provider") or "unknown").strip() or "unknown"
+                    model = str(msg.get("model") or "unknown").strip() or "unknown"
+                    b = _bucket("pi", provider, model)
+                    b["records"] += 1
+                    if isinstance(usage, dict):
+                        raw_in = int(usage.get("input") or 0)
+                        raw_out = int(usage.get("output") or 0)
+                        c_read = int(usage.get("cacheRead") or 0)
+                        c_write = int(usage.get("cacheWrite") or 0)
+                        raw_reason = int(usage.get("reasoning") or 0)
+                        tot = int(usage.get("totalTokens") or (raw_in + c_read + c_write + raw_out + raw_reason))
+                        b["input_tokens"] += raw_in
+                        b["cached_input_tokens"] += c_read
+                        b["output_tokens"] += raw_out
+                        b["total_tokens"] += tot
+                        cost_obj = usage.get("cost") if isinstance(usage.get("cost"), dict) else {}
+                        if isinstance(cost_obj.get("total"), (int, float)):
+                            b["_cost_seen"] = True
+                            b["_cost_sum"] += float(cost_obj["total"])
+                    # Empty errorMessage Pi noise is explicitly excluded from actionable_errors.
+                    if err_msg:
+                        b["actionable_errors"] += 1
+                        if _TIMEOUT_RE.search(err_msg):
+                            b["timeout_count"] += 1
+
+    rows: list[dict] = []
+    for b in buckets.values():
+        denom = b["input_tokens"] + b["cached_input_tokens"]
+        cache_hit_ratio = round(b["cached_input_tokens"] / denom, 4) if denom > 0 else None
+        est_cost = round(b["_cost_sum"], 6) if b["_cost_seen"] else None
+        cost_per_1m = round(b["_cost_sum"] * 1_000_000 / b["total_tokens"], 4) if (b["_cost_seen"] and b["total_tokens"] > 0) else None
+        err_rate = round(b["actionable_errors"] / b["records"], 4) if b["records"] > 0 else None
+        cost_group = _classify_cost_group(b["provider"], est_cost, cost_per_1m)
+        rows.append({
+            "source": b["source"],
+            "provider": b["provider"],
+            "model": b["model"],
+            "cost_group": cost_group,
+            "records": b["records"],
+            "total_tokens": b["total_tokens"],
+            "input_tokens": b["input_tokens"],
+            "cached_input_tokens": b["cached_input_tokens"],
+            "output_tokens": b["output_tokens"],
+            "cache_hit_ratio": cache_hit_ratio,
+            "estimated_cost_usd": est_cost,
+            "cost_per_1m_tokens": cost_per_1m,
+            "actionable_errors": b["actionable_errors"],
+            "actionable_error_rate": err_rate,
+            "timeout_count": b["timeout_count"],
+        })
+
+    models = compute_pareto_frontier(rows, min_samples=min_samples)
+    return {
+        "min_pareto_samples": min_samples,
+        "unmeasured_axes": list(UNMEASURED_PARETO_AXES),
+        "excluded_windows": [
+            {"window": w["window"], "start": w["start"], "end": w["end"], "excluded_records": w["excluded_records"]}
+            for w in windows
+        ],
+        "models": models,
+        "frontier_count": sum(1 for m in models if m["dominates_status"] == "frontier"),
+        "dominated_count": sum(1 for m in models if m["dominates_status"] == "dominated"),
+        "insufficient_samples_count": sum(1 for m in models if m["dominates_status"] == "insufficient_samples"),
+    }
+
+
 def aggregate(
     codex_paths: list[Path],
     orca_path: Path,
@@ -958,6 +1325,8 @@ def compact_report(report: dict) -> dict:
     }
     if "comparison" in report:
         compact["comparison"] = report["comparison"]
+    if "pareto" in report:
+        compact["pareto"] = report["pareto"]
     return compact
 
 
@@ -995,6 +1364,46 @@ def render_html_snapshot(report: dict) -> str:
             f"<td>{esc(s.get('session_id_short', ''))}</td><td>{esc(s.get('total_tokens', 0))}</td>"
             f"<td>{esc(ratio_str)}</td><td>{esc(s.get('age_hours', 0))}h</td>"
             f"<td>{esc(', '.join(s.get('reason', [])))}</td></tr>"
+        )
+    pareto = report.get("pareto")
+    pareto_section = ""
+    if isinstance(pareto, dict):
+        p_rows = []
+        for m in pareto.get("models", []):
+            chr_v = m.get("cache_hit_ratio")
+            chr_s = f"{chr_v * 100:.1f}%" if isinstance(chr_v, (int, float)) else "—"
+            er_v = m.get("actionable_error_rate")
+            er_s = f"{er_v * 100:.2f}%" if isinstance(er_v, (int, float)) else "—"
+            cp_v = m.get("cost_per_1m_tokens")
+            cp_s = f"${cp_v:.4f}" if isinstance(cp_v, (int, float)) else "—"
+            dom_by = ", ".join(m.get("dominated_by", [])) or "—"
+            p_rows.append(
+                f"<tr><td>{esc(m.get('cost_group', ''))}</td><td>{esc(m.get('source', ''))}</td>"
+                f"<td>{esc(m.get('provider', ''))}/{esc(m.get('model', ''))}</td>"
+                f"<td>{esc(m.get('records', 0))}</td><td>{esc(m.get('total_tokens', 0))}</td>"
+                f"<td>{esc(chr_s)}</td><td>{esc(er_s)}</td><td>{esc(cp_s)}</td>"
+                f"<td>{esc(m.get('dominates_status', ''))}</td><td>{esc(dom_by)}</td></tr>"
+            )
+        excl = pareto.get("excluded_windows", [])
+        excl_html = (
+            "<p class=\"muted\">Excluded windows: "
+            + ", ".join(f"{esc(w.get('window', ''))} ({esc(w.get('excluded_records', 0))} records)" for w in excl)
+            + "</p>"
+            if excl
+            else ""
+        )
+        unm = ", ".join(esc(x) for x in pareto.get("unmeasured_axes", UNMEASURED_PARETO_AXES))
+        pareto_section = (
+            "<div class=\"card\">"
+            "<h2>実測モデル配分（パレート比較）</h2>"
+            f"<p class=\"muted\">min_pareto_samples: {esc(pareto.get('min_pareto_samples', 10))} | "
+            f"Unmeasured axes (not assumed equal): {unm}</p>"
+            f"{excl_html}"
+            "<table><thead><tr><th>Cost Group</th><th>Source</th><th>Provider/Model</th><th>Records</th>"
+            "<th>Total Tokens</th><th>Cache Hit</th><th>Actionable Err</th><th>Cost/1M</th>"
+            "<th>Status</th><th>Dominated By</th></tr></thead>"
+            f"<tbody>{''.join(p_rows) or '<tr><td colspan=\"10\">No models</td></tr>'}</tbody></table>"
+            "</div>"
         )
     missing = "".join(f"<li>{esc(m)}</li>" for m in report.get("unavailable_metrics", []))
     return f"""<!doctype html>
@@ -1044,6 +1453,7 @@ th, td {{ border-bottom: 1px solid var(--border); padding: 8px; text-align: left
 <tbody>{"".join(stale_rows) or '<tr><td colspan="7">No stale giant sessions</td></tr>'}</tbody>
 </table>
 </div>
+{pareto_section}
 <div class="card">
 <h2>Missing / Unsupported Telemetry</h2>
 <ul>{missing}</ul>
@@ -1067,6 +1477,9 @@ def main(argv=None) -> int:
     parser.add_argument("--pi-root", type=Path, default=Path.home() / ".pi" / "agent")
     parser.add_argument("--max-session-tokens", type=int, default=20_000_000, help="Threshold for stale giant session token budget")
     parser.add_argument("--max-session-hours", type=float, default=24.0, help="Threshold for stale giant session span hours")
+    parser.add_argument("--pareto", action="store_true", help="Compute history-driven Pareto model allocation across OpenCode DB, Codex, and Pi")
+    parser.add_argument("--exclude-window", action="append", dest="exclude_windows", help="Exclude START_ISO..END_ISO window from --pareto (repeatable)")
+    parser.add_argument("--min-pareto-samples", type=int, default=10, help="Minimum records required before Pareto dominance comparison")
     parser.add_argument("--html", type=Path, help="Write a standalone single-file HTML snapshot to this path")
     parser.add_argument("--day", help="Show one JST date, YYYY-MM-DD")
     parser.add_argument("--compact", action="store_true", help="Show per-day totals with missing metrics and anomalies")
@@ -1099,6 +1512,12 @@ def main(argv=None) -> int:
             opencode_tool_output=args.opencode_tool_output, pi_root=args.pi_root,
             max_session_tokens=args.max_session_tokens, max_session_hours=args.max_session_hours,
         )
+        if args.pareto:
+            result["pareto"] = collect_pareto_metrics(
+                paths, args.opencode_db, args.pi_root,
+                exclude_windows=args.exclude_windows,
+                min_samples=args.min_pareto_samples,
+            )
         if args.before:
             baseline = json.loads(args.before.read_text(encoding="utf-8"))
             result["comparison"] = compare_reports(baseline, result)
