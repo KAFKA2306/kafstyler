@@ -297,12 +297,32 @@ ERROR_POLICIES = {
         "retryable": False, "max_retries": 0, "escalate": True, "exit_code": 2, "ms_hint": 0,
         "action": "Stop immediately and request owner action (auth/CAPTCHA/force-push/conflict/scope).",
     },
+    "local_queue_saturated": {
+        "retryable": True, "max_retries": 1, "escalate": False, "exit_code": 1, "ms_hint": 5000,
+        "action": "Serialize requests and retry once with jittered backoff; do not hammer a 1-slot local server.",
+    },
+    "local_gpu_vram_busy": {
+        "retryable": False, "max_retries": 0, "escalate": False, "exit_code": 1, "ms_hint": 10000,
+        "action": "Defer or fall back to an API or smaller model; do not busy-retry while GPU VRAM is busy.",
+    },
+    "local_server_down": {
+        "retryable": False, "max_retries": 0, "escalate": True, "exit_code": 2, "ms_hint": 0,
+        "action": "Local LLM server is unreachable; restart the service or route to a fallback provider.",
+    },
+    "socket_drop": {
+        "retryable": True, "max_retries": 1, "escalate": False, "exit_code": 1, "ms_hint": 2000,
+        "action": "Retry once on transient socket drop (UND_ERR_SOCKET).",
+    },
 }
 
 _ERROR_PATTERNS = (
-    ("zdr_unavailable", re.compile(r"zdr_unavailable|No audited ZDR providers", re.I)),
+    ("zdr_unavailable", re.compile(r"zdr_unavailable|No audited ZDR\b.*providers", re.I)),
     ("sse_event_too_large", re.compile(r"sse_event_too_large|Pending SSE event exceeded|SSE.*exceed", re.I)),
     ("true_human_gate", re.compile(r"true_human_gate|CAPTCHA|force[- ]push|non-fast-forward|permission denied|unauthorized", re.I)),
+    ("local_queue_saturated", re.compile(r"local_queue_saturated|queue_saturated", re.I)),
+    ("local_gpu_vram_busy", re.compile(r"local_gpu_vram_busy|gpu_vram_busy", re.I)),
+    ("local_server_down", re.compile(r"local_server_down|ECONNREFUSED|server is shutting down", re.I)),
+    ("socket_drop", re.compile(r"socket_drop|UND_ERR_SOCKET", re.I)),
     ("stub_runtime", re.compile(r"stub_runtime|WindowsApps.*python|System32\\python|Python was not found", re.I)),
     ("cli_path_mangling", re.compile(r"cli_path_mangling|Program Files/Git/|MSYS_NO_PATHCONV", re.I)),
     ("dirty_generated_cache", re.compile(r"dirty_generated_cache|__pycache__|\.py[cod]\b", re.I)),
@@ -383,7 +403,7 @@ def _scan_opencode_log(path: Path, since_hours: int) -> dict:
     cutoff = datetime.now(timezone.utc) - timedelta(hours=since_hours)
     ts_re = re.compile(r"\b(\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:\.\d+)?Z?)\b")
     patterns = (
-        ("zdr_unavailable", re.compile(r"No audited ZDR providers|zdr.*unavailable", re.I)),
+        ("zdr_unavailable", re.compile(r"No audited ZDR\b.*providers|zdr.*unavailable", re.I)),
         ("sse_event_too_large", re.compile(r"Pending SSE event exceeded|SSE.*exceed", re.I)),
         ("cli_path_or_usage_error", re.compile(r"Program Files/Git/|MSYS|unknown option|usage:", re.I)),
     )
@@ -451,6 +471,37 @@ def _check_checkout_hygiene(repo: Path, *, fetch: bool = False) -> dict:
     }
 
 
+def _lint_pi_settings(path: Path) -> dict:
+    if not path.is_file():
+        return {"status": "ok", "available": False, "path": str(path), "warnings": [], "errors": []}
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        return {"status": "error", "available": True, "path": str(path), "warnings": [], "errors": [f"invalid JSON: {type(exc).__name__}"]}
+    if not isinstance(data, dict):
+        return {"status": "error", "available": True, "path": str(path), "warnings": [], "errors": ["root must be a JSON object"]}
+    retry = data.get("retry") if isinstance(data.get("retry"), dict) else {}
+    provider = retry.get("provider") if isinstance(retry.get("provider"), dict) else {}
+    max_retries = retry.get("maxRetries")
+    timeout_ms = provider.get("timeoutMs")
+    http_idle_ms = data.get("httpIdleTimeoutMs")
+    warnings = []
+    if isinstance(timeout_ms, (int, float)) and timeout_ms >= 1_800_000:
+        warnings.append(f"retry.provider.timeoutMs is {int(timeout_ms)}ms (>=30m)")
+    if isinstance(http_idle_ms, (int, float)) and http_idle_ms >= 1_800_000:
+        warnings.append(f"httpIdleTimeoutMs is {int(http_idle_ms)}ms (>=30m)")
+    return {
+        "status": "warn" if warnings else "ok",
+        "available": True,
+        "path": str(path),
+        "max_retries": max_retries,
+        "provider_timeout_ms": timeout_ms,
+        "http_idle_timeout_ms": http_idle_ms,
+        "warnings": warnings,
+        "errors": [],
+    }
+
+
 def _check_plugin_mirror(mirror_dir: Path, sync_state: Path | None) -> dict:
     result: dict = {"status": "ok", "available": mirror_dir.exists(), "path": str(mirror_dir)}
     if sync_state and sync_state.is_file():
@@ -471,6 +522,7 @@ def doctor_main(argv=None) -> int:
     parser.add_argument("--repo", type=Path, default=Path.cwd())
     parser.add_argument("--opencode-config", type=Path, default=Path.home() / ".config" / "opencode" / "opencode.json")
     parser.add_argument("--opencode-log", type=Path, default=Path.home() / ".local" / "share" / "opencode" / "log" / "opencode.log")
+    parser.add_argument("--pi-settings", type=Path, default=Path.home() / ".pi" / "agent" / "settings.json")
     parser.add_argument("--plugin-mirror", type=Path, default=Path.home() / ".gemini" / "config" / "plugins" / "kafstyler")
     parser.add_argument("--sync-state", type=Path, default=Path.home() / ".codex" / "skills" / "kafstyler" / "sync-state.json")
     parser.add_argument("--since-hours", type=int, default=24)
@@ -492,6 +544,7 @@ def doctor_main(argv=None) -> int:
         checkout_check["status"] = "error"
     config_check = _lint_opencode_config(args.opencode_config)
     log_check = _scan_opencode_log(args.opencode_log, args.since_hours)
+    pi_settings_check = _lint_pi_settings(args.pi_settings)
     mirror_check = _check_plugin_mirror(args.plugin_mirror, args.sync_state)
 
     checks = {
@@ -499,6 +552,7 @@ def doctor_main(argv=None) -> int:
         "checkout": checkout_check,
         "opencode_config": config_check,
         "opencode_log": log_check,
+        "pi_settings": pi_settings_check,
         "plugin_mirror": mirror_check,
     }
     recovery_hints = []

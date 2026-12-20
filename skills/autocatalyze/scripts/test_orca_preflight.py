@@ -137,6 +137,14 @@ class DoctorAndRecoveryTests(RepoCase):
         self.assertEqual(preflight.classify_error_signal("__pycache__")["error_class"], "dirty_generated_cache")
         self.assertEqual(preflight.classify_error_signal("WindowsApps\\python.exe")["error_class"], "stub_runtime")
         self.assertEqual(preflight.classify_error_signal("CAPTCHA required")["error_class"], "true_human_gate")
+        self.assertEqual(preflight.classify_error_signal("queue_saturated")["error_class"], "local_queue_saturated")
+        self.assertEqual(preflight.classify_error_signal("queue_saturated")["max_retries"], 1)
+        self.assertEqual(preflight.classify_error_signal("gpu_vram_busy")["error_class"], "local_gpu_vram_busy")
+        self.assertFalse(preflight.classify_error_signal("gpu_vram_busy")["retryable"])
+        self.assertEqual(preflight.classify_error_signal("ECONNREFUSED")["error_class"], "local_server_down")
+        self.assertTrue(preflight.classify_error_signal("ECONNREFUSED")["escalate"])
+        self.assertEqual(preflight.classify_error_signal("UND_ERR_SOCKET")["error_class"], "socket_drop")
+        self.assertEqual(preflight.classify_error_signal("AI.Error: No audited ZDR (Zero Data Retention) providers")["error_class"], "zdr_unavailable")
 
     def test_doctor_lints_config_without_printing_secrets(self):
         cfg = self.repo / "opencode.json"
@@ -147,13 +155,19 @@ class DoctorAndRecoveryTests(RepoCase):
             "compaction": {"auto": True},
         }), encoding="utf-8")
         log = self.repo / "opencode.log"
-        log.write_text("2099-01-01T00:00:00Z ERROR No audited ZDR providers\n", encoding="utf-8")
+        log.write_text('timestamp=2099-01-01T00:00:00Z level=ERROR cause="AI.Error: No audited ZDR (Zero Data Retention) providers are available"\n', encoding="utf-8")
+        pi_settings = self.repo / "settings.json"
+        pi_settings.write_text(json.dumps({
+            "retry": {"maxRetries": 4, "provider": {"timeoutMs": 7200000}},
+            "httpIdleTimeoutMs": 7200000,
+        }), encoding="utf-8")
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
             rc = preflight.doctor_main([
                 "--repo", str(self.repo),
                 "--opencode-config", str(cfg),
                 "--opencode-log", str(log),
+                "--pi-settings", str(pi_settings),
                 "--plugin-mirror", str(self.repo / "no-mirror"),
                 "--sync-state", str(self.repo / "no-state.json"),
             ])
@@ -163,6 +177,8 @@ class DoctorAndRecoveryTests(RepoCase):
         data = json.loads(text)
         self.assertEqual(data["checks"]["opencode_config"]["status"], "warn")
         self.assertEqual(data["checks"]["opencode_log"]["counts"]["zdr_unavailable"], 1)
+        self.assertEqual(data["checks"]["pi_settings"]["status"], "warn")
+        self.assertEqual(len(data["checks"]["pi_settings"]["warnings"]), 2)
 
     def test_consolidate_precheck_changed_noop_and_missing(self):
         mem = self.repo / "memory"

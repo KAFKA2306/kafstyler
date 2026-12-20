@@ -206,7 +206,7 @@ def opencode_db_usage(path: Path) -> tuple[dict, dict, dict]:
 
 _LOG_TS_RE = re.compile(r"\b(\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:\.\d+)?Z?)\b")
 _LOG_BUCKETS = (
-    ("zdr_unavailable", re.compile(r"No audited ZDR providers|zdr.*unavailable", re.I)),
+    ("zdr_unavailable", re.compile(r"No audited ZDR\b.*providers|zdr.*unavailable", re.I)),
     ("sse_event_too_large", re.compile(r"Pending SSE event exceeded|SSE.*exceed", re.I)),
     ("cli_path_or_usage_error", re.compile(r"Program Files/Git/|MSYS|unknown option|usage:", re.I)),
     ("rate_limit", re.compile(r"\b429\b|rate.?limit|quota.?exhaust", re.I)),
@@ -294,14 +294,125 @@ def tool_output_stats(path: Path) -> dict:
     }
 
 
-def pi_probe(path: Path) -> dict:
-    """Report presence of ~/.pi/agent without guessing token schema."""
-    return {
-        "available": path.exists(),
+_PI_ERROR_BUCKETS = (
+    ("local_queue_saturated", re.compile(r"queue_saturated", re.I)),
+    ("local_gpu_vram_busy", re.compile(r"gpu_vram_busy", re.I)),
+    ("local_server_down", re.compile(r"ECONNREFUSED|server is shutting down", re.I)),
+    ("local_timeout", re.compile(r"Request timed out|operation was aborted|backend_stream_error", re.I)),
+    ("socket_drop", re.compile(r"UND_ERR_SOCKET", re.I)),
+)
+
+
+def _classify_pi_error(message: str) -> str:
+    for name, pattern in _PI_ERROR_BUCKETS:
+        if pattern.search(message):
+            return name
+    return "other"
+
+
+def pi_usage(path: Path) -> tuple[dict, dict]:
+    """Read-only per-message Pi Agent JSONL parser; never reads auth.json or raw prompts."""
+    sessions_dir = path / "sessions"
+    if not sessions_dir.is_dir():
+        return {}, {"available": path.exists(), "path": str(path), "schema": "sessions_missing", "files": 0, "messages": 0, "errors": 0, "error_buckets": {}, "malformed_lines": 0}
+    daily = defaultdict(lambda: {
+        "messages": 0,
+        "input_tokens": 0,
+        "cached_input_tokens": 0,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 0,
+        "reasoning_output_tokens": 0,
+        "total_tokens": 0,
+        "cost_total": 0.0,
+        "cache_hit_ratio": None,
+        "errors": 0,
+        "error_buckets": {},
+        "providers": {},
+    })
+    files_seen = 0
+    total_msgs = 0
+    total_errs = 0
+    malformed = 0
+    global_err_buckets: dict[str, int] = {}
+    for jsonl in sorted(sessions_dir.glob("*/*.jsonl")):
+        if not jsonl.is_file():
+            continue
+        files_seen += 1
+        with jsonl.open(encoding="utf-8", errors="replace") as source:
+            for line in source:
+                try:
+                    record = json.loads(line)
+                except json.JSONDecodeError:
+                    malformed += 1
+                    continue
+                if not isinstance(record, dict) or record.get("type") != "message":
+                    continue
+                msg = record.get("message")
+                if not isinstance(msg, dict):
+                    continue
+                ts = msg.get("timestamp") or record.get("timestamp")
+                if isinstance(ts, (int, float)):
+                    day = _day_ms(ts)
+                elif isinstance(ts, str) and ts:
+                    try:
+                        day = _day(ts)
+                    except ValueError:
+                        continue
+                else:
+                    continue
+                row = daily[day]
+                usage = msg.get("usage")
+                if isinstance(usage, dict):
+                    raw_in = int(usage.get("input") or 0)
+                    raw_out = int(usage.get("output") or 0)
+                    c_read = int(usage.get("cacheRead") or 0)
+                    c_write = int(usage.get("cacheWrite") or 0)
+                    raw_reason = int(usage.get("reasoning") or 0)
+                    tot = int(usage.get("totalTokens") or (raw_in + c_read + c_write + raw_out + raw_reason))
+                    cost_obj = usage.get("cost") if isinstance(usage.get("cost"), dict) else {}
+                    cost_val = float(cost_obj.get("total") or 0.0)
+                    row["messages"] += 1
+                    row["input_tokens"] += raw_in
+                    row["cached_input_tokens"] += c_read
+                    row["cache_write_input_tokens"] += c_write
+                    row["output_tokens"] += raw_out
+                    row["reasoning_output_tokens"] += raw_reason
+                    row["total_tokens"] += tot
+                    row["cost_total"] += cost_val
+                    total_msgs += 1
+                    prov = str(msg.get("provider") or "unknown")
+                    model = str(msg.get("model") or "unknown")
+                    pm_key = f"{prov}/{model}"
+                    pm = row["providers"].setdefault(pm_key, {"messages": 0, "total_tokens": 0})
+                    pm["messages"] += 1
+                    pm["total_tokens"] += tot
+                if msg.get("isError") or msg.get("stopReason") == "error" or msg.get("errorMessage"):
+                    bucket = _classify_pi_error(str(msg.get("errorMessage") or ""))
+                    row["errors"] += 1
+                    row["error_buckets"][bucket] = row["error_buckets"].get(bucket, 0) + 1
+                    global_err_buckets[bucket] = global_err_buckets.get(bucket, 0) + 1
+                    total_errs += 1
+    for row in daily.values():
+        denom = row["input_tokens"] + row["cached_input_tokens"]
+        row["cache_hit_ratio"] = round(row["cached_input_tokens"] / denom, 4) if denom > 0 else None
+    meta = {
+        "available": True,
         "path": str(path),
-        "schema": "unsupported",
-        "tokens": "missing",
+        "schema": "jsonl_v1",
+        "files": files_seen,
+        "messages": total_msgs,
+        "errors": total_errs,
+        "error_buckets": global_err_buckets,
+        "malformed_lines": malformed,
+        "cache_formula": "cacheRead / (input + cacheRead)",
     }
+    return dict(sorted(daily.items())), meta
+
+
+def pi_probe(path: Path) -> dict:
+    """Backward-compatible wrapper returning Pi usage metadata."""
+    _, meta = pi_usage(path)
+    return meta
 
 
 def codex_usage(paths: list[Path]) -> tuple[dict, dict]:
@@ -538,17 +649,18 @@ def aggregate(
     oc_daily, oc_meta, oc_check = opencode_db_usage(opencode_db) if opencode_db else ({}, {}, {"available": False})
     oc_log = opencode_log_errors(opencode_log) if opencode_log else {"available": False, "total": 0, "buckets": {}}
     oc_out = tool_output_stats(opencode_tool_output) if opencode_tool_output else {"available": False, "file_count": 0, "total_bytes": 0, "max_bytes": 0, "over_50kb_count": 0}
-    pi = pi_probe(pi_root) if pi_root else {"available": False, "schema": "unsupported", "tokens": "missing"}
-    days = sorted(set(codex) | set(claude) | set(orca) | set(bots) | set(quota) | set(oc_daily))
+    pi_daily, pi = pi_usage(pi_root) if pi_root else ({}, {"available": False, "schema": "sessions_missing", "files": 0, "messages": 0, "errors": 0, "error_buckets": {}})
+    days = sorted(set(codex) | set(claude) | set(orca) | set(bots) | set(quota) | set(oc_daily) | set(pi_daily))
     return {
         "timezone": "Asia/Tokyo",
-        "method": "Codex token_count uses final cumulative usage once per session ID; Claude totals sum input, cache-read, cache-create, and output fields per unique message ID; OpenCode DB aggregates per-message tokens by JST message timestamp with cache_hit_ratio = cache_read / (input + cache_read); Orca aggregates have no run ID and are summed by row; bot-work rows contain no token usage.",
-        "unavailable_metrics": ["communication bytes", "per-bot token usage from bot-work", "token usage for providers absent from Codex, Claude, OpenCode DB, and Orca usage sources"],
+        "method": "Codex token_count uses final cumulative usage once per session ID; Claude totals sum input, cache-read, cache-create, and output fields per unique message ID; OpenCode DB aggregates per-message tokens by JST message timestamp with cache_hit_ratio = cache_read / (input + cache_read); Pi Agent aggregates per-message JSONL tokens by JST timestamp; Orca aggregates have no run ID and are summed by row; bot-work rows contain no token usage.",
+        "unavailable_metrics": ["communication bytes", "per-bot token usage from bot-work", "token usage for providers absent from Codex, Claude, OpenCode DB, Pi Agent, and Orca usage sources"],
         "daily": {
             day: {
                 "codex": codex.get(day, {"runs": 0, "tokens": "missing"}),
                 "claude": claude.get(day, {"events": 0, "tokens": "missing"}),
                 "opencode_db": oc_daily.get(day, {"messages": 0, "tokens": "missing"}),
+                "pi": pi_daily.get(day, {"messages": 0, "tokens": "missing"}),
                 "orca": orca.get(day, {"rows": 0, "tokens": "missing"}),
                 "bot_work": bots.get(day, {"work_items": 0, "tokens": "missing"}),
                 "quota_readings": quota.get(day, {}),
@@ -662,6 +774,7 @@ def compact_report(report: dict) -> dict:
             "codex": {key: codex[key] for key in ("runs", *METRICS, "missing_metrics") if key in codex},
             "claude": {key: claude[key] for key in ("events", *METRICS, "missing_metrics") if key in claude},
             "opencode_db": oc_day,
+            "pi": sources.get("pi", {"messages": 0, "tokens": "missing"}),
             "orca": {key: orca[key] for key in ("rows", "events", *METRICS, "missing_metrics", "estimated_cost_usd", "providers") if key in orca},
             "bot_work": {"work_items": bot.get("work_items", 0), "by_bot_id": bot.get("by_bot_id", {})},
             "quota_readings": quota,
@@ -742,8 +855,12 @@ th, td {{ border-bottom: 1px solid var(--border); padding: 8px; text-align: left
 <p>Files: {esc(out.get("file_count", 0))} | Total bytes: {esc(out.get("total_bytes", 0))} | Max bytes: {esc(out.get("max_bytes", 0))} | &gt;50 KB: {esc(out.get("over_50kb_count", 0))}</p>
 </div>
 <div class="card">
+<h2>Pi Agent Telemetry</h2>
+<p>Schema: {esc(pi.get("schema", "sessions_missing"))} | Files: {esc(pi.get("files", 0))} | Messages: {esc(pi.get("messages", 0))} | Errors: {esc(pi.get("errors", 0))}</p>
+<p class="muted">Error buckets: {esc(json.dumps(pi.get("error_buckets", {}), ensure_ascii=False))}</p>
+</div>
+<div class="card">
 <h2>Missing / Unsupported Telemetry</h2>
-<p>Pi Agent: available={esc(pi.get("available", False))}, schema={esc(pi.get("schema", "unsupported"))}</p>
 <ul>{missing}</ul>
 </div>
 </body>

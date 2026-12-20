@@ -185,6 +185,65 @@ class UsageAuditTests(unittest.TestCase):
         self.assertNotIn("<script>alert(1)</script>", html_text)
         self.assertIn("&lt;script&gt;alert(1)&lt;/script&gt;", html_text)
 
+    def test_opencode_log_exact_zdr_format(self):
+        log = self.root / "opencode-zdr.log"
+        log.write_text(
+            'timestamp=2026-12-19T15:06:05.269Z level=ERROR run=abc message="Failed to drain Session" '
+            'cause="AI.Error: No audited ZDR (Zero Data Retention) providers are available for model: deepseek/deepseek-v4.1-flash-1214."\n',
+            encoding="utf-8",
+        )
+        res = audit.opencode_log_errors(log)
+        self.assertEqual(res["total"], 1)
+        self.assertEqual(res["buckets"]["zdr_unavailable"], 1)
+
+    def test_pi_usage_jsonl_tokens_and_error_buckets(self):
+        pi_root = self.root / "pi"
+        sess_dir = pi_root / "sessions" / "proj-a"
+        sess_dir.mkdir(parents=True)
+        (pi_root / "auth.json").write_text('{"secret":"NEVER_READ"}', encoding="utf-8")
+        lines = [
+            json.dumps({"type": "session", "id": "s1"}),
+            json.dumps({
+                "type": "message",
+                "message": {
+                    "timestamp": 1797696000000,
+                    "provider": "local-bonsai",
+                    "model": "m1",
+                    "role": "assistant",
+                    "usage": {"input": 100, "output": 20, "cacheRead": 300, "cacheWrite": 0, "reasoning": 5, "totalTokens": 425, "cost": {"total": 0.0}},
+                },
+            }),
+            json.dumps({
+                "type": "message",
+                "message": {
+                    "timestamp": 1797696001000,
+                    "isError": True,
+                    "errorMessage": "queue_saturated SECRET_BODY",
+                },
+            }),
+            json.dumps({
+                "type": "message",
+                "message": {
+                    "timestamp": 1797696002000,
+                    "stopReason": "error",
+                    "errorMessage": "gpu_vram_busy",
+                },
+            }),
+            "{malformed",
+        ]
+        (sess_dir / "s1.jsonl").write_text("\n".join(lines), encoding="utf-8")
+        daily, meta = audit.pi_usage(pi_root)
+        self.assertEqual(meta["schema"], "jsonl_v1")
+        self.assertEqual(meta["messages"], 1)
+        self.assertEqual(meta["errors"], 2)
+        self.assertEqual(meta["malformed_lines"], 1)
+        self.assertEqual(daily["2026-12-20"]["total_tokens"], 425)
+        self.assertAlmostEqual(daily["2026-12-20"]["cache_hit_ratio"], 0.75)
+        self.assertEqual(meta["error_buckets"]["local_queue_saturated"], 1)
+        self.assertEqual(meta["error_buckets"]["local_gpu_vram_busy"], 1)
+        self.assertNotIn("NEVER_READ", json.dumps(meta))
+        self.assertNotIn("SECRET_BODY", json.dumps(daily))
+
 
 if __name__ == "__main__":
     unittest.main()
