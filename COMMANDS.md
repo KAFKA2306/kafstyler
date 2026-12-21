@@ -34,7 +34,7 @@ tags:
 | `mise run usage-audit -- --day YYYY-MM-DD --compact [--pareto] [--exclude-window START..END] [--html PATH] [--max-session-tokens N] [--max-session-hours H]` | OpenCode/Codex/Pi利用量集計、長大・長期セッション検出、実測パレート配分（[正本](references/commands/agents-and-orchestration.md#実測パレート配分正本更新規則)） |
 | `mise run skills-export --output PATH [--include-common-docs] [--allow-dirty]` | Agent Skills配布パッケージ生成（既定は共通文書非同梱） |
 | `mise run transfer-kit -- scaffold \| validate [--execute]` | 転用キットの雛形生成と来歴・機械ゲート検証（正本: [transfer_kit.py](scripts/transfer_kit.py)） |
-| `mise run ux-journey -- scaffold \| validate PATH [--json]` | 2クリック体験の摩擦予算・層別カタログ・自動再開検証（0トークン、正本: [ux_journey_check.py](scripts/ux_journey_check.py)） |
+| `mise run ux-journey -- scaffold \| validate PATH [--json]` | カスタマージャーニー・ストーリー・機能配置・委任安心感・摩擦排除の0トークン構造検証（正本: [ux_journey_check.py](scripts/ux_journey_check.py)） |
 | `uv run --no-project --python 3.12 python -B scripts/watch_primary_sources.py` | 一次資料監視（`scripts/primary-sources.toml` に基づく差分確認） |
 | `mise run orca-preflight --repo PATH` | `main`・単一worktree・clean checkout確認 |
 | `mise run handoff --repo PATH --task - --runner ...` | 排他・origin照合・検証付き単発CLI引き渡し |

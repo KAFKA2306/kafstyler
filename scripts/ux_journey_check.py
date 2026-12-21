@@ -1,81 +1,109 @@
 #!/usr/bin/env python3
-"""2クリック・エンドツーエンド体験の摩擦予算チェッカー（標準ライブラリのみ、0トークン、決定的）。
+"""カスタマージャーニー・ユーザーストーリー・機能配置・委任安心感・摩擦排除の構造検証器。
 
-任意のドメイン（VRChatアバター、投資ワークフロー、動画パイプライン、CLIツール等）で、
-現状フローと目標フローを比較し、削れる手間・人間の境界・カタログ層・自動再開を機械検証する。
+標準ライブラリのみ・0トークン・決定的。クリック数ではなく、以下の体験の質を検証する:
+  - ユーザーストーリー（「この場面でこれを使う！」と payoff）
+  - カスタマージャーニー（trigger / choose / execute / boundary / recovery / outcome）
+  - 欲しい機能がほしいところにある配置監査（孤児機能・埋没プライマリ機能の排除）
+  - わかりやすさと委任の安心感（平易な言葉、事前の状態・費用・結果、失敗回復、自動再開）
+  - めんどくささの構造排除（残存 hassles の排除、再利用土台、反復参照の0トークン辞書）
+  - 実利用検証の正直さ（verified には根拠必須、unverified は明示警告）
 
 サブコマンド:
-  scaffold [--output PATH]  最小のスターターJSONを出力
+  scaffold [--output PATH]  最小のスターターJSON（v2）を出力
   validate <manifest.json>  マニフェストを検証し、サマリーと合否を表示
 
 終了コード:
   0 = 合格（PASS）
-  1 = 契約違反・摩擦予算超過（FAIL）
-  2 = 使い方・JSON形式・必須/未知フィールドのエラー（ERROR）
+  1 = 契約違反（FAIL）
+  2 = 使い方・ファイル読込・UTF-8/JSON形式・必須/未知フィールドのエラー（ERROR）
 """
 from __future__ import annotations
 
 import argparse
 import json
 from pathlib import Path
+import re
 import sys
 from typing import Any
 
-SCHEMA = "kafstyler-ux-journey/v1"
+SCHEMA = "kafstyler-ux-journey/v2"
 
-ACTORS = frozenset({"human", "system"})
-
-NECESSARY_BOUNDARY_KINDS = frozenset({
-    "choice",
+PRIORITIES = frozenset({"primary", "secondary"})
+PHASES = frozenset({"trigger", "choose", "execute", "boundary", "recovery", "outcome"})
+REQUIRED_PHASES = frozenset({"trigger", "execute", "outcome"})
+RECOVERY_REQUIRED_PHASES = frozenset({"choose", "execute", "boundary"})
+ACTORS = frozenset({"system", "human_boundary", "shared"})
+BOUNDARY_REASONS = frozenset({
     "payment",
     "legal_consent",
     "irreversible_publish",
     "physical_verify",
+    "creative_choice",
 })
-
-EXTERNAL_RESUME_KINDS = frozenset({
-    "payment",
-    "legal_consent",
-    "physical_verify",
+PLACEMENTS = frozenset({
+    "inline_primary",
+    "contextual_progressive",
+    "deferred_advanced",
+    "remove",
 })
+REQUIRED_CHECKS = ("happy_path", "first_timer_clarity", "failure_recovery")
+CHECK_STATUSES = frozenset({"verified", "unverified", "failed"})
 
-ELIMINABLE_FRICTION_KINDS = frozenset({
-    "setup",
-    "download_unpack",
-    "search_lookup",
-    "compatibility_check",
-    "manual_wiring",
-    "jargon_input",
-    "manual_retry",
-    "restart_after_boundary",
-})
+RAW_LEAK_RE = re.compile(
+    r"(?:\b(?:TODO|TBD|FIXME|PLACEHOLDER)\b|\b[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\b)"
+)
 
-SYSTEM_KINDS = frozenset({
-    "auto_adapt",
-    "profile_apply",
-    "preflight",
-    "execute",
-    "publish",
-    "verify",
-    "resume",
-})
+TOP_REQUIRED = (
+    "schema",
+    "domain",
+    "persona",
+    "final_outcome",
+    "user_stories",
+    "journey_stages",
+    "features",
+    "validation_checks",
+)
+TOP_OPTIONAL = ("reusable_anchor",)
 
-REQUIRED_CATALOG_TIERS = ("ready_free", "ready_paid", "adapt_free", "adapt_paid")
-OPTIONAL_CATALOG_TIERS = ("unsupported_with_reason",)
-ALL_CATALOG_TIERS = frozenset(REQUIRED_CATALOG_TIERS + OPTIONAL_CATALOG_TIERS)
+PERSONA_REQUIRED = ("who", "mental_model", "context")
+STORY_REQUIRED = ("id", "situation", "goal", "payoff", "priority")
 
-TOP_REQUIRED = ("schema", "domain", "anchor", "final_outcome", "current_flow", "target_flow")
-TOP_OPTIONAL = ("uses_selection", "budgets", "catalog", "dictionary")
+STAGE_REQUIRED = (
+    "id",
+    "phase",
+    "story_ids",
+    "user_intent",
+    "user_question",
+    "action_placed_here",
+    "clarity_signal",
+    "delegation_guarantee",
+    "actor",
+    "hassle_eliminated",
+    "eliminable_hassle",
+)
+STAGE_OPTIONAL = (
+    "failure_recovery",
+    "boundary_reason",
+    "resume_stage",
+    "options_present",
+    "option_dimensions",
+    "uses_catalog",
+    "catalog_dictionary",
+)
 
-BUDGET_OPTIONAL = ("max_eliminable_friction", "max_target_human_choices")
-STEP_REQUIRED = ("id", "label", "actor", "kind")
-STEP_OPTIONAL = ("reaches_final_outcome", "resume_step")
+RECOVERY_REQUIRED = ("plain_message", "safe_next_step")
+CATALOG_DICT_REQUIRED = (
+    "source",
+    "distribution",
+    "update_trigger",
+    "lookup_mode",
+    "unknown_behavior",
+)
+CATALOG_DICT_OPTIONAL = ("version",)
 
-CATALOG_REQUIRED = ("tiers", "cost_visible")
-CATALOG_OPTIONAL = ("notes",)
-
-DICTIONARY_REQUIRED = ("source", "distribution", "update_trigger", "lookup_mode", "unknown_behavior")
-DICTIONARY_OPTIONAL = ("version",)
+FEATURE_REQUIRED = ("id", "name", "story_ids", "stage_id", "placement")
+CHECK_REQUIRED = ("id", "status", "evidence")
 
 
 def _nonempty_str(value: Any) -> bool:
@@ -87,234 +115,348 @@ def _check_keys(
     path: str,
     required: tuple[str, ...],
     optional: tuple[str, ...],
-    input_errors: list[str],
+    errors: list[str],
 ) -> bool:
     if not isinstance(obj, dict):
-        input_errors.append(f"{path}: expected object")
+        errors.append(f"{path}: expected object")
         return False
     for key in required:
         if key not in obj:
-            input_errors.append(f"{path}.{key}: missing required field")
+            errors.append(f"{path}.{key}: missing required field")
     allowed = set(required) | set(optional)
     for key in obj:
         if key not in allowed:
-            input_errors.append(f"{path}.{key}: unknown field")
+            errors.append(f"{path}.{key}: unknown field")
     return True
 
 
-def _validate_flow_structure(
-    flow: Any,
-    path: str,
-    input_errors: list[str],
-) -> list[dict[str, Any]]:
-    if not isinstance(flow, list) or not flow:
-        input_errors.append(f"{path}: must be a non-empty list of steps")
-        return []
-    steps: list[dict[str, Any]] = []
-    seen_ids: set[str] = set()
-    for idx, step in enumerate(flow):
-        base = f"{path}[{idx}]"
-        if not _check_keys(step, base, STEP_REQUIRED, STEP_OPTIONAL, input_errors):
-            continue
-        step_id = step.get("id")
-        if not _nonempty_str(step_id):
-            input_errors.append(f"{base}.id: must be a non-empty string")
-        elif step_id in seen_ids:
-            input_errors.append(f"{base}.id: duplicate step id '{step_id}'")
-        else:
-            seen_ids.add(step_id)
-        if not _nonempty_str(step.get("label")):
-            input_errors.append(f"{base}.label: must be a non-empty string")
-        actor = step.get("actor")
-        if actor not in ACTORS:
-            input_errors.append(f"{base}.actor: must be one of {sorted(ACTORS)}")
-        kind = step.get("kind")
-        if not _nonempty_str(kind):
-            input_errors.append(f"{base}.kind: must be a non-empty string")
-        else:
-            if actor == "human" and kind not in NECESSARY_BOUNDARY_KINDS and kind not in ELIMINABLE_FRICTION_KINDS:
-                input_errors.append(
-                    f"{base}.kind: unknown human kind '{kind}'"
-                )
-            elif actor == "system" and kind not in SYSTEM_KINDS:
-                input_errors.append(
-                    f"{base}.kind: unknown system kind '{kind}'"
-                )
-        if "reaches_final_outcome" in step and not isinstance(step["reaches_final_outcome"], bool):
-            input_errors.append(f"{base}.reaches_final_outcome: must be a boolean")
-        if "resume_step" in step and not _nonempty_str(step["resume_step"]):
-            input_errors.append(f"{base}.resume_step: must be a non-empty string")
-        steps.append(step)
-    return steps
-
-
 def _validate_structure(manifest: Any) -> tuple[list[str], dict[str, Any] | None]:
-    input_errors: list[str] = []
-    if not _check_keys(manifest, "$", TOP_REQUIRED, TOP_OPTIONAL, input_errors):
-        return input_errors, None
+    errors: list[str] = []
+    if not _check_keys(manifest, "$", TOP_REQUIRED, TOP_OPTIONAL, errors):
+        return errors, None
 
     if manifest.get("schema") != SCHEMA:
-        input_errors.append(f"$.schema: expected '{SCHEMA}', got {manifest.get('schema')!r}")
+        errors.append(f"$.schema: expected '{SCHEMA}', got {manifest.get('schema')!r}")
 
-    for field in ("domain", "anchor", "final_outcome"):
-        if not _nonempty_str(manifest.get(field)):
-            input_errors.append(f"$.{field}: must be a non-empty string")
+    for key in ("domain", "final_outcome"):
+        if not _nonempty_str(manifest.get(key)):
+            errors.append(f"$.{key}: must be a non-empty string")
 
-    if "uses_selection" in manifest and not isinstance(manifest["uses_selection"], bool):
-        input_errors.append("$.uses_selection: must be a boolean")
+    if "reusable_anchor" in manifest and manifest["reusable_anchor"] is not None:
+        if not _nonempty_str(manifest["reusable_anchor"]):
+            errors.append("$.reusable_anchor: must be a non-empty string or null")
 
-    if "budgets" in manifest:
-        budgets = manifest["budgets"]
-        if _check_keys(budgets, "$.budgets", (), BUDGET_OPTIONAL, input_errors):
-            for key in BUDGET_OPTIONAL:
-                if key in budgets:
-                    val = budgets[key]
-                    if not isinstance(val, int) or isinstance(val, bool) or val < 0:
-                        input_errors.append(f"$.budgets.{key}: must be a non-negative integer")
+    persona = manifest.get("persona")
+    if _check_keys(persona, "$.persona", PERSONA_REQUIRED, (), errors):
+        for key in PERSONA_REQUIRED:
+            if not _nonempty_str(persona.get(key)):
+                errors.append(f"$.persona.{key}: must be a non-empty string")
 
-    _validate_flow_structure(manifest.get("current_flow"), "$.current_flow", input_errors)
-    _validate_flow_structure(manifest.get("target_flow"), "$.target_flow", input_errors)
-
-    if "catalog" in manifest:
-        catalog = manifest["catalog"]
-        if _check_keys(catalog, "$.catalog", CATALOG_REQUIRED, CATALOG_OPTIONAL, input_errors):
-            tiers = catalog.get("tiers")
-            if not isinstance(tiers, dict):
-                input_errors.append("$.catalog.tiers: must be an object")
+    stories = manifest.get("user_stories")
+    if not isinstance(stories, list) or not stories:
+        errors.append("$.user_stories: must be a non-empty list")
+    else:
+        seen_story: set[str] = set()
+        for idx, story in enumerate(stories):
+            base = f"$.user_stories[{idx}]"
+            if not _check_keys(story, base, STORY_REQUIRED, (), errors):
+                continue
+            sid = story.get("id")
+            if not _nonempty_str(sid):
+                errors.append(f"{base}.id: must be a non-empty string")
+            elif sid in seen_story:
+                errors.append(f"{base}.id: duplicate story id '{sid}'")
             else:
-                for tier_key, tier_val in tiers.items():
-                    if tier_key not in ALL_CATALOG_TIERS:
-                        input_errors.append(f"$.catalog.tiers.{tier_key}: unknown tier")
-                    elif not isinstance(tier_val, int) or isinstance(tier_val, bool) or tier_val < 0:
-                        input_errors.append(f"$.catalog.tiers.{tier_key}: must be a non-negative integer")
-            if not isinstance(catalog.get("cost_visible"), bool):
-                input_errors.append("$.catalog.cost_visible: must be a boolean")
-            if "notes" in catalog and not _nonempty_str(catalog["notes"]):
-                input_errors.append("$.catalog.notes: must be a non-empty string")
+                seen_story.add(sid)
+            for key in ("situation", "goal", "payoff"):
+                if not _nonempty_str(story.get(key)):
+                    errors.append(f"{base}.{key}: must be a non-empty string")
+            if story.get("priority") not in PRIORITIES:
+                errors.append(f"{base}.priority: must be one of {sorted(PRIORITIES)}")
 
-    if "dictionary" in manifest:
-        dictionary = manifest["dictionary"]
-        if _check_keys(dictionary, "$.dictionary", DICTIONARY_REQUIRED, DICTIONARY_OPTIONAL, input_errors):
-            for key in DICTIONARY_REQUIRED:
-                if not _nonempty_str(dictionary.get(key)):
-                    input_errors.append(f"$.dictionary.{key}: must be a non-empty string")
-            if "version" in dictionary and not _nonempty_str(dictionary["version"]):
-                input_errors.append("$.dictionary.version: must be a non-empty string")
+    stages = manifest.get("journey_stages")
+    if not isinstance(stages, list) or not stages:
+        errors.append("$.journey_stages: must be a non-empty list")
+    else:
+        seen_stage: set[str] = set()
+        for idx, stage in enumerate(stages):
+            base = f"$.journey_stages[{idx}]"
+            if not _check_keys(stage, base, STAGE_REQUIRED, STAGE_OPTIONAL, errors):
+                continue
+            stid = stage.get("id")
+            if not _nonempty_str(stid):
+                errors.append(f"{base}.id: must be a non-empty string")
+            elif stid in seen_stage:
+                errors.append(f"{base}.id: duplicate stage id '{stid}'")
+            else:
+                seen_stage.add(stid)
+            if stage.get("phase") not in PHASES:
+                errors.append(f"{base}.phase: must be one of {sorted(PHASES)}")
+            if not isinstance(stage.get("story_ids"), list) or not all(
+                _nonempty_str(x) for x in stage["story_ids"]
+            ):
+                errors.append(f"{base}.story_ids: must be a list of non-empty strings")
+            for key in (
+                "user_intent",
+                "user_question",
+                "action_placed_here",
+                "clarity_signal",
+                "delegation_guarantee",
+                "hassle_eliminated",
+            ):
+                if not _nonempty_str(stage.get(key)):
+                    errors.append(f"{base}.{key}: must be a non-empty string")
+            if stage.get("actor") not in ACTORS:
+                errors.append(f"{base}.actor: must be one of {sorted(ACTORS)}")
+            if not isinstance(stage.get("eliminable_hassle"), list) or not all(
+                _nonempty_str(x) for x in stage["eliminable_hassle"]
+            ):
+                errors.append(f"{base}.eliminable_hassle: must be a list of non-empty strings")
+            if "failure_recovery" in stage:
+                rec = stage["failure_recovery"]
+                if _check_keys(rec, f"{base}.failure_recovery", RECOVERY_REQUIRED, (), errors):
+                    for key in RECOVERY_REQUIRED:
+                        if not _nonempty_str(rec.get(key)):
+                            errors.append(f"{base}.failure_recovery.{key}: must be a non-empty string")
+            if "boundary_reason" in stage and stage["boundary_reason"] not in BOUNDARY_REASONS:
+                errors.append(f"{base}.boundary_reason: must be one of {sorted(BOUNDARY_REASONS)}")
+            if "resume_stage" in stage and not _nonempty_str(stage["resume_stage"]):
+                errors.append(f"{base}.resume_stage: must be a non-empty string")
+            if "options_present" in stage and not isinstance(stage["options_present"], bool):
+                errors.append(f"{base}.options_present: must be a boolean")
+            if "option_dimensions" in stage and (
+                not isinstance(stage["option_dimensions"], list)
+                or not all(_nonempty_str(x) for x in stage["option_dimensions"])
+            ):
+                errors.append(f"{base}.option_dimensions: must be a list of non-empty strings")
+            if "uses_catalog" in stage and not isinstance(stage["uses_catalog"], bool):
+                errors.append(f"{base}.uses_catalog: must be a boolean")
+            if "catalog_dictionary" in stage:
+                cd = stage["catalog_dictionary"]
+                if _check_keys(cd, f"{base}.catalog_dictionary", CATALOG_DICT_REQUIRED, CATALOG_DICT_OPTIONAL, errors):
+                    for key in CATALOG_DICT_REQUIRED:
+                        if not _nonempty_str(cd.get(key)):
+                            errors.append(f"{base}.catalog_dictionary.{key}: must be a non-empty string")
+                    if "version" in cd and not _nonempty_str(cd["version"]):
+                        errors.append(f"{base}.catalog_dictionary.version: must be a non-empty string")
 
-    if input_errors:
-        return input_errors, None
+    features = manifest.get("features")
+    if not isinstance(features, list):
+        errors.append("$.features: must be a list")
+    else:
+        seen_feat: set[str] = set()
+        for idx, feat in enumerate(features):
+            base = f"$.features[{idx}]"
+            if not _check_keys(feat, base, FEATURE_REQUIRED, (), errors):
+                continue
+            fid = feat.get("id")
+            if not _nonempty_str(fid):
+                errors.append(f"{base}.id: must be a non-empty string")
+            elif fid in seen_feat:
+                errors.append(f"{base}.id: duplicate feature id '{fid}'")
+            else:
+                seen_feat.add(fid)
+            if not _nonempty_str(feat.get("name")):
+                errors.append(f"{base}.name: must be a non-empty string")
+            if not isinstance(feat.get("story_ids"), list) or not all(
+                _nonempty_str(x) for x in feat["story_ids"]
+            ):
+                errors.append(f"{base}.story_ids: must be a list of non-empty strings")
+            if not _nonempty_str(feat.get("stage_id")):
+                errors.append(f"{base}.stage_id: must be a non-empty string")
+            if feat.get("placement") not in PLACEMENTS:
+                errors.append(f"{base}.placement: must be one of {sorted(PLACEMENTS)}")
+
+    checks = manifest.get("validation_checks")
+    if not isinstance(checks, list) or not checks:
+        errors.append("$.validation_checks: must be a non-empty list")
+    else:
+        seen_check: set[str] = set()
+        for idx, chk in enumerate(checks):
+            base = f"$.validation_checks[{idx}]"
+            if not _check_keys(chk, base, CHECK_REQUIRED, (), errors):
+                continue
+            cid = chk.get("id")
+            if not _nonempty_str(cid):
+                errors.append(f"{base}.id: must be a non-empty string")
+            elif cid in seen_check:
+                errors.append(f"{base}.id: duplicate check id '{cid}'")
+            else:
+                seen_check.add(cid)
+            if chk.get("status") not in CHECK_STATUSES:
+                errors.append(f"{base}.status: must be one of {sorted(CHECK_STATUSES)}")
+            if not isinstance(chk.get("evidence"), str):
+                errors.append(f"{base}.evidence: must be a string")
+
+    if errors:
+        return errors, None
     return [], manifest
 
 
 def evaluate_manifest(manifest: dict[str, Any]) -> tuple[int, dict[str, Any]]:
-    budgets = manifest.get("budgets", {})
-    max_eliminable = budgets.get("max_eliminable_friction", 0)
-    max_choices = budgets.get("max_target_human_choices", 2)
-
-    current_flow: list[dict[str, Any]] = manifest["current_flow"]
-    target_flow: list[dict[str, Any]] = manifest["target_flow"]
-
-    current_human = [s for s in current_flow if s["actor"] == "human"]
-    target_human = [s for s in target_flow if s["actor"] == "human"]
-    target_eliminable = [s for s in target_human if s["kind"] in ELIMINABLE_FRICTION_KINDS]
-    target_choices = [s for s in target_human if s["kind"] == "choice"]
-    target_boundaries = [s for s in target_human if s["kind"] in NECESSARY_BOUNDARY_KINDS]
-
     failures: list[str] = []
+    warnings: list[str] = []
 
-    if len(target_eliminable) > max_eliminable:
-        ids = ", ".join(f"{s['id']}({s['kind']})" for s in target_eliminable)
-        failures.append(
-            f"eliminable_friction_exceeded: target has {len(target_eliminable)} > max {max_eliminable} [{ids}]"
-        )
+    stories: list[dict[str, Any]] = manifest["user_stories"]
+    stages: list[dict[str, Any]] = manifest["journey_stages"]
+    features: list[dict[str, Any]] = manifest["features"]
+    checks: list[dict[str, Any]] = manifest["validation_checks"]
 
-    if len(target_choices) > max_choices:
-        ids = ", ".join(s["id"] for s in target_choices)
-        failures.append(
-            f"human_choices_exceeded: target has {len(target_choices)} choices > max {max_choices} [{ids}]"
-        )
+    story_by_id = {s["id"]: s for s in stories}
+    stage_by_id = {s["id"]: s for s in stages}
+    stage_index = {s["id"]: idx for idx, s in enumerate(stages)}
 
-    if len(target_human) >= len(current_human):
-        failures.append(
-            f"no_human_step_reduction: current={len(current_human)} -> target={len(target_human)}"
-        )
+    phases_present = {s["phase"] for s in stages}
+    missing_phases = sorted(REQUIRED_PHASES - phases_present)
+    if missing_phases:
+        failures.append(f"missing_required_phases: {missing_phases}")
 
-    if not any(s.get("reaches_final_outcome") is True for s in target_flow):
-        failures.append(
-            "final_outcome_not_reached: no step in target_flow sets reaches_final_outcome=true"
-        )
+    has_recovery_stage = "recovery" in phases_present
 
-    # Auto-resume check after external boundaries
-    index_by_id = {s["id"]: idx for idx, s in enumerate(target_flow)}
-    for idx, step in enumerate(target_flow):
-        if step["actor"] == "human" and step["kind"] in EXTERNAL_RESUME_KINDS:
-            resume_id = step.get("resume_step")
-            if not resume_id:
-                failures.append(
-                    f"missing_resume_step: external boundary '{step['id']}' ({step['kind']}) lacks resume_step"
-                )
-            elif resume_id not in index_by_id:
-                failures.append(
-                    f"invalid_resume_step: '{step['id']}' resume_step '{resume_id}' not found in target_flow"
-                )
+    # Stage checks
+    story_stage_hits: dict[str, list[dict[str, Any]]] = {sid: [] for sid in story_by_id}
+    human_touchpoints = 0
+    remaining_boundaries: list[dict[str, str]] = []
+    total_eliminable_hassle = 0
+
+    for idx, stage in enumerate(stages):
+        sid = stage["id"]
+        phase = stage["phase"]
+        actor = stage["actor"]
+
+        for ref in stage["story_ids"]:
+            if ref not in story_by_id:
+                failures.append(f"unknown_story_ref: stage '{sid}' references unknown story '{ref}'")
             else:
-                target_idx = index_by_id[resume_id]
-                target_step = target_flow[target_idx]
-                if target_idx <= idx:
-                    failures.append(
-                        f"non_downstream_resume_step: '{step['id']}' resume_step '{resume_id}' is not downstream"
-                    )
-                elif target_step["actor"] != "system":
-                    failures.append(
-                        f"non_system_resume_step: '{step['id']}' resume_step '{resume_id}' must be actor=system"
-                    )
+                story_stage_hits[ref].append(stage)
 
-    # Tiered discovery catalog check
-    uses_selection = manifest.get("uses_selection", False)
-    catalog = manifest.get("catalog")
-    tier_coverage: list[str] = []
-    if uses_selection and catalog is None:
-        failures.append("missing_catalog: uses_selection=true requires a tiered catalog")
-    if catalog is not None:
-        tiers = catalog["tiers"]
-        tier_coverage = [t for t in REQUIRED_CATALOG_TIERS if t in tiers]
-        missing_tiers = [t for t in REQUIRED_CATALOG_TIERS if t not in tiers]
-        if missing_tiers:
-            failures.append(f"incomplete_catalog_tiers: missing {missing_tiers}")
-        if catalog["cost_visible"] is not True:
-            failures.append("cost_not_visible: catalog.cost_visible must be true")
-
-    # Distributed zero-token dictionary check (required when catalog is present)
-    dictionary = manifest.get("dictionary")
-    if uses_selection and dictionary is None:
-        failures.append("missing_dictionary: uses_selection=true requires distributed dictionary metadata")
-    if dictionary is not None:
-        if dictionary["lookup_mode"] != "deterministic_zero_token":
+        if stage["eliminable_hassle"]:
+            total_eliminable_hassle += len(stage["eliminable_hassle"])
             failures.append(
-                f"invalid_lookup_mode: expected 'deterministic_zero_token', got '{dictionary['lookup_mode']}'"
-            )
-        if dictionary["unknown_behavior"] != "explicit_stop":
-            failures.append(
-                f"invalid_unknown_behavior: expected 'explicit_stop', got '{dictionary['unknown_behavior']}'"
+                f"eliminable_hassle_remaining: stage '{sid}' still has {stage['eliminable_hassle']}"
             )
 
-    eliminated_count = max(0, len([s for s in current_human if s["kind"] in ELIMINABLE_FRICTION_KINDS]) - len(target_eliminable))
+        if phase in RECOVERY_REQUIRED_PHASES and not has_recovery_stage and "failure_recovery" not in stage:
+            failures.append(
+                f"missing_failure_recovery: stage '{sid}' ({phase}) needs failure_recovery or a recovery stage"
+            )
+
+        if actor == "human_boundary":
+            human_touchpoints += 1
+            reason = stage.get("boundary_reason")
+            resume_id = stage.get("resume_stage")
+            if not reason:
+                failures.append(f"missing_boundary_reason: human_boundary stage '{sid}' requires boundary_reason")
+            if not resume_id:
+                failures.append(f"missing_resume_stage: human_boundary stage '{sid}' requires resume_stage")
+            elif resume_id not in stage_by_id:
+                failures.append(f"invalid_resume_stage: stage '{sid}' resume_stage '{resume_id}' not found")
+            elif stage_index[resume_id] <= idx:
+                failures.append(f"non_downstream_resume_stage: stage '{sid}' resume_stage '{resume_id}' must be downstream")
+            elif stage_by_id[resume_id]["actor"] not in ("system", "shared"):
+                failures.append(f"invalid_resume_actor: stage '{sid}' resume_stage '{resume_id}' must be system or shared")
+            remaining_boundaries.append({
+                "id": sid,
+                "reason": reason or "unspecified",
+                "resume_stage": resume_id or "missing",
+            })
+
+        if stage.get("options_present") is True:
+            dims = stage.get("option_dimensions") or []
+            if not dims:
+                failures.append(f"missing_option_dimensions: stage '{sid}' has options_present=true without option_dimensions")
+            if stage.get("uses_catalog") is True:
+                cd = stage.get("catalog_dictionary")
+                if not cd:
+                    failures.append(f"missing_catalog_dictionary: stage '{sid}' has uses_catalog=true without catalog_dictionary")
+                else:
+                    if cd["lookup_mode"] != "deterministic_zero_token":
+                        failures.append(f"invalid_lookup_mode: stage '{sid}' expected deterministic_zero_token, got '{cd['lookup_mode']}'")
+                    if cd["unknown_behavior"] != "explicit_stop":
+                        failures.append(f"invalid_unknown_behavior: stage '{sid}' expected explicit_stop, got '{cd['unknown_behavior']}'")
+
+        for field in ("clarity_signal", "action_placed_here"):
+            if RAW_LEAK_RE.search(stage[field]):
+                failures.append(f"raw_placeholder_or_id_leak: stage '{sid}'.{field} contains TODO/UUID-like token")
+        if "failure_recovery" in stage and RAW_LEAK_RE.search(stage["failure_recovery"]["plain_message"]):
+            failures.append(f"raw_placeholder_or_id_leak: stage '{sid}'.failure_recovery.plain_message contains TODO/UUID-like token")
+
+    # Feature placement & subtraction audit
+    story_feature_hits: dict[str, list[dict[str, Any]]] = {sid: [] for sid in story_by_id}
+    stage_feature_hits: dict[str, list[dict[str, Any]]] = {sid: [] for sid in stage_by_id}
+    for feat in features:
+        fid = feat["id"]
+        placement = feat["placement"]
+        if feat["stage_id"] not in stage_by_id:
+            failures.append(f"unknown_stage_ref: feature '{fid}' references unknown stage '{feat['stage_id']}'")
+        else:
+            stage_feature_hits[feat["stage_id"]].append(feat)
+        if placement != "remove":
+            if not feat["story_ids"]:
+                failures.append(f"orphan_feature: feature '{fid}' ({placement}) has no mapped user story")
+            for ref in feat["story_ids"]:
+                if ref not in story_by_id:
+                    failures.append(f"unknown_story_ref: feature '{fid}' references unknown story '{ref}'")
+                else:
+                    story_feature_hits[ref].append(feat)
+
+    # Primary story coverage & buried primary feature check
+    for story in stories:
+        if story["priority"] != "primary":
+            continue
+        sid = story["id"]
+        mapped_stages = story_stage_hits[sid]
+        mapped_features = story_feature_hits[sid]
+        if not mapped_stages:
+            failures.append(f"uncovered_primary_story: '{sid}' has zero mapped journey_stages")
+        if not mapped_features:
+            failures.append(f"unserved_primary_story: '{sid}' has zero non-remove features")
+        for st in mapped_stages:
+            if st["phase"] in ("choose", "execute"):
+                active_feats = [
+                    f for f in stage_feature_hits[st["id"]]
+                    if f["placement"] != "remove" and sid in f["story_ids"]
+                ]
+                if active_feats and all(f["placement"] == "deferred_advanced" for f in active_feats):
+                    failures.append(
+                        f"buried_primary_feature: primary story '{sid}' stage '{st['id']}' ({st['phase']}) only has deferred_advanced features"
+                    )
+
+    # Anti-imagination real-use verification gate
+    check_by_id = {c["id"]: c for c in checks}
+    unverified_checks: list[str] = []
+    for req in REQUIRED_CHECKS:
+        if req not in check_by_id:
+            failures.append(f"missing_validation_check: required check '{req}' is missing")
+    for chk in checks:
+        cid = chk["id"]
+        status = chk["status"]
+        evidence = chk["evidence"].strip()
+        if status == "failed":
+            failures.append(f"validation_check_failed: '{cid}' status=failed ({evidence or 'no evidence'})")
+        elif status == "verified" and not evidence:
+            failures.append(f"unbacked_verified_claim: '{cid}' marked verified without concrete evidence")
+        elif status == "unverified":
+            unverified_checks.append(cid)
+            warnings.append(f"unverified_real_use_check: '{cid}' is not yet verified in real use")
 
     report = {
         "schema": SCHEMA,
         "status": "PASS" if not failures else "FAIL",
         "domain": manifest["domain"],
-        "anchor": manifest["anchor"],
+        "persona": manifest["persona"]["who"],
+        "reusable_anchor": manifest.get("reusable_anchor"),
         "final_outcome": manifest["final_outcome"],
-        "current_human_steps": len(current_human),
-        "target_human_steps": len(target_human),
-        "target_human_choices": len(target_choices),
-        "target_eliminable_friction": len(target_eliminable),
-        "eliminated_friction_steps": eliminated_count,
-        "remaining_necessary_boundaries": [
-            {"id": s["id"], "kind": s["kind"]} for s in target_boundaries
-        ],
-        "catalog_tier_coverage": tier_coverage,
+        "stories_total": len(stories),
+        "primary_stories": sum(1 for s in stories if s["priority"] == "primary"),
+        "stages_total": len(stages),
+        "features_total": len(features),
+        "features_removed": sum(1 for f in features if f["placement"] == "remove"),
+        "total_eliminable_hassle": total_eliminable_hassle,
+        "human_touchpoints_informational": human_touchpoints,
+        "remaining_boundaries": remaining_boundaries,
+        "unverified_checks": unverified_checks,
+        "warnings": warnings,
         "failures": failures,
     }
     return (0 if not failures else 1), report
@@ -324,75 +466,180 @@ def scaffold_template() -> dict[str, Any]:
     return {
         "schema": SCHEMA,
         "domain": "example-domain",
-        "anchor": "pre-registered reusable base anchor",
-        "final_outcome": "final completed and verified outcome",
-        "uses_selection": True,
-        "budgets": {
-            "max_eliminable_friction": 0,
-            "max_target_human_choices": 2,
+        "persona": {
+            "who": "Goal-focused user who wants the outcome without learning tool internals",
+            "mental_model": "Pick what fits my situation, confirm only real boundaries, let the system finish safely",
+            "context": "Recurring workflow where clarity, trust, and zero busywork matter most",
         },
-        "catalog": {
-            "tiers": {
-                "ready_free": 1,
-                "ready_paid": 1,
-                "adapt_free": 1,
-                "adapt_paid": 1,
-                "unsupported_with_reason": 0,
-            },
-            "cost_visible": True,
-        },
-        "dictionary": {
-            "source": "versioned compatibility dictionary",
-            "distribution": "read-only distributed artifact",
-            "update_trigger": "release or schema update",
-            "lookup_mode": "deterministic_zero_token",
-            "unknown_behavior": "explicit_stop",
-        },
-        "current_flow": [
-            {"id": "c1", "label": "Manual setup", "actor": "human", "kind": "setup"},
-            {"id": "c2", "label": "Search compatible items", "actor": "human", "kind": "search_lookup"},
-            {"id": "c3", "label": "Manual wiring", "actor": "human", "kind": "manual_wiring"},
-            {"id": "c4", "label": "Complete outcome", "actor": "human", "kind": "irreversible_publish", "reaches_final_outcome": True},
+        "reusable_anchor": "pre-registered reusable base or defaults",
+        "final_outcome": "completed and verified outcome ready for use",
+        "user_stories": [
+            {
+                "id": "s1",
+                "situation": "I need to finish this task right now in this exact context",
+                "goal": "Select the best option and reach the final outcome effortlessly",
+                "payoff": "Everything I need is right where I look, clearly explained, and handled end-to-end",
+                "priority": "primary",
+            }
         ],
-        "target_flow": [
-            {"id": "t1", "label": "Pick item from tiered catalog", "actor": "human", "kind": "choice"},
-            {"id": "t2", "label": "Complete external payment if paid", "actor": "human", "kind": "payment", "resume_step": "t3"},
-            {"id": "t3", "label": "Auto-adapt and apply profile", "actor": "system", "kind": "auto_adapt"},
-            {"id": "t4", "label": "Run preflight checks", "actor": "system", "kind": "preflight"},
-            {"id": "t5", "label": "Publish final outcome", "actor": "system", "kind": "publish", "reaches_final_outcome": True},
+        "journey_stages": [
+            {
+                "id": "st_trigger",
+                "phase": "trigger",
+                "story_ids": ["s1"],
+                "user_intent": "Start from what I already have",
+                "user_question": "Where do I begin?",
+                "action_placed_here": "One clear entry using my saved base",
+                "clarity_signal": "Shows the active base and expected final outcome in plain words",
+                "delegation_guarantee": "No setup wizard or re-entering known info",
+                "actor": "system",
+                "hassle_eliminated": "Skipped manual project setup and repeated configuration",
+                "eliminable_hassle": [],
+            },
+            {
+                "id": "st_choose",
+                "phase": "choose",
+                "story_ids": ["s1"],
+                "user_intent": "Pick an option I can trust",
+                "user_question": "Which option fits, what does it cost, and what happens next?",
+                "action_placed_here": "Tiered comparison showing state, cost, and consequence upfront",
+                "clarity_signal": "Plain labels distinguish ready vs auto-adapt and free vs paid",
+                "delegation_guarantee": "Lookup uses a deterministic zero-token catalog and stops explicitly on unknown items",
+                "actor": "shared",
+                "hassle_eliminated": "Eliminated manual compatibility search and guesswork",
+                "eliminable_hassle": [],
+                "options_present": True,
+                "option_dimensions": ["compatibility_or_state", "cost", "consequence"],
+                "uses_catalog": True,
+                "catalog_dictionary": {
+                    "source": "versioned compatibility dictionary",
+                    "distribution": "read-only distributed artifact",
+                    "update_trigger": "catalog release",
+                    "lookup_mode": "deterministic_zero_token",
+                    "unknown_behavior": "explicit_stop",
+                },
+                "failure_recovery": {
+                    "plain_message": "This item is not yet supported for your base.",
+                    "safe_next_step": "Choose another compatible option or keep your current base untouched.",
+                },
+            },
+            {
+                "id": "st_boundary",
+                "phase": "boundary",
+                "story_ids": ["s1"],
+                "user_intent": "Approve only the genuine external boundary",
+                "user_question": "Why is my action needed here?",
+                "action_placed_here": "Clear confirmation for payment or legal consent with automatic resume",
+                "clarity_signal": "Shows exact cost or commitment before leaving and confirms resume target",
+                "delegation_guarantee": "Resumes directly at st_execute without restarting from scratch",
+                "actor": "human_boundary",
+                "boundary_reason": "payment",
+                "resume_stage": "st_execute",
+                "hassle_eliminated": "No manual re-upload or starting over after approval",
+                "eliminable_hassle": [],
+                "failure_recovery": {
+                    "plain_message": "Payment was canceled; no changes were applied.",
+                    "safe_next_step": "Retry payment when ready or pick a free option.",
+                },
+            },
+            {
+                "id": "st_execute",
+                "phase": "execute",
+                "story_ids": ["s1"],
+                "user_intent": "Let the system handle the tedious work safely",
+                "user_question": "Is it running safely without me babysitting?",
+                "action_placed_here": "Automatic progress and preflight status",
+                "clarity_signal": "Plain status for adapt, preflight, and rollback safety",
+                "delegation_guarantee": "Deterministic preflight checks run before final action with safe rollback",
+                "actor": "system",
+                "hassle_eliminated": "Eliminated unzipping, manual wiring, and retry babysitting",
+                "eliminable_hassle": [],
+                "failure_recovery": {
+                    "plain_message": "Preflight found an issue and rolled back cleanly.",
+                    "safe_next_step": "Inspect the single plain reason shown or switch to a ready option.",
+                },
+            },
+            {
+                "id": "st_outcome",
+                "phase": "outcome",
+                "story_ids": ["s1"],
+                "user_intent": "Confirm the job is truly done",
+                "user_question": "Can I use the result right now?",
+                "action_placed_here": "Clear completion summary with verified status and next option",
+                "clarity_signal": "Separates verified results from anything still unverified",
+                "delegation_guarantee": "Delivers the final usable artifact, not a half-way draft",
+                "actor": "system",
+                "hassle_eliminated": "No manual final packaging or checklist hunting",
+                "eliminable_hassle": [],
+            },
+        ],
+        "features": [
+            {
+                "id": "f_catalog",
+                "name": "Tiered compatibility & cost picker",
+                "story_ids": ["s1"],
+                "stage_id": "st_choose",
+                "placement": "inline_primary",
+            },
+            {
+                "id": "f_auto_exec",
+                "name": "One-shot auto-adapt, preflight, and finish",
+                "story_ids": ["s1"],
+                "stage_id": "st_execute",
+                "placement": "inline_primary",
+            },
+            {
+                "id": "f_advanced",
+                "name": "Advanced override parameters",
+                "story_ids": ["s1"],
+                "stage_id": "st_execute",
+                "placement": "deferred_advanced",
+            },
+        ],
+        "validation_checks": [
+            {"id": "happy_path", "status": "unverified", "evidence": ""},
+            {"id": "first_timer_clarity", "status": "unverified", "evidence": ""},
+            {"id": "failure_recovery", "status": "unverified", "evidence": ""},
         ],
     }
 
 
 def _print_report(report: dict[str, Any]) -> None:
-    boundaries = ", ".join(
-        f"{b['id']}({b['kind']})" for b in report["remaining_necessary_boundaries"]
-    ) or "none"
-    tiers = ", ".join(report["catalog_tier_coverage"]) or "none"
-    print(f"[{report['status']}] domain={report['domain']}")
-    print(f"  anchor: {report['anchor']}")
+    print(f"[{report['status']}] domain={report['domain']} (schema={report['schema']})")
+    print(f"  persona: {report['persona']}")
+    print(f"  anchor: {report['reusable_anchor'] or 'none'}")
     print(f"  final_outcome: {report['final_outcome']}")
     print(
-        f"  human_steps: {report['current_human_steps']} -> {report['target_human_steps']} "
-        f"(choices={report['target_human_choices']}, eliminable_remaining={report['target_eliminable_friction']}, "
-        f"eliminated={report['eliminated_friction_steps']})"
+        f"  coverage: stories={report['stories_total']} (primary={report['primary_stories']}), "
+        f"stages={report['stages_total']}, features={report['features_total']} (removed={report['features_removed']})"
     )
-    print(f"  remaining_boundaries: {boundaries}")
-    print(f"  catalog_tiers: {tiers}")
+    print(
+        f"  hassle_remaining: {report['total_eliminable_hassle']} | "
+        f"human_touchpoints (informational, NOT a gate): {report['human_touchpoints_informational']}"
+    )
+    if report["remaining_boundaries"]:
+        b_txt = ", ".join(
+            f"{b['id']}({b['reason']}->{b['resume_stage']})" for b in report["remaining_boundaries"]
+        )
+    else:
+        b_txt = "none"
+    print(f"  boundaries: {b_txt}")
+    if report["unverified_checks"]:
+        print(f"  [UNVERIFIED] real-use checks pending evidence: {', '.join(report['unverified_checks'])}")
     for failure in report["failures"]:
         print(f"  FAIL: {failure}")
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        description="2-click end-to-end UX journey and friction-budget checker (0-token, stdlib only)."
+        description="Customer journey, user story, placement, delegation & zero-hassle UX checker (0-token, stdlib only)."
     )
     subparsers = parser.add_subparsers(dest="command", required=True)
 
-    scaffold_p = subparsers.add_parser("scaffold", help="Emit a minimal starter manifest JSON")
+    scaffold_p = subparsers.add_parser("scaffold", help="Emit a minimal starter v2 manifest JSON")
     scaffold_p.add_argument("--output", help="Optional output file path (defaults to stdout)")
 
-    validate_p = subparsers.add_parser("validate", help="Validate a UX journey manifest JSON")
+    validate_p = subparsers.add_parser("validate", help="Validate a UX journey v2 manifest JSON")
     validate_p.add_argument("manifest", help="Path to manifest JSON file")
     validate_p.add_argument("--json", action="store_true", help="Output structured JSON report")
 
@@ -401,8 +648,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "scaffold":
         payload = json.dumps(scaffold_template(), indent=2, ensure_ascii=False) + "\n"
         if args.output:
-            out_path = Path(args.output)
-            out_path.write_text(payload, encoding="utf-8")
+            Path(args.output).write_text(payload, encoding="utf-8")
         else:
             sys.stdout.write(payload)
         return 0

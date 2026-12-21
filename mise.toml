@@ -159,7 +159,7 @@ raw_args = true
 run = "uv run --no-project --python 3.12 scripts/transfer_kit.py"
 
 [tasks.ux-journey]
-description = "Validate or scaffold a 2-click end-to-end UX journey manifest (scaffold | validate PATH)"
+description = "Validate or scaffold a customer journey, user story, placement, delegation & zero-hassle UX manifest (v2)"
 raw_args = true
 run = "uv run --no-project --python 3.12 scripts/ux_journey_check.py"
 
