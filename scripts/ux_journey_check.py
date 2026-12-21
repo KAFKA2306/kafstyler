@@ -24,6 +24,7 @@ import argparse
 import json
 from pathlib import Path
 import re
+import subprocess
 import sys
 from typing import Any
 
@@ -90,7 +91,11 @@ STAGE_OPTIONAL = (
     "option_dimensions",
     "uses_catalog",
     "catalog_dictionary",
+    "proof_ref",
 )
+
+PROOF_REF_REQUIRED = ("kind", "ref", "proven")
+PROOF_KINDS = frozenset({"transfer_kit", "command_test"})
 
 RECOVERY_REQUIRED = ("plain_message", "safe_next_step")
 CATALOG_DICT_REQUIRED = (
@@ -239,6 +244,15 @@ def _validate_structure(manifest: Any) -> tuple[list[str], dict[str, Any] | None
                             errors.append(f"{base}.catalog_dictionary.{key}: must be a non-empty string")
                     if "version" in cd and not _nonempty_str(cd["version"]):
                         errors.append(f"{base}.catalog_dictionary.version: must be a non-empty string")
+            if "proof_ref" in stage:
+                pr = stage["proof_ref"]
+                if _check_keys(pr, f"{base}.proof_ref", PROOF_REF_REQUIRED, (), errors):
+                    if pr.get("kind") not in PROOF_KINDS:
+                        errors.append(f"{base}.proof_ref.kind: must be one of {sorted(PROOF_KINDS)}")
+                    if not _nonempty_str(pr.get("ref")):
+                        errors.append(f"{base}.proof_ref.ref: must be a non-empty string")
+                    if not isinstance(pr.get("proven"), bool):
+                        errors.append(f"{base}.proof_ref.proven: must be a boolean")
 
     features = manifest.get("features")
     if not isinstance(features, list):
@@ -293,7 +307,25 @@ def _validate_structure(manifest: Any) -> tuple[list[str], dict[str, Any] | None
     return [], manifest
 
 
-def evaluate_manifest(manifest: dict[str, Any]) -> tuple[int, dict[str, Any]]:
+def _resolve_proof_path(ref: str, root: Path) -> Path | None:
+    rel = Path(ref)
+    if rel.is_absolute() or rel.anchor:
+        return None
+    resolved_root = root.resolve()
+    resolved = (resolved_root / rel).resolve()
+    try:
+        resolved.relative_to(resolved_root)
+    except ValueError:
+        return None
+    return resolved
+
+
+def evaluate_manifest(
+    manifest: dict[str, Any],
+    *,
+    root: Path | None = None,
+    verify_proofs: bool = False,
+) -> tuple[int, dict[str, Any]]:
     failures: list[str] = []
     warnings: list[str] = []
 
@@ -318,6 +350,8 @@ def evaluate_manifest(manifest: dict[str, Any]) -> tuple[int, dict[str, Any]]:
     human_touchpoints = 0
     remaining_boundaries: list[dict[str, str]] = []
     total_eliminable_hassle = 0
+    proven_stages: list[str] = []
+    declared_only_stages: list[str] = []
 
     for idx, stage in enumerate(stages):
         sid = stage["id"]
@@ -380,6 +414,50 @@ def evaluate_manifest(manifest: dict[str, Any]) -> tuple[int, dict[str, Any]]:
                 failures.append(f"raw_placeholder_or_id_leak: stage '{sid}'.{field} contains TODO/UUID-like token")
         if "failure_recovery" in stage and RAW_LEAK_RE.search(stage["failure_recovery"]["plain_message"]):
             failures.append(f"raw_placeholder_or_id_leak: stage '{sid}'.failure_recovery.plain_message contains TODO/UUID-like token")
+
+        proof_ref = stage.get("proof_ref")
+        if proof_ref is None:
+            declared_only_stages.append(sid)
+        else:
+            ref = proof_ref["ref"]
+            kind = proof_ref["kind"]
+            claimed_proven = proof_ref["proven"]
+            if kind == "transfer_kit":
+                if root is None:
+                    if claimed_proven:
+                        failures.append(f"unbacked_proof_claim: stage '{sid}' claims proven without root to resolve '{ref}'")
+                    else:
+                        declared_only_stages.append(sid)
+                else:
+                    resolved = _resolve_proof_path(ref, root)
+                    if resolved is None:
+                        return 2, {"error": f"proof_ref escapes root or is absolute: stage '{sid}' ref '{ref}'"}
+                    if not resolved.is_file():
+                        if claimed_proven or verify_proofs:
+                            failures.append(f"missing_proof_file: stage '{sid}' transfer_kit '{ref}' does not exist")
+                        declared_only_stages.append(sid)
+                    elif verify_proofs:
+                        tk_script = Path(__file__).resolve().parent / "transfer_kit.py"
+                        proc = subprocess.run(
+                            [sys.executable, "-B", str(tk_script), "validate", "--manifest", str(resolved), "--execute"],
+                            text=True,
+                            capture_output=True,
+                            check=False,
+                        )
+                        if proc.returncode != 0:
+                            failures.append(f"proof_verification_failed: stage '{sid}' transfer_kit '{ref}' exited {proc.returncode}")
+                            declared_only_stages.append(sid)
+                        else:
+                            proven_stages.append(sid)
+                    elif claimed_proven:
+                        proven_stages.append(sid)
+                    else:
+                        declared_only_stages.append(sid)
+            else:
+                if claimed_proven:
+                    proven_stages.append(sid)
+                else:
+                    declared_only_stages.append(sid)
 
     # Feature placement & subtraction audit
     story_feature_hits: dict[str, list[dict[str, Any]]] = {sid: [] for sid in story_by_id}
@@ -455,6 +533,12 @@ def evaluate_manifest(manifest: dict[str, Any]) -> tuple[int, dict[str, Any]]:
         "total_eliminable_hassle": total_eliminable_hassle,
         "human_touchpoints_informational": human_touchpoints,
         "remaining_boundaries": remaining_boundaries,
+        "trust_level": {
+            "stages_proven": len(proven_stages),
+            "stages_total": len(stages),
+            "declared_only": len(declared_only_stages),
+            "declared_only_stages": declared_only_stages,
+        },
         "unverified_checks": unverified_checks,
         "warnings": warnings,
         "failures": failures,
@@ -624,6 +708,13 @@ def _print_report(report: dict[str, Any]) -> None:
     else:
         b_txt = "none"
     print(f"  boundaries: {b_txt}")
+    trust = report["trust_level"]
+    print(
+        f"  trust_level: stages_proven={trust['stages_proven']}/{trust['stages_total']}, "
+        f"declared_only={trust['declared_only']}"
+    )
+    if trust["declared_only_stages"]:
+        print(f"  [DECLARED_ONLY] stages lacking executable proof: {', '.join(trust['declared_only_stages'])}")
     if report["unverified_checks"]:
         print(f"  [UNVERIFIED] real-use checks pending evidence: {', '.join(report['unverified_checks'])}")
     for failure in report["failures"]:
@@ -641,6 +732,8 @@ def main(argv: list[str] | None = None) -> int:
 
     validate_p = subparsers.add_parser("validate", help="Validate a UX journey v2 manifest JSON")
     validate_p.add_argument("manifest", help="Path to manifest JSON file")
+    validate_p.add_argument("--root", help="Base directory for resolving proof_ref paths (defaults to manifest parent)")
+    validate_p.add_argument("--verify-proofs", action="store_true", help="Execute referenced transfer_kit proofs")
     validate_p.add_argument("--json", action="store_true", help="Output structured JSON report")
 
     args = parser.parse_args(argv)
@@ -669,7 +762,11 @@ def main(argv: list[str] | None = None) -> int:
             print(f"[ERROR] {err}", file=sys.stderr)
         return 2
 
-    code, report = evaluate_manifest(valid_manifest)
+    proof_root = Path(args.root) if args.root else manifest_path.parent
+    code, report = evaluate_manifest(valid_manifest, root=proof_root, verify_proofs=args.verify_proofs)
+    if code == 2 and "error" in report:
+        print(f"[ERROR] {report['error']}", file=sys.stderr)
+        return 2
     if args.json:
         print(json.dumps(report, indent=2, ensure_ascii=False))
     else:

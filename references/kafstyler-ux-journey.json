@@ -1,0 +1,138 @@
+{
+  "schema": "kafstyler-ux-journey/v2",
+  "domain": "kafstyler-agent-platform",
+  "persona": {
+    "who": "Owner, field agents, and collaborating repos delegating real engineering and creative work",
+    "mental_model": "State the goal in plain words, pick the right skill once, trust 0-token gates, and receive honest verified vs unverified outcomes",
+    "context": "Recurring multi-repo work across Windows PowerShell, synced mirrors, and headless agent sessions"
+  },
+  "reusable_anchor": "AGENTS.md + COMMANDS.md + mise tasks on synced main",
+  "final_outcome": "Requested change verified by deterministic exit-code checks, committed on main, and honestly reported",
+  "user_stories": [
+    {
+      "id": "s_owner_delegate",
+      "situation": "The owner wants an outcome in plain Japanese without remembering internal scripts or flags",
+      "goal": "Delegate end-to-end work and stop only for genuine safety, cost, or consent boundaries",
+      "payoff": "Everything proceeds autonomously with clear status and zero babysitting",
+      "priority": "primary"
+    },
+    {
+      "id": "s_agent_start",
+      "situation": "A field bot starts a task in another repository and needs the right Kafstyler skill and gate",
+      "goal": "Identify the single applicable skill and run the right 0-token check immediately",
+      "payoff": "No reading 20 docs or guessing between mise/uv/python invocation spellings",
+      "priority": "primary"
+    }
+  ],
+  "journey_stages": [
+    {
+      "id": "st_entry",
+      "phase": "trigger",
+      "story_ids": ["s_owner_delegate", "s_agent_start"],
+      "user_intent": "Start from one clear contract",
+      "user_question": "Which rules and skill apply to this request?",
+      "action_placed_here": "AGENTS.md index table and COMMANDS.md entry table",
+      "clarity_signal": "Maps each goal to one skill and one command entry",
+      "delegation_guarantee": "No manual setup once Kafstyler is synced to the host",
+      "actor": "system",
+      "hassle_eliminated": "Single index replaces hunting across scattered markdown docs",
+      "eliminable_hassle": []
+    },
+    {
+      "id": "st_choose_skill",
+      "phase": "choose",
+      "story_ids": ["s_agent_start"],
+      "user_intent": "Select the matching skill among the 8 core skills",
+      "user_question": "Should I use experientialize, autocatalyze, adjudicate, or another skill?",
+      "action_placed_here": "Skill description matching and MISSION.md routing",
+      "clarity_signal": "Each skill has a concise single-sentence trigger description",
+      "delegation_guarantee": "Reads only the relevant SKILL.md instead of loading everything",
+      "actor": "shared",
+      "hassle_eliminated": "Avoids reading unrelated skills on every turn",
+      "eliminable_hassle": [],
+      "options_present": true,
+      "option_dimensions": ["scope", "cost_or_effort", "output_contract"],
+      "failure_recovery": {
+        "plain_message": "Skill intent is ambiguous for this request.",
+        "safe_next_step": "Ask one focused question or start with reconceptualize."
+      }
+    },
+    {
+      "id": "st_boundary",
+      "phase": "boundary",
+      "story_ids": ["s_owner_delegate"],
+      "user_intent": "Pause only for the 3 red-line boundaries",
+      "user_question": "Why does the agent need my approval right now?",
+      "action_placed_here": "Explicit stop before secrets, unauthorized external effects, or destructive Git",
+      "clarity_signal": "States the exact action, risk, and safe next step",
+      "delegation_guarantee": "Resumes at st_execute immediately after approval",
+      "actor": "human_boundary",
+      "boundary_reason": "irreversible_publish",
+      "resume_stage": "st_execute",
+      "hassle_eliminated": "Reversible local edits and checks run without repeated confirmations",
+      "eliminable_hassle": [],
+      "failure_recovery": {
+        "plain_message": "Approval withheld; no external change executed.",
+        "safe_next_step": "Adjust scope or keep local changes uncommitted."
+      }
+    },
+    {
+      "id": "st_execute",
+      "phase": "execute",
+      "story_ids": ["s_owner_delegate", "s_agent_start"],
+      "user_intent": "Execute edits and 0-token checks deterministically",
+      "user_question": "Are checks actually passing without wasting LLM tokens?",
+      "action_placed_here": "mise run doctor / ux-journey / transfer-kit / unit tests",
+      "clarity_signal": "Explicit exit codes 0 (PASS), 1 (FAIL), 2 (ERROR)",
+      "delegation_guarantee": "Deterministic scripts validate structure and catch non-UTF-8 inputs cleanly",
+      "actor": "system",
+      "hassle_eliminated": "Replaces manual checklists with repeatable 0-token commands",
+      "eliminable_hassle": [],
+      "failure_recovery": {
+        "plain_message": "A check exited 1 or 2 with the exact failing field or file.",
+        "safe_next_step": "Fix the reported cause and re-run the same command."
+      }
+    },
+    {
+      "id": "st_outcome",
+      "phase": "outcome",
+      "story_ids": ["s_owner_delegate", "s_agent_start"],
+      "user_intent": "Receive an honest, actionable completion summary",
+      "user_question": "What is proven vs still unverified?",
+      "action_placed_here": "Summary showing commit SHA, exit codes, DECLARED_ONLY, and UNVERIFIED markers",
+      "clarity_signal": "Separates executable proof from prose claims",
+      "delegation_guarantee": "Never marks an unbacked claim as verified",
+      "actor": "system",
+      "hassle_eliminated": "No digging through logs to tell what actually ran",
+      "eliminable_hassle": []
+    }
+  ],
+  "features": [
+    {
+      "id": "f_entry_index",
+      "name": "Single AGENTS.md + COMMANDS.md entry index",
+      "story_ids": ["s_owner_delegate", "s_agent_start"],
+      "stage_id": "st_entry",
+      "placement": "inline_primary"
+    },
+    {
+      "id": "f_zero_token_gates",
+      "name": "0-token CLI gates (doctor, ux-journey, transfer-kit)",
+      "story_ids": ["s_owner_delegate", "s_agent_start"],
+      "stage_id": "st_execute",
+      "placement": "inline_primary"
+    },
+    {
+      "id": "f_trust_summary",
+      "name": "Declared vs Proven trust level output",
+      "story_ids": ["s_owner_delegate"],
+      "stage_id": "st_outcome",
+      "placement": "inline_primary"
+    }
+  ],
+  "validation_checks": [
+    {"id": "happy_path", "status": "unverified", "evidence": ""},
+    {"id": "first_timer_clarity", "status": "unverified", "evidence": ""},
+    {"id": "failure_recovery", "status": "unverified", "evidence": ""}
+  ]
+}

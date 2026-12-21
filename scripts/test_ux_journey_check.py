@@ -484,6 +484,42 @@ class UxJourneyCheckV2Test(unittest.TestCase):
         self.assertEqual(r3.returncode, 2)
         self.assertIn("unknown field", r3.stderr)
 
+    def test_declared_only_trust_summary_surfaced(self) -> None:
+        res = self._validate(_avatar_journey_pass())
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        self.assertIn("trust_level: stages_proven=0/5, declared_only=5", res.stdout)
+        self.assertIn("[DECLARED_ONLY]", res.stdout)
+
+    def test_proven_claim_missing_transfer_kit_fails_exit_1(self) -> None:
+        bad = _avatar_journey_pass()
+        bad["journey_stages"][3]["proof_ref"] = {
+            "kind": "transfer_kit",
+            "ref": "missing-kit/transfer-kit.json",
+            "proven": True,
+        }
+        res = self._validate(bad)
+        self.assertEqual(res.returncode, 1, res.stdout + res.stderr)
+        self.assertIn("missing_proof_file", res.stdout)
+
+    def test_proof_ref_path_traversal_errors_exit_2(self) -> None:
+        bad = _avatar_journey_pass()
+        bad["journey_stages"][3]["proof_ref"] = {
+            "kind": "transfer_kit",
+            "ref": "../outside/transfer-kit.json",
+            "proven": True,
+        }
+        res = self._validate(bad)
+        self.assertEqual(res.returncode, 2, res.stdout + res.stderr)
+        self.assertIn("escapes root", res.stderr)
+
+    def test_kafstyler_self_audit_manifest_passes_honestly(self) -> None:
+        manifest = Path(__file__).resolve().parent.parent / "references" / "kafstyler-ux-journey.json"
+        res = _run("validate", str(manifest))
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        self.assertIn("[PASS] domain=kafstyler-agent-platform", res.stdout)
+        self.assertIn("[DECLARED_ONLY]", res.stdout)
+        self.assertIn("[UNVERIFIED]", res.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()
