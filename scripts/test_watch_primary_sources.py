@@ -3,10 +3,7 @@ import io
 import json
 from pathlib import Path
 import sqlite3
-import ssl
-from subprocess import CompletedProcess
 import tempfile
-from types import SimpleNamespace
 import unittest
 from urllib.error import URLError
 
@@ -162,7 +159,6 @@ class Poll(unittest.TestCase):
         rc, out, err = run_cli()
         self.assertEqual((rc, out), (2, ""))
         self.assertIn("one", err)
-
 
     def test_monitor_only_precheck_skips_agent_for_changes_and_no_changes(self):
         src = self.db.with_name("sources.toml")

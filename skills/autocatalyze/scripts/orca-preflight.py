@@ -526,7 +526,7 @@ def _check_plugin_mirror(mirror_dir: Path, sync_state: Path | None) -> dict:
             state = json.loads(sync_state.read_text(encoding="utf-8"))
             if isinstance(state, dict):
                 result["sync_status"] = state.get("status")
-                result["last_sha"] = state.get("sha") or state.get("head")
+                result["last_sha"] = state.get("commit")
         except (OSError, json.JSONDecodeError):
             result["status"] = "warn"
             result["sync_status"] = "corrupt"

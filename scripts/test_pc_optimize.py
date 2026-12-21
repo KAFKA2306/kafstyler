@@ -4,7 +4,6 @@ import io
 import json
 from pathlib import Path
 import tempfile
-from types import SimpleNamespace
 import unittest
 
 import pc_optimize as pc
@@ -766,8 +765,9 @@ class SummarizeTests(TempDirCase):
                      processes=[proc_entry("Unity", 301, ws_mb=3000.0)]))
         telemetry = self.tmp / "state" / "telemetry"
         telemetry.mkdir(parents=True)
-        for day, lines in files.items():
-            (telemetry / f"{day}.jsonl").write_text("\n".join(lines) + "\n{broken json\n", encoding="utf-8")
+        for idx, (day, lines) in enumerate(files.items()):
+            suffix = "\n{broken json\n" if idx == 0 else "\n"
+            (telemetry / f"{day}.jsonl").write_text("\n".join(lines) + suffix, encoding="utf-8")
         report = pc.summarize_telemetry(self.tmp / "state", 7, pc.load_config(), now=now)
         self.assertEqual(report["samples"], 6)
         self.assertEqual(report["corrupt_lines"], 1)

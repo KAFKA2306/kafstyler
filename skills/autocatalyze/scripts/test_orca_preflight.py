@@ -1,7 +1,6 @@
 import contextlib
 import io
 import json
-import os
 from pathlib import Path
 import runpy
 import subprocess
@@ -62,13 +61,6 @@ class InspectTests(RepoCase):
 
 
 class GateTests(RepoCase):
-    def args(self, **kwargs):
-        values = dict(repo=self.repo, ensure_dir=[], require_path=[], require_env=[], require_cmd=[], require_head=None, check=[])
-        values.update(kwargs)
-        return type("Args", (), values)()
-
-
-
     def test_lock_contention_and_release(self):
         lock_path = self.repo / "lock"
         with lock_path.open("a+") as first, lock_path.open("a+") as second:
@@ -77,8 +69,6 @@ class GateTests(RepoCase):
                 preflight._locking(second)
         with lock_path.open("a+") as third:
             preflight._locking(third)
-
-
 
 
 class DoctorAndRecoveryTests(RepoCase):
@@ -117,6 +107,8 @@ class DoctorAndRecoveryTests(RepoCase):
 
     def test_doctor_lints_config_without_printing_secrets(self):
         cfg = self.repo / "opencode.json"
+        sync_state = self.repo / "sync-state.json"
+        sync_state.write_text(json.dumps({"status": "ok", "commit": "abc123def456"}), encoding="utf-8")
         cfg.write_text(json.dumps({
             "providers": {
                 "vercel": {"settings": {"encoding": "json"}, "apiKey": "TOP_SECRET_VALUE", "type": "openai-compatible"}
@@ -138,7 +130,7 @@ class DoctorAndRecoveryTests(RepoCase):
                 "--opencode-log", str(log),
                 "--pi-settings", str(pi_settings),
                 "--plugin-mirror", str(self.repo / "no-mirror"),
-                "--sync-state", str(self.repo / "no-state.json"),
+                "--sync-state", str(sync_state),
             ])
         self.assertEqual(rc, 2)
         text = out.getvalue()
@@ -148,6 +140,7 @@ class DoctorAndRecoveryTests(RepoCase):
         self.assertEqual(data["checks"]["opencode_log"]["counts"]["zdr_unavailable"], 1)
         self.assertEqual(data["checks"]["pi_settings"]["status"], "warn")
         self.assertEqual(len(data["checks"]["pi_settings"]["warnings"]), 2)
+        self.assertEqual(data["checks"]["plugin_mirror"]["last_sha"], "abc123def456")
 
         out_ack = io.StringIO()
         with contextlib.redirect_stdout(out_ack):

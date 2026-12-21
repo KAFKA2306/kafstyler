@@ -45,7 +45,8 @@ def is_dirty_checkout(root: Path) -> bool:
         capture_output=True, text=True, encoding="utf-8", errors="replace", check=False,
     )
     if result.returncode != 0:
-        return False
+        detail = result.stderr.strip() or result.stdout.strip()
+        raise RuntimeError(f"git status failed ({result.returncode}): {detail}")
     return bool(result.stdout.strip())
 
 
