@@ -156,6 +156,15 @@ class UxJourneyCheckTest(unittest.TestCase):
         self.assertEqual(res.returncode, 2, res.stdout + res.stderr)
         self.assertIn("not found", res.stderr)
 
+    def test_non_utf8_file_errors_exit_2_without_traceback(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "utf16.json"
+            path.write_bytes(json.dumps(_avatar_pass_manifest()).encode("utf-16-le"))
+            res = _run("validate", str(path))
+            self.assertEqual(res.returncode, 2, res.stdout + res.stderr)
+            self.assertIn("[ERROR]", res.stderr)
+            self.assertNotIn("Traceback", res.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()

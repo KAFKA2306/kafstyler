@@ -412,8 +412,8 @@ def main(argv: list[str] | None = None) -> int:
         print(f"[ERROR] manifest file not found: {manifest_path}", file=sys.stderr)
         return 2
     try:
-        raw = json.loads(manifest_path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as exc:
+        raw = json.loads(manifest_path.read_text(encoding="utf-8-sig"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
         print(f"[ERROR] failed to parse JSON: {exc}", file=sys.stderr)
         return 2
 
