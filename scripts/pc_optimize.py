@@ -851,7 +851,6 @@ def run_apply(
     sampler=None,
     close_fn=None,
     force_fn=None,
-    sleeper=time.sleep,
     now_fn=None,
 ) -> dict[str, Any]:
     interval = float(sample_interval if sample_interval is not None else config.get("sample_interval_seconds", 2.0))
@@ -865,20 +864,12 @@ def run_apply(
         payload = {"ts": now_fn().isoformat(timespec="seconds"), "action": "apply", **entry}
         return append_log(state_dir, payload)
 
-    try:
-        first = sampler()
-        if interval > 0:
-            sleeper(interval)
-        second = sampler()
-    except Exception as exc:  # noqa: BLE001 - 失敗を原因付きで返す境界
-        warning = log({"status": "error", "exit_code": 2, "error": f"サンプル取得失敗: {exc}"})
-        return {"status": "error", "exit_code": 2, "error": f"サンプル取得失敗: {exc}", "warnings": [warning] if warning else []}
+    first = sampler()
+    if interval > 0:
+        time.sleep(interval)
+    second = sampler()
 
-    try:
-        report = evaluate_check(config, first, second)
-    except Exception as exc:  # noqa: BLE001
-        warning = log({"status": "error", "exit_code": 2, "error": f"判定失敗: {exc}"})
-        return {"status": "error", "exit_code": 2, "error": f"判定失敗: {exc}", "warnings": [warning] if warning else []}
+    report = evaluate_check(config, first, second)
 
     if report["noop"]:
         return {
@@ -934,28 +925,20 @@ def run_apply(
         "planned_actions": planned_actions,
     }
 
-    try:
-        backup_dir = create_backup_dir(backup_root, created)
-        manifest_path = backup_dir / "manifest.json"
-        write_json_atomic(manifest_path, manifest)
-        verified = json.loads(manifest_path.read_text(encoding="utf-8"))
-        if not isinstance(verified, dict) or verified.get("version") != 1 or not verified.get("targets"):
-            raise OSError("manifestの検証に失敗しました")
-    except Exception as exc:  # noqa: BLE001 - バックアップ失敗時は一切変更しない
-        warning = log({"status": "error", "exit_code": 2, "error": f"バックアップ作成失敗: {exc}"})
-        return {"status": "error", "exit_code": 2, "error": f"バックアップ作成失敗: {exc}", "warnings": [warning] if warning else []}
+    backup_dir = create_backup_dir(backup_root, created)
+    manifest_path = backup_dir / "manifest.json"
+    write_json_atomic(manifest_path, manifest)
+    verified = json.loads(manifest_path.read_text(encoding="utf-8"))
+    if not isinstance(verified, dict) or verified.get("version") != 1 or not verified.get("targets"):
+        raise OSError("manifestの検証に失敗しました")
 
     all_pids = sorted({pid for target in targets for pid in target["pids"]})
     graceful_results: list[dict[str, Any]] = []
     force_results: list[dict[str, Any]] = []
     errors: list[str] = []
-    try:
-        graceful_results = close_fn(all_pids)
-        if not isinstance(graceful_results, list):
-            graceful_results = [graceful_results]
-    except Exception as exc:  # noqa: BLE001
-        errors.append(f"通常終了要求に失敗しました: {exc}")
-        graceful_results = []
+    graceful_results = close_fn(all_pids)
+    if not isinstance(graceful_results, list):
+        graceful_results = [graceful_results]
     for item in graceful_results:
         if not isinstance(item, dict):
             continue
@@ -964,13 +947,9 @@ def run_apply(
             errors.append(f"通常終了要求 pid {item.get('pid')}: {err}")
 
     if grace > 0:
-        sleeper(grace)
+        time.sleep(grace)
 
-    after: dict[str, Any] | None = None
-    try:
-        after = sampler()
-    except Exception as exc:  # noqa: BLE001
-        errors.append(f"実行後サンプルに失敗しました: {exc}")
+    after: dict[str, Any] | None = sampler()
 
     def remaining_from(sample: dict[str, Any] | None, pids: set[int]) -> list[int]:
         if sample is None:
@@ -980,25 +959,18 @@ def run_apply(
 
     remaining = remaining_from(after, set(all_pids))
     if after is not None and remaining and force_allowed:
-        try:
-            force_results = force_fn(remaining)
-            if not isinstance(force_results, list):
-                force_results = [force_results]
-            for item in force_results:
-                if isinstance(item, dict) and item.get("error") and item.get("error") != "not_running" and not item.get("terminated"):
-                    errors.append(f"強制終了 pid {item.get('pid')}: {item.get('error')}")
-            if grace > 0:
-                sleeper(grace)
-            try:
-                resampled = sampler()
-                if resampled is not None:
-                    after = resampled
-                    remaining = remaining_from(after, set(all_pids))
-            except Exception as exc:  # noqa: BLE001
-                errors.append(f"強制終了後サンプルに失敗しました: {exc}")
-                after = None
-        except Exception as exc:  # noqa: BLE001
-            errors.append(f"強制終了に失敗しました: {exc}")
+        force_results = force_fn(remaining)
+        if not isinstance(force_results, list):
+            force_results = [force_results]
+        for item in force_results:
+            if isinstance(item, dict) and item.get("error") and item.get("error") != "not_running" and not item.get("terminated"):
+                errors.append(f"強制終了 pid {item.get('pid')}: {item.get('error')}")
+        if grace > 0:
+            time.sleep(grace)
+        resampled = sampler()
+        if resampled is not None:
+            after = resampled
+            remaining = remaining_from(after, set(all_pids))
 
     closed = sorted(set(all_pids) - set(remaining)) if after is not None else []
     if errors or after is None:
@@ -1027,14 +999,7 @@ def run_apply(
         "force_requests": force_results,
         "errors": errors,
     }
-    try:
-        write_json_atomic(manifest_path, manifest)
-    except Exception as exc:  # noqa: BLE001
-        errors.append(f"manifest更新に失敗しました: {exc}")
-        status, exit_code = "error", 2
-        manifest["result"]["status"] = status
-        manifest["result"]["exit_code"] = exit_code
-        manifest["result"]["errors"] = errors
+    write_json_atomic(manifest_path, manifest)
 
     log_warning = log({
         "status": status,
@@ -1214,7 +1179,7 @@ def summarize_telemetry(
     unreadable_files = 0
     for path in files:
         try:
-            raw = path.read_text(encoding="utf-8", errors="replace")
+            raw = path.read_text(encoding="utf-8")
         except OSError:
             unreadable_files += 1
             continue
@@ -1447,7 +1412,7 @@ def build_parser() -> argparse.ArgumentParser:
 def _load_snapshots(paths: list[Path]) -> list[dict[str, Any]]:
     snapshots: list[dict[str, Any]] = []
     for path in paths:
-        raw = path.read_text(encoding="utf-8-sig")
+        raw = path.read_text(encoding="utf-8")
         try:
             data = json.loads(raw)
         except json.JSONDecodeError:

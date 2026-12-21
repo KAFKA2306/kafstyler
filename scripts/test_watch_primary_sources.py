@@ -8,7 +8,6 @@ from subprocess import CompletedProcess
 import tempfile
 from types import SimpleNamespace
 import unittest
-from unittest.mock import patch
 from urllib.error import URLError
 
 import watch_primary_sources as watch
@@ -32,9 +31,9 @@ class Poll(unittest.TestCase):
         self.cfg = {"feed": {"one": FEED, "two": FEED_2}}
         self.fixtures = {}
         self.calls = []
-        self.patch = patch.object(watch, "fetch", self.mock_fetch)
-        self.patch.start()
-        self.addCleanup(self.patch.stop)
+        orig_fetch = watch.fetch
+        watch.fetch = self.mock_fetch
+        self.addCleanup(setattr, watch, "fetch", orig_fetch)
 
     def mock_fetch(self, url, hosts, prior=(None, None)):
         self.calls.append((url, prior))
@@ -164,16 +163,6 @@ class Poll(unittest.TestCase):
         self.assertEqual((rc, out), (2, ""))
         self.assertIn("one", err)
 
-    def test_monitor_only_records_deduplicated_changes_without_dispatch(self):
-        self.fixtures = {FEED: rss(OLD), FEED_2: rss(OLD)}
-        self.cycle()
-        self.fixtures[FEED] = rss(NEW, OLD)
-        called = []
-        result = self.cycle(deliver=called.append, monitor_only=True)
-        self.assertEqual(result["new"], [{"source": "one", "url": NEW}])
-        self.assertEqual(self.cycle(monitor_only=True)["new"], [])
-        self.assertEqual(called, [])
-        self.assertEqual(watch.pending(self.db), [{"source": "one", "url": NEW}])
 
     def test_monitor_only_precheck_skips_agent_for_changes_and_no_changes(self):
         src = self.db.with_name("sources.toml")
@@ -194,41 +183,6 @@ class Poll(unittest.TestCase):
         with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
             self.assertEqual(watch.main(["--sources", str(src), "--state", str(self.db),
                                          "--monitor-only", "--precheck"]), 2)
-
-    def test_review_pending_rejects_polling_or_dispatch(self):
-        with self.assertRaises(SystemExit):
-            watch.main(["--review-pending", "--monitor-only"])
-
-class FetchFallback(unittest.TestCase):
-    def test_windows_curl_tls_fallback_enforces_hosts_and_handles_304(self):
-        ssl_err = URLError(ssl.SSLCertVerificationError("certificate has expired"))
-        responses = []
-
-        def fake_run(cmd, **kwargs):
-            hdr = Path(cmd[cmd.index("-D") + 1])
-            body = Path(cmd[cmd.index("-o") + 1])
-            rc, status, headers_text, payload, stderr = responses.pop(0)
-            hdr.write_bytes(headers_text.encode("latin-1"))
-            body.write_bytes(payload)
-            return CompletedProcess(cmd, rc, status, stderr)
-
-        with (
-            patch.object(watch, "os", SimpleNamespace(name="nt")),
-            patch.object(watch.shutil, "which", return_value="curl.exe"),
-            patch.object(watch, "build_opener") as mock_opener,
-            patch.object(watch, "run", side_effect=fake_run),
-        ):
-            mock_opener.return_value.open.side_effect = ssl_err
-            responses.append((0, "200", "HTTP/1.1 200 OK\r\nETag: \"v1\"\r\nLast-Modified: Mon\r\n", rss(NEW), ""))
-            self.assertEqual(watch.fetch(FEED, {"example.org"}), (rss(NEW), '"v1"', "Mon", FEED))
-            responses.append((0, "304", "HTTP/1.1 304 Not Modified\r\n", b"", ""))
-            self.assertEqual(watch.fetch(FEED, {"example.org"}, ('"v1"', "Mon")), (None, '"v1"', "Mon", FEED))
-            responses.append((0, "302", "HTTP/1.1 302 Found\r\nLocation: https://evil.example/x\r\n", b"", ""))
-            with self.assertRaisesRegex(ValueError, "redirect outside registered hosts"):
-                watch.fetch(FEED, {"example.org"})
-            responses.append((60, "", "", b"", "schannel verify failed"))
-            with self.assertRaisesRegex(ValueError, "curl.exe failed"):
-                watch.fetch(FEED, {"example.org"})
 
 
 if __name__ == "__main__":

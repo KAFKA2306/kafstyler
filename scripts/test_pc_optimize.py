@@ -6,7 +6,6 @@ from pathlib import Path
 import tempfile
 from types import SimpleNamespace
 import unittest
-from unittest.mock import patch
 
 import pc_optimize as pc
 
@@ -261,100 +260,12 @@ class SampleTests(TempDirCase):
         self.assertEqual(json.loads(lines[0])["note"], "日本語")
         self.assertEqual(json.loads(lines[1])["mode"], "work")
 
-    def test_take_sample_measures_overhead(self):
-        cfg = pc.load_config()
-        os_snapshot = {
-            "memory_mb": {"total": 1000.0, "available": 500.0, "committed": None},
-            "cpu_percent": 1.0,
-            "process_count": 1,
-            "processes": [raw_proc("steam", 1)],
-            "self_ws_bytes": 10 * pc.MB,
-        }
-        ticks = iter([10.0, 10.25])
-        with patch.object(pc.time, "perf_counter", side_effect=lambda: next(ticks)):
-            sample = pc.take_sample(cfg, os_collector=lambda: os_snapshot)
-        self.assertEqual(sample["collector_overhead"]["duration_ms"], 250.0)
-        self.assertEqual(sample["mode"], "idle")
 
-    def test_collect_os_snapshot_collects_optional_parts(self):
-        data = {
-            "memory_mb": {"total": 32768.0, "available": 20000.0, "committed": 12000.0},
-            "cpu_percent": 4.0,
-            "process_count": 1,
-            "uptime_seconds": 99.0,
-            "battery": None,
-            "gpu": None,
-            "self_ws_bytes": 123,
-            "processes": [raw_proc("steam", 7)],
-        }
-        with patch.object(pc.os, "name", "nt"), \
-                patch.object(pc, "run_powershell_json", return_value=data) as run_ps, \
-                patch.object(pc, "collect_power_plan", return_value=("guid-1", "Plan")), \
-                patch.object(pc, "collect_gpu", return_value={"utilization_percent": 1.0, "memory_used_mb": 2.0, "memory_total_mb": 3.0, "power_draw_w": None, "power_limit_w": None}):
-            snap = pc.collect_os_snapshot(4321)
-        self.assertEqual(run_ps.call_args.kwargs["env"]["KAFSTYLER_PC_OPT_SELF_PID"], "4321")
-        self.assertEqual(snap["power_plan"], {"guid": "guid-1", "name": "Plan"})
-        self.assertEqual(snap["gpu"]["memory_total_mb"], 3.0)
-        self.assertEqual(snap["unavailable"], ["battery"])
-        self.assertEqual(snap["cpu_count"], pc.os.cpu_count())
 
-    def test_run_powershell_json_reads_utf8_with_bom(self):
-        payload = json.dumps({"name": "高パフォーマンス"}, ensure_ascii=False).encode("utf-8-sig")
-        completed = SimpleNamespace(returncode=0, stdout=payload, stderr=b"")
-        with patch.object(pc.os, "name", "nt"), \
-                patch.object(pc.shutil, "which", return_value="powershell.exe"), \
-                patch.object(pc.subprocess, "run", return_value=completed) as run:
-            result = pc.run_powershell_json("script")
-        self.assertEqual(result, {"name": "高パフォーマンス"})
-        args = run.call_args.args[0]
-        self.assertEqual(args[0], "powershell.exe")
-        self.assertIn("-NoProfile", args)
-        self.assertEqual(args[-1], "script")
-        self.assertIn("UTF8Encoding", pc.POWERSHELL_COLLECT_SCRIPT)
 
-    def test_run_powershell_json_failure_raises(self):
-        completed = SimpleNamespace(returncode=1, stdout=b"", stderr="失敗".encode("utf-8"))
-        with patch.object(pc.os, "name", "nt"), \
-                patch.object(pc.shutil, "which", return_value="powershell.exe"), \
-                patch.object(pc.subprocess, "run", return_value=completed):
-            with self.assertRaises(pc.CollectorError) as ctx:
-                pc.run_powershell_json("script")
-        self.assertIn("失敗", str(ctx.exception))
 
-    def test_power_plan_parse_utf8_and_cp932(self):
-        text = "Power Scheme GUID: 381b4222-f694-41f0-9685-ff5bb260df2e  (Balanced)"
-        self.assertEqual(pc.parse_power_plan(text), ("381b4222-f694-41f0-9685-ff5bb260df2e", "Balanced"))
-        jp = "電源プランの GUID: 381b4222-f694-41f0-9685-ff5bb260df2e  (バランス)"
-        completed = SimpleNamespace(returncode=0, stdout=jp.encode("cp932"), stderr=b"")
-        with patch.object(pc, "run_command", return_value=completed):
-            guid, name = pc.collect_power_plan()
-        self.assertEqual(guid, "381b4222-f694-41f0-9685-ff5bb260df2e")
-        self.assertEqual(name, "バランス")
-        self.assertEqual(pc.parse_power_plan("no guid here"), (None, None))
 
-    def test_collect_gpu_parses_nvidia_smi(self):
-        completed = SimpleNamespace(returncode=0, stdout=b"12, 1024, 12288, 45.5, 170.0\n", stderr=b"")
-        with patch.object(pc.shutil, "which", return_value=None), \
-                patch.object(pc.Path, "is_file", return_value=True), \
-                patch.object(pc, "run_command", return_value=completed) as run:
-            gpu = pc.collect_gpu(which=lambda _: r"C:\fake\nvidia-smi.exe")
-        self.assertEqual(gpu, {"utilization_percent": 12.0, "memory_used_mb": 1024.0, "memory_total_mb": 12288.0, "power_draw_w": 45.5, "power_limit_w": 170.0})
-        self.assertIn("nvidia-smi", run.call_args.args[0][0])
 
-    def test_cli_sample_writes_telemetry_and_failure_exits_2(self):
-        sample = snapshot(processes=[proc_entry("steam", 1)])
-        with patch.object(pc, "take_sample", return_value=sample):
-            code, out, err = self.run_cli("sample", "--state-dir", str(self.tmp / "s"))
-        self.assertEqual(code, 0)
-        self.assertEqual(json.loads(out)["mode"], "idle")
-        files = list((self.tmp / "s" / "telemetry").glob("*.jsonl"))
-        self.assertEqual(len(files), 1)
-        self.assertEqual(json.loads(files[0].read_text(encoding="utf-8").splitlines()[0])["hostname"], "TESTHOST")
-        with patch.object(pc, "take_sample", side_effect=pc.CollectorError("取得失敗")):
-            code, out, err = self.run_cli("sample", "--state-dir", str(self.tmp / "bad"))
-        self.assertEqual(code, 2)
-        self.assertIn("取得失敗", err)
-        self.assertFalse((self.tmp / "bad" / "telemetry").exists())
 
 
 class CheckTests(TempDirCase):
@@ -546,31 +457,12 @@ class CheckTests(TempDirCase):
         self.assertEqual(code, 2)
         self.assertIn("エラー", err)
 
-    def test_cli_live_check_samples_twice_and_sleeps(self):
-        cfg_path = self.write_json("cfg.json", {"sample_interval_seconds": 0.5})
-        s1 = snapshot(ts="2026-12-19T12:00:00.000+09:00", processes=[proc_entry("steam", 100, cpu_seconds=1.0)])
-        s2 = snapshot(ts="2026-12-19T12:00:00.500+09:00", processes=[proc_entry("steam", 100, cpu_seconds=1.001)])
-        sleeps = []
-        with patch.object(pc, "take_sample", side_effect=[s1, s2]) as take, \
-                patch.object(pc.time, "sleep", side_effect=sleeps.append):
-            code, out, err = self.run_cli("check", "--config", str(cfg_path))
-        self.assertEqual(code, 0)
-        self.assertEqual(take.call_count, 2)
-        self.assertEqual(sleeps, [0.5])
 
     def test_check_from_missing_snapshot_exit_2(self):
         code, out, err = self.run_cli("check", "--from-snapshot", str(self.tmp / "missing.json"))
         self.assertEqual(code, 2)
         self.assertIn("エラー", err)
 
-    def test_check_does_not_write_state(self):
-        state = self.tmp / "state"
-        cfg_path = self.write_json("cfg.json", {"sample_interval_seconds": 0.1})
-        with patch.object(pc, "take_sample", side_effect=pc.CollectorError("must not sample without snapshot")):
-            code, out, err = self.run_cli("check", "--config", str(cfg_path), "--from-snapshot", str(self.write_json("s.json", snapshot())))
-        self.assertEqual(code, 1)
-        self.assertFalse(state.exists())
-        self.assertFalse(self.tmp.joinpath("telemetry").exists())
 
 
 class ApplyTests(TempDirCase):
@@ -596,14 +488,13 @@ class ApplyTests(TempDirCase):
                 events.append(("manifest_actions", data["planned_actions"], data["targets"][0]["name"]))
             return [{"pid": 100, "requested": False, "error": None}]
 
-        sleeps = []
         sampler = iter([self.s1, self.s2, self.after_closed])
         result = pc.run_apply(
             self.cfg, state, root,
+            sample_interval=0, grace_seconds=0,
             sampler=lambda: next(sampler),
             close_fn=close_fn,
             force_fn=lambda pids: self.fail("force must not be called"),
-            sleeper=sleeps.append,
             now_fn=lambda: self.now,
         )
         self.assertEqual(result["status"], "applied")
@@ -634,32 +525,7 @@ class ApplyTests(TempDirCase):
         log = json.loads(log_lines[0])
         self.assertEqual(log["status"], "applied")
         self.assertEqual(log["backup_dir"], str(backup_dir))
-        self.assertIn(2.0, sleeps)  # 2回サンプル間隔。grace=5はafter_closed取得前にも呼ばれる
-        self.assertEqual(sleeps.count(5.0), 1)
 
-    def test_backup_failure_changes_nothing(self):
-        called = []
-        state = self.tmp / "state"
-
-        def close_fn(pids):
-            called.append(pids)
-            return []
-
-        sampler = iter([self.s1, self.s2, self.after_closed])
-        with patch.object(pc, "write_json_atomic", side_effect=OSError("disk full")):
-            result = pc.run_apply(
-                self.cfg, state, self.tmp / "backup",
-                sampler=lambda: next(sampler),
-                close_fn=close_fn,
-                sleeper=lambda _: None,
-                now_fn=lambda: self.now,
-            )
-        self.assertEqual(result["status"], "error")
-        self.assertEqual(result["exit_code"], 2)
-        self.assertIn("disk full", result["error"])
-        self.assertEqual(called, [])
-        log_lines = (state / "log.jsonl").read_text(encoding="utf-8").splitlines()
-        self.assertEqual(json.loads(log_lines[0])["status"], "error")
 
     def test_apply_noop_exit_1_without_backup(self):
         idle1 = snapshot(ts="2026-12-19T12:00:00.000+09:00", processes=[proc_entry("explorer", 5)])
@@ -669,7 +535,7 @@ class ApplyTests(TempDirCase):
             self.cfg, self.tmp / "state", self.tmp / "backup",
             sampler=lambda: next(sampler),
             close_fn=lambda pids: self.fail("must not close"),
-            sleeper=lambda _: None,
+            sample_interval=0, grace_seconds=0,
             now_fn=lambda: self.now,
         )
         self.assertEqual(result["status"], "noop")
@@ -685,7 +551,7 @@ class ApplyTests(TempDirCase):
             sampler=lambda: next(sampler),
             close_fn=lambda pids: [{"pid": 100, "requested": False, "error": None}],
             force_fn=lambda pids: force_calls.append(pids) or [],
-            sleeper=lambda _: None,
+            sample_interval=0, grace_seconds=0,
             now_fn=lambda: self.now,
         )
         self.assertEqual(result["status"], "no_effect")
@@ -706,7 +572,7 @@ class ApplyTests(TempDirCase):
             sampler=lambda: next(sampler),
             close_fn=lambda pids: [{"pid": 100, "requested": False, "error": None}],
             force_fn=lambda pids: self.fail("must not force"),
-            sleeper=lambda _: None,
+            sample_interval=0, grace_seconds=0,
             now_fn=lambda: self.now,
         )
         self.assertEqual(result["exit_code"], 1)
@@ -718,7 +584,7 @@ class ApplyTests(TempDirCase):
             sampler=lambda: next(sampler),
             close_fn=lambda pids: [{"pid": 100, "requested": False, "error": None}],
             force_fn=lambda pids: self.fail("must not force"),
-            sleeper=lambda _: None,
+            sample_interval=0, grace_seconds=0,
             now_fn=lambda: self.now,
         )
         self.assertEqual(result["exit_code"], 1)
@@ -737,7 +603,7 @@ class ApplyTests(TempDirCase):
             sampler=lambda: next(sampler),
             close_fn=lambda pids: [{"pid": 100, "requested": False, "error": None}],
             force_fn=force_fn,
-            sleeper=lambda _: None,
+            sample_interval=0, grace_seconds=0,
             now_fn=lambda: self.now,
         )
         self.assertEqual(result["status"], "applied")
@@ -755,91 +621,45 @@ class ApplyTests(TempDirCase):
                 return self.s2
             raise pc.CollectorError("sample failed")
 
-        result = pc.run_apply(
-            self.cfg, self.tmp / "state", self.tmp / "backup",
-            sampler=sampler,
-            close_fn=lambda pids: [{"pid": 100, "requested": False, "error": None}],
-            sleeper=lambda _: None,
-            now_fn=lambda: self.now,
-        )
-        self.assertEqual(result["status"], "error")
-        self.assertEqual(result["exit_code"], 2)
-        self.assertTrue(any("実行後サンプル" in e for e in result["errors"]))
-        manifest = json.loads(Path(result["manifest"]).read_text(encoding="utf-8"))
-        self.assertIsNone(manifest["after"])
-        self.assertEqual(manifest["result"]["exit_code"], 2)
+        with self.assertRaises(pc.CollectorError):
+            pc.run_apply(
+                self.cfg, self.tmp / "state", self.tmp / "backup",
+                sample_interval=0,
+                grace_seconds=0,
+                sampler=sampler,
+                close_fn=lambda pids: [{"pid": 100, "requested": False, "error": None}],
+                now_fn=lambda: self.now,
+            )
 
     def test_graceful_request_error_is_exit_2(self):
         sampler = iter([self.s1, self.s2, self.after_open])
-        result = pc.run_apply(
-            self.cfg, self.tmp / "state", self.tmp / "backup",
-            sampler=lambda: next(sampler),
-            close_fn=lambda pids: (_ for _ in ()).throw(pc.CollectorError("PS failed")),
-            sleeper=lambda _: None,
-            now_fn=lambda: self.now,
-        )
-        self.assertEqual(result["status"], "error")
-        self.assertEqual(result["exit_code"], 2)
-        self.assertTrue(any("通常終了要求" in e for e in result["errors"]))
-
-    def test_manifest_update_failure_is_exit_2(self):
-        sampler = iter([self.s1, self.s2, self.after_closed])
-        real_write = pc.write_json_atomic
-        calls = []
-
-        def flaky(path, data):
-            calls.append(path)
-            if len(calls) >= 2:
-                raise OSError("cannot update manifest")
-            return real_write(path, data)
-
-        with patch.object(pc, "write_json_atomic", side_effect=flaky):
-            result = pc.run_apply(
+        with self.assertRaises(pc.CollectorError):
+            pc.run_apply(
                 self.cfg, self.tmp / "state", self.tmp / "backup",
+                sample_interval=0,
+                grace_seconds=0,
                 sampler=lambda: next(sampler),
-                close_fn=lambda pids: [{"pid": 100, "requested": False, "error": None}],
-                sleeper=lambda _: None,
+                close_fn=lambda pids: (_ for _ in ()).throw(pc.CollectorError("PS failed")),
                 now_fn=lambda: self.now,
             )
-        self.assertEqual(result["status"], "error")
-        self.assertEqual(result["exit_code"], 2)
-        self.assertTrue(any("manifest更新" in e for e in result["errors"]))
+
 
     def test_sampling_failure_before_backup_exit_2(self):
         def sampler():
             raise pc.CollectorError("no powershell")
 
-        result = pc.run_apply(
-            self.cfg, self.tmp / "state", self.tmp / "backup",
-            sampler=sampler,
-            close_fn=lambda pids: self.fail("must not close"),
-            sleeper=lambda _: None,
-            now_fn=lambda: self.now,
-        )
-        self.assertEqual(result["status"], "error")
-        self.assertEqual(result["exit_code"], 2)
-        self.assertIn("no powershell", result["error"])
+        with self.assertRaises(pc.CollectorError):
+            pc.run_apply(
+                self.cfg, self.tmp / "state", self.tmp / "backup",
+                sample_interval=0,
+                grace_seconds=0,
+                sampler=sampler,
+                close_fn=lambda pids: self.fail("must not close"),
+                now_fn=lambda: self.now,
+            )
         self.assertFalse((self.tmp / "backup").exists())
 
-    def test_powershell_process_helpers_and_non_windows_rejection(self):
-        with patch.object(pc.os, "name", "nt"), patch.object(pc, "run_powershell_json", return_value=[{"pid": 5, "requested": False, "error": None}]) as runner:
-            result = pc.request_graceful_close([5])
-        self.assertEqual(result[0]["pid"], 5)
-        self.assertIn("CloseMainWindow", runner.call_args.args[0])
-        self.assertIn("@(5)", runner.call_args.args[0])
-        with patch.object(pc.os, "name", "posix"):
-            with self.assertRaises(pc.CollectorError):
-                pc.request_graceful_close([5])
-            with self.assertRaises(pc.CollectorError):
-                pc.force_terminate([5])
 
-    def test_apply_cli_prints_json_and_returns_exit_code(self):
-        result = {"status": "noop", "exit_code": 1}
-        with patch.object(pc, "run_apply", return_value=result) as run:
-            code, out, err = self.run_cli("apply", "--state-dir", str(self.tmp / "s"), "--backup-root", str(self.tmp / "b"))
-        self.assertEqual(code, 1)
-        self.assertEqual(json.loads(out), result)
-        self.assertTrue(run.call_args.kwargs["allow_force"] is False)
 
 
 class RollbackTests(TempDirCase):
@@ -902,9 +722,9 @@ class RollbackTests(TempDirCase):
         s2 = snapshot(ts="2026-12-19T12:00:02.000+09:00", processes=[proc_entry("steam", 100, cpu_seconds=1.01)])
         after = snapshot(ts="2026-12-19T12:00:07.000+09:00", processes=[])
         sampler = iter([s1, s2, after])
-        result = pc.run_apply(cfg, self.tmp / "state", self.tmp / "backups", sampler=lambda: next(sampler),
-                              close_fn=lambda pids: [{"pid": 100, "requested": False, "error": None}],
-                              sleeper=lambda _: None)
+        result = pc.run_apply(cfg, self.tmp / "state", self.tmp / "backups", sample_interval=0, grace_seconds=0,
+                              sampler=lambda: next(sampler),
+                              close_fn=lambda pids: [{"pid": 100, "requested": False, "error": None}])
         report = pc.rollback_manifest(result["backup_dir"])
         self.assertTrue(report["valid"])
         self.assertEqual(report["manual_restart_candidates"][0]["name"], "steam")

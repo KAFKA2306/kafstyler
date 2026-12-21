@@ -173,7 +173,10 @@ def opencode_db_usage(path: Path) -> tuple[dict, dict, dict]:
                     continue
                 if not isinstance(data, dict):
                     continue
-                name = str(data.get("name") or data.get("tool") or "unknown")
+                raw_name = data.get("name") or data.get("tool")
+                if not raw_name:
+                    raise ValueError(f"session_part tool record missing name/tool: {data!r}")
+                name = str(raw_name)
                 state = data.get("state") if isinstance(data.get("state"), dict) else {}
                 is_err = state.get("status") == "error"
                 day = _day_ms(time_created)
@@ -418,8 +421,10 @@ def pi_usage(path: Path) -> tuple[dict, dict]:
                     if ts_ms is not None:
                         s_first_ms = ts_ms if s_first_ms is None or ts_ms < s_first_ms else s_first_ms
                         s_last_ms = ts_ms if s_last_ms is None or ts_ms > s_last_ms else s_last_ms
-                    prov = str(msg.get("provider") or "unknown")
-                    model = str(msg.get("model") or "unknown")
+                    prov = msg.get("provider")
+                    model = msg.get("model")
+                    if not prov or not model:
+                        raise ValueError(f"pi usage record missing provider/model in {jsonl}: {msg!r}")
                     pm_key = f"{prov}/{model}"
                     if not s_model:
                         s_model = pm_key
@@ -436,7 +441,7 @@ def pi_usage(path: Path) -> tuple[dict, dict]:
             denom = s_in + s_cread
             pi_sessions.append({
                 "session_id": jsonl.stem,
-                "label": f"{jsonl.parent.name}/{s_model or 'unknown'}",
+                "label": f"{jsonl.parent.name}/{s_model}",
                 "total_tokens": s_total,
                 "cache_hit_ratio": round(s_cread / denom, 4) if denom > 0 else None,
                 "first_ts_ms": s_first_ms,
@@ -816,12 +821,15 @@ def _is_excluded_ms(ts_ms: float | None, windows: list[dict]) -> bool:
 
 def _split_provider_model(raw: str | None) -> tuple[str, str]:
     if not raw or not str(raw).strip():
-        return ("unknown", "unknown")
+        raise ValueError(f"missing provider/model string: {raw!r}")
     text = str(raw).strip()
-    if "/" in text:
-        prov, model = text.split("/", 1)
-        return (prov.strip() or "unknown", model.strip() or "unknown")
-    return ("unknown", text)
+    if "/" not in text:
+        raise ValueError(f"expected 'provider/model' format, got: {text!r}")
+    prov, model = text.split("/", 1)
+    prov, model = prov.strip(), model.strip()
+    if not prov or not model:
+        raise ValueError(f"empty provider or model in: {text!r}")
+    return (prov, model)
 
 
 def _classify_cost_group(provider: str, estimated_cost_usd: float | None, cost_per_1m_tokens: float | None) -> str:
@@ -1078,8 +1086,10 @@ def collect_pareto_metrics(
                     err_msg = str(msg.get("errorMessage") or "").strip()
                     if not isinstance(usage, dict) and not err_msg:
                         continue
-                    provider = str(msg.get("provider") or "unknown").strip() or "unknown"
-                    model = str(msg.get("model") or "unknown").strip() or "unknown"
+                    provider = str(msg["provider"]).strip()
+                    model = str(msg["model"]).strip()
+                    if not provider or not model:
+                        raise ValueError(f"pi pareto record missing provider/model in {jsonl}: {msg!r}")
                     b = _bucket("pi", provider, model)
                     b["records"] += 1
                     if isinstance(usage, dict):

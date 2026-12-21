@@ -418,23 +418,21 @@ def evaluate_manifest(
         proof_ref = stage.get("proof_ref")
         if proof_ref is None:
             declared_only_stages.append(sid)
+            failures.append(f"missing_proof_ref: stage '{sid}' has no proof_ref")
         else:
             ref = proof_ref["ref"]
             kind = proof_ref["kind"]
             claimed_proven = proof_ref["proven"]
             if kind == "transfer_kit":
                 if root is None:
-                    if claimed_proven:
-                        failures.append(f"unbacked_proof_claim: stage '{sid}' claims proven without root to resolve '{ref}'")
-                    else:
-                        declared_only_stages.append(sid)
+                    failures.append(f"unbacked_proof_claim: stage '{sid}' has no root to resolve '{ref}'")
+                    declared_only_stages.append(sid)
                 else:
                     resolved = _resolve_proof_path(ref, root)
                     if resolved is None:
                         return 2, {"error": f"proof_ref escapes root or is absolute: stage '{sid}' ref '{ref}'"}
                     if not resolved.is_file():
-                        if claimed_proven or verify_proofs:
-                            failures.append(f"missing_proof_file: stage '{sid}' transfer_kit '{ref}' does not exist")
+                        failures.append(f"missing_proof_file: stage '{sid}' transfer_kit '{ref}' does not exist")
                         declared_only_stages.append(sid)
                     elif verify_proofs:
                         tk_script = Path(__file__).resolve().parent / "transfer_kit.py"
@@ -453,11 +451,13 @@ def evaluate_manifest(
                         proven_stages.append(sid)
                     else:
                         declared_only_stages.append(sid)
+                        failures.append(f"unproven_stage: stage '{sid}' proof_ref.proven is false")
             else:
                 if claimed_proven:
                     proven_stages.append(sid)
                 else:
                     declared_only_stages.append(sid)
+                    failures.append(f"unproven_stage: stage '{sid}' proof_ref.proven is false")
 
     # Feature placement & subtraction audit
     story_feature_hits: dict[str, list[dict[str, Any]]] = {sid: [] for sid in story_by_id}
@@ -516,7 +516,7 @@ def evaluate_manifest(
             failures.append(f"unbacked_verified_claim: '{cid}' marked verified without concrete evidence")
         elif status == "unverified":
             unverified_checks.append(cid)
-            warnings.append(f"unverified_real_use_check: '{cid}' is not yet verified in real use")
+            failures.append(f"unverified_real_use_check: '{cid}' is not verified in real use")
 
     report = {
         "schema": SCHEMA,
@@ -689,34 +689,11 @@ def scaffold_template() -> dict[str, Any]:
 
 
 def _print_report(report: dict[str, Any]) -> None:
-    print(f"[{report['status']}] domain={report['domain']} (schema={report['schema']})")
-    print(f"  persona: {report['persona']}")
-    print(f"  anchor: {report['reusable_anchor'] or 'none'}")
-    print(f"  final_outcome: {report['final_outcome']}")
-    print(
-        f"  coverage: stories={report['stories_total']} (primary={report['primary_stories']}), "
-        f"stages={report['stages_total']}, features={report['features_total']} (removed={report['features_removed']})"
-    )
-    print(
-        f"  hassle_remaining: {report['total_eliminable_hassle']} | "
-        f"human_touchpoints (informational, NOT a gate): {report['human_touchpoints_informational']}"
-    )
-    if report["remaining_boundaries"]:
-        b_txt = ", ".join(
-            f"{b['id']}({b['reason']}->{b['resume_stage']})" for b in report["remaining_boundaries"]
-        )
-    else:
-        b_txt = "none"
-    print(f"  boundaries: {b_txt}")
-    trust = report["trust_level"]
-    print(
-        f"  trust_level: stages_proven={trust['stages_proven']}/{trust['stages_total']}, "
-        f"declared_only={trust['declared_only']}"
-    )
-    if trust["declared_only_stages"]:
-        print(f"  [DECLARED_ONLY] stages lacking executable proof: {', '.join(trust['declared_only_stages'])}")
-    if report["unverified_checks"]:
-        print(f"  [UNVERIFIED] real-use checks pending evidence: {', '.join(report['unverified_checks'])}")
+    if report["status"] == "PASS":
+        trust = report["trust_level"]
+        print(f"OK: {report['domain']} ({trust['stages_proven']}/{trust['stages_total']} proven)")
+        return
+    print(f"FAIL: {report['domain']} ({len(report['failures'])} issue(s))")
     for failure in report["failures"]:
         print(f"  FAIL: {failure}")
 
@@ -751,7 +728,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"[ERROR] manifest file not found: {manifest_path}", file=sys.stderr)
         return 2
     try:
-        raw = json.loads(manifest_path.read_text(encoding="utf-8-sig"))
+        raw = json.loads(manifest_path.read_text(encoding="utf-8"))
     except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
         print(f"[ERROR] failed to parse JSON: {exc}", file=sys.stderr)
         return 2

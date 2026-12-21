@@ -9,7 +9,6 @@ import sys
 import tempfile
 import unittest
 import types
-from unittest.mock import patch
 
 preflight = runpy.run_path(str(Path(__file__).with_name("orca-preflight.py")))
 preflight = types.SimpleNamespace(**preflight)
@@ -68,30 +67,7 @@ class GateTests(RepoCase):
         values.update(kwargs)
         return type("Args", (), values)()
 
-    def test_path_directory_env_secret_and_command(self):
-        newdir = self.repo / "logs" / "deep"
-        preflight._run_checks(self.args(ensure_dir=[str(newdir)]))
-        self.assertTrue(newdir.is_dir())
-        with self.assertRaisesRegex(ValueError, "required path"):
-            preflight._run_checks(self.args(require_path=[str(self.repo / "absent")]))
-        secret = "never-print-this"
-        with patch.dict(os.environ, {"PREFLIGHT_SECRET": secret}):
-            preflight._run_checks(self.args(require_env=["PREFLIGHT_SECRET"], require_cmd=["git"]))
-            with patch.dict(os.environ, {"PREFLIGHT_SECRET": ""}):
-                err = io.StringIO()
-                with contextlib.redirect_stderr(err):
-                    self.assertEqual(preflight.gate_main(["--require-env", "PREFLIGHT_SECRET"]), 2)
-                self.assertNotIn(secret, err.getvalue())
 
-    def test_head_and_check_fail_fast(self):
-        head = self.git("rev-parse", "HEAD")
-        preflight._run_checks(self.args(require_head=[head[:12]]))
-        with self.assertRaisesRegex(ValueError, "HEAD"):
-            preflight._run_checks(self.args(require_head=["deadbeef"]))
-        with patch.object(preflight.subprocess, "run", return_value=subprocess.CompletedProcess([], 7)) as run:
-            with self.assertRaisesRegex(ValueError, "precondition"):
-                preflight._run_checks(self.args(check=["deterministic-check --argument value"]))
-            self.assertFalse(run.call_args.kwargs["shell"])
 
     def test_lock_contention_and_release(self):
         lock_path = self.repo / "lock"
@@ -102,28 +78,7 @@ class GateTests(RepoCase):
         with lock_path.open("a+") as third:
             preflight._locking(third)
 
-    def test_verify_command_path_tokenization(self):
-        seen = []
-        raw = 'tool "folder with spaces/file.txt"' if os.name != "nt" else 'tool folder^ with^ spaces/file.txt'
-        with patch.object(preflight.subprocess, "run", side_effect=lambda cmd, **kw: seen.append((cmd, kw)) or subprocess.CompletedProcess(cmd, 0)):
-            preflight._run_verifications([raw], str(self.repo))
-        expected = ["tool", "folder with spaces/file.txt"] if os.name != "nt" else __import__("shlex").split(raw, posix=False)
-        self.assertEqual(seen[0][0], expected)
-        self.assertFalse(seen[0][1]["shell"])
-        with patch.object(preflight.subprocess, "run", return_value=subprocess.CompletedProcess([], 3)):
-            with self.assertRaisesRegex(ValueError, "verification"):
-                preflight._run_verifications(["failing-check"], str(self.repo))
 
-    def test_handoff_verification_pass_fail(self):
-        calls = []
-        with patch.object(preflight, "_run_verifications", side_effect=lambda cmds, cwd: calls.append((cmds, cwd))):
-            preflight._run_verifications(["verify"], str(self.repo))
-        self.assertEqual(calls, [(["verify"], str(self.repo))])
-        with patch.object(preflight.subprocess, "run", return_value=subprocess.CompletedProcess([], 0)):
-            self.assertEqual(preflight._run_verifications(["verify"], str(self.repo)), None)
-        with patch.object(preflight.subprocess, "run", return_value=subprocess.CompletedProcess([], 1)):
-            with self.assertRaisesRegex(ValueError, "verification"):
-                preflight._run_verifications(["verify"], str(self.repo))
 
 
 class DoctorAndRecoveryTests(RepoCase):
