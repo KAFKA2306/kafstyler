@@ -113,11 +113,11 @@ class UxJourneyCheckTests(unittest.TestCase):
         res = self._validate(data)
         self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
 
-    def test_legacy_v2_warns_and_require_feel_fails(self) -> None:
+    def test_legacy_v2_rejected_exit_1_unconditionally(self) -> None:
         v2 = _legacy_v2_manifest()
-        res_ok = self._validate(v2)
-        self.assertEqual(res_ok.returncode, 0, res_ok.stdout + res_ok.stderr)
-        self.assertIn("not_verified (legacy v2)", res_ok.stdout)
+        res_default = self._validate(v2)
+        self.assertEqual(res_default.returncode, 1, res_default.stdout + res_default.stderr)
+        self.assertIn("feel_checks_required", res_default.stdout)
         res_strict = self._validate(v2, "--require-feel")
         self.assertEqual(res_strict.returncode, 1)
         self.assertIn("feel_checks_required", res_strict.stdout)
@@ -168,8 +168,8 @@ class UxJourneyCheckTests(unittest.TestCase):
         data["journey_stages"][3]["failure_recovery"]["preserves_inputs"] = False
         data["journey_stages"][3]["failure_recovery"]["reset_reason"] = "TBD"
         # Dummy proof_ref and nonexistent path-like ref
-        data["journey_stages"][0]["proof_ref"]["ref"] = "unverified"
-        data["journey_stages"][1]["proof_ref"]["ref"] = "nonexistent/path.py"
+        data["journey_stages"][0]["proof_ref"] = {"kind": "command_test", "ref": "unverified", "proven": True}
+        data["journey_stages"][1]["proof_ref"] = {"kind": "command_test", "ref": "nonexistent/path.py", "proven": True}
         # Dummy verified evidence
         data["validation_checks"][0]["evidence"] = "ok"
         res = self._validate(data)
@@ -179,34 +179,42 @@ class UxJourneyCheckTests(unittest.TestCase):
         self.assertIn("missing_retry_action", res.stdout)
         self.assertIn("inputs_not_preserved", res.stdout)
         self.assertIn("placeholder_proof_ref", res.stdout)
-        self.assertIn("missing_proof_file", res.stdout)
+        self.assertIn("proof_verification_failed", res.stdout)
         self.assertIn("unbacked_verified_claim", res.stdout)
 
     def test_proof_ref_directory_and_command_string_edge_cases(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             (root / "scripts").mkdir()
-            (root / "ok_proof.py").write_text("# proof\n", encoding="utf-8")
+            (root / "ok_proof.py").write_text("# proof\ndef real_proof():\n    return True\n", encoding="utf-8")
 
             for bad_ref in ("scripts", "scripts/", "nonexistent/path.py"):
                 data = _proven_manifest()
-                data["journey_stages"][0]["proof_ref"]["ref"] = bad_ref
+                data["journey_stages"][0]["proof_ref"] = {"kind": "command_test", "ref": bad_ref, "proven": True}
                 path = root / "manifest.json"
                 path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
                 res = _run("validate", str(path), "--root", str(root))
                 self.assertEqual(res.returncode, 1, f"expected FAIL for {bad_ref}: {res.stdout}")
 
-            for good_ref in ("uv run pytest tests/", "ok_proof.py"):
-                data = _proven_manifest()
-                data["journey_stages"][0]["proof_ref"]["ref"] = good_ref
-                for stage in data["journey_stages"]:
-                    stage["feedback_sla"]["source_evidence"] = {"file": "ok_proof.py", "contains": "# proof"}
-                    if "selection_feel" in stage:
-                        stage["selection_feel"]["source_evidence"] = {"file": "ok_proof.py", "contains": "# proof"}
-                path = root / "manifest.json"
-                path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
-                res = _run("validate", str(path), "--root", str(root))
-                self.assertEqual(res.returncode, 0, f"expected PASS for {good_ref}: {res.stdout}")
+            # Comment-only evidence inside .py MUST be rejected
+            comment_data = _proven_manifest()
+            comment_data["journey_stages"][0]["feedback_sla"]["source_evidence"] = {"file": "ok_proof.py", "contains": "# proof"}
+            path = root / "manifest.json"
+            path.write_text(json.dumps(comment_data, ensure_ascii=False), encoding="utf-8")
+            res_comment = _run("validate", str(path), "--root", str(root))
+            self.assertEqual(res_comment.returncode, 1, res_comment.stdout)
+            self.assertIn("evidence_not_found_in_source", res_comment.stdout)
+
+            # Real non-comment code evidence + executed argv MUST pass
+            good_data = _proven_manifest()
+            for stage in good_data["journey_stages"]:
+                stage["feedback_sla"]["source_evidence"] = {"file": "ok_proof.py", "contains": "def real_proof"}
+                if "selection_feel" in stage:
+                    stage["selection_feel"]["source_evidence"] = {"file": "ok_proof.py", "contains": "def real_proof"}
+            path.write_text(json.dumps(good_data, ensure_ascii=False), encoding="utf-8")
+            res_good = _run("validate", str(path), "--root", str(root))
+            self.assertEqual(res_good.returncode, 0, res_good.stdout)
+            self.assertIn("TRUST PARTITION:", res_good.stdout)
 
     def test_cp932_em_dash_does_not_crash(self) -> None:
         import os

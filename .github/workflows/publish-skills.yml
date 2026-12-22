@@ -41,6 +41,10 @@ jobs:
           fi
       - uses: jdx/mise-action@v5
         if: steps.release.outputs.sha != ''
+      - name: Run unified verification gate
+        if: steps.release.outputs.sha != ''
+        shell: bash
+        run: mise run check
       - name: Generate and publish
         if: steps.release.outputs.sha != ''
         env:

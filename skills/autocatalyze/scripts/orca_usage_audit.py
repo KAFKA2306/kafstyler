@@ -121,7 +121,7 @@ def opencode_db_usage(path: Path) -> tuple[dict, dict, dict]:
             ).fetchall():
                 try:
                     data = json.loads(data_raw)
-                except (TypeError, json.JSONDecodeError):
+                except (TypeError, json.JSONDecodeError):  # TRUSTED: skip corrupt JSON row in external OpenCode SQLite telemetry
                     continue
                 tokens = data.get("tokens") if isinstance(data, dict) else None
                 if not isinstance(tokens, dict):
@@ -169,7 +169,7 @@ def opencode_db_usage(path: Path) -> tuple[dict, dict, dict]:
             ).fetchall():
                 try:
                     data = json.loads(data_raw)
-                except (TypeError, json.JSONDecodeError):
+                except (TypeError, json.JSONDecodeError):  # TRUSTED: skip corrupt JSON row in external OpenCode message telemetry
                     continue
                 if not isinstance(data, dict):
                     continue
@@ -250,7 +250,7 @@ def opencode_log_errors(path: Path, *, since_hours: int | None = None) -> dict:
                         dt = dt.replace(tzinfo=timezone.utc)
                     if dt < cutoff:
                         continue
-                except ValueError:
+                except ValueError:  # TRUSTED: skip unparseable external log timestamp while keeping valid rows
                     pass
             if ts_str:
                 earliest = ts_str if earliest is None or ts_str < earliest else earliest
@@ -287,7 +287,7 @@ def tool_output_stats(path: Path) -> dict:
             continue
         try:
             size = entry.stat().st_size
-        except OSError:
+        except OSError:  # TRUSTED: skip transient unreadable external log file rotated during scan
             continue
         count += 1
         total_bytes += size
@@ -391,7 +391,7 @@ def pi_usage(path: Path) -> tuple[dict, dict]:
                         if dt_val.tzinfo is None:
                             dt_val = dt_val.replace(tzinfo=timezone.utc)
                         ts_ms = dt_val.timestamp() * 1000.0
-                    except ValueError:
+                    except ValueError:  # TRUSTED: skip malformed ISO timestamp string in external CLI telemetry
                         continue
                 else:
                     continue
@@ -947,7 +947,7 @@ def collect_pareto_metrics(
                     if isinstance(model_raw, str) and model_raw.startswith("{"):
                         try:
                             model_raw = json.loads(model_raw)
-                        except json.JSONDecodeError:
+                        except json.JSONDecodeError:  # TRUSTED: leave non-JSON model identifier string as raw string value
                             pass
                     sess_models[sid] = _resolve_model(model_raw)
             if "session_message" in tables:
@@ -958,7 +958,7 @@ def collect_pareto_metrics(
                         continue
                     try:
                         data = json.loads(data_raw)
-                    except (TypeError, json.JSONDecodeError):
+                    except (TypeError, json.JSONDecodeError):  # TRUSTED: skip corrupt JSON row in external OpenCode part telemetry
                         continue
                     if not isinstance(data, dict):
                         continue
@@ -1010,7 +1010,7 @@ def collect_pareto_metrics(
             for line in source:
                 try:
                     record = json.loads(line)
-                except json.JSONDecodeError:
+                except json.JSONDecodeError:  # TRUSTED: skip truncated JSONL line in external Codex session log
                     continue
                 payload = record.get("payload")
                 if not isinstance(payload, dict):
@@ -1058,7 +1058,7 @@ def collect_pareto_metrics(
                 for line in source:
                     try:
                         record = json.loads(line)
-                    except json.JSONDecodeError:
+                    except json.JSONDecodeError:  # TRUSTED: skip truncated JSONL line in external Pi session log
                         continue
                     if not isinstance(record, dict) or record.get("type") != "message":
                         continue

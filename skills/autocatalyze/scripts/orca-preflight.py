@@ -5,6 +5,7 @@ import argparse
 import ast
 from datetime import datetime, timedelta, timezone
 import hashlib
+import io
 import json
 import os
 from pathlib import Path
@@ -15,6 +16,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import tokenize
 
 
 class GitError(ValueError):
@@ -165,9 +167,38 @@ def _is_silent_handler(body: list[ast.stmt]) -> bool:
     if len(body) != 1:
         return False
     stmt = body[0]
-    return isinstance(stmt, (ast.Pass, ast.Continue)) or (
-        isinstance(stmt, ast.Return) and stmt.value is None
-    )
+    if isinstance(stmt, (ast.Pass, ast.Continue)):
+        return True
+    if isinstance(stmt, ast.Return):
+        val = stmt.value
+        if val is None:
+            return True
+        if isinstance(val, ast.Constant) and val.value in (False, "", 0):
+            return True
+        if isinstance(val, (ast.Dict, ast.List)) and not (
+            (isinstance(val, ast.Dict) and val.keys)
+            or (isinstance(val, ast.List) and val.elts)
+        ):
+            return True
+    return False
+
+
+def _extract_trusted_comments(source: str, rel: str) -> tuple[dict[int, str], list[str]]:
+    trusted_by_line: dict[int, str] = {}
+    violations: list[str] = []
+    for tok in tokenize.generate_tokens(io.StringIO(source).readline):
+        if tok.type != tokenize.COMMENT:
+            continue
+        comment = tok.string
+        if _TRUSTED_TAG not in comment:
+            continue
+        reason = comment.split(_TRUSTED_TAG, 1)[1].strip()
+        lineno = tok.start[0]
+        if len(reason) < 8 or _UNREASONED_TRUST_RE.search(reason):
+            violations.append(f"{rel}:{lineno}: unreasoned {_TRUSTED_TAG} annotation")
+        else:
+            trusted_by_line[lineno] = reason
+    return trusted_by_line, violations
 
 
 def run_cdd_check(repo: Path, paths: list[str] | None = None) -> dict:
@@ -183,22 +214,17 @@ def run_cdd_check(repo: Path, paths: list[str] | None = None) -> dict:
             continue
         rel = path.relative_to(repo).as_posix()
         source = path.read_text(encoding="utf-8")
-        lines = source.splitlines()
         scanned += 1
-        for lineno, line in enumerate(lines, 1):
-            if _TRUSTED_TAG in line:
-                reason = line.split(_TRUSTED_TAG, 1)[1].strip()
-                if len(reason) < 8 or _UNREASONED_TRUST_RE.search(reason):
-                    violations.append(f"{rel}:{lineno}: unreasoned {_TRUSTED_TAG} annotation")
-                else:
-                    trusted.append({"boundary": f"{rel}:{lineno}", "reason": reason})
+        trusted_by_line, comment_violations = _extract_trusted_comments(source, rel)
+        violations.extend(comment_violations)
+        for lineno, reason in sorted(trusted_by_line.items()):
+            trusted.append({"boundary": f"{rel}:{lineno}", "reason": reason})
         tree = ast.parse(source, filename=rel)
         for node in ast.walk(tree):
             if isinstance(node, ast.ExceptHandler):
-                line = lines[node.lineno - 1] if node.lineno <= len(lines) else ""
                 if node.type is None:
                     violations.append(f"{rel}:{node.lineno}: bare except:")
-                elif _is_silent_handler(node.body) and _TRUSTED_TAG not in line:
+                elif _is_silent_handler(node.body) and node.lineno not in trusted_by_line:
                     violations.append(f"{rel}:{node.lineno}: silent except handler")
             elif isinstance(node, (ast.Import, ast.ImportFrom)):
                 mod = getattr(node, "module", "") or ""
@@ -207,8 +233,7 @@ def run_cdd_check(repo: Path, paths: list[str] | None = None) -> dict:
                     "unittest.mock" in mod
                     or any(n in ("MagicMock", "patch", "mock") for n in names)
                 )
-                line = lines[node.lineno - 1] if node.lineno <= len(lines) else ""
-                if is_mock and _TRUSTED_TAG not in line:
+                if is_mock and node.lineno not in trusted_by_line:
                     violations.append(f"{rel}:{node.lineno}: disallowed mock import")
             elif isinstance(node, ast.Call):
                 func = node.func
@@ -218,8 +243,7 @@ def run_cdd_check(repo: Path, paths: list[str] | None = None) -> dict:
                     and isinstance(func.value, ast.Name)
                     and func.value.id == "time"
                 )
-                line = lines[node.lineno - 1] if node.lineno <= len(lines) else ""
-                if is_sleep and _TRUSTED_TAG not in line:
+                if is_sleep and node.lineno not in trusted_by_line:
                     violations.append(f"{rel}:{node.lineno}: unannotated time.sleep")
     return {
         "status": "fail" if violations else "ok",
@@ -256,7 +280,7 @@ def gate_main(argv=None) -> int:
         state = inspect(repo)
         if state["status"] != "ready":
             raise ValueError("checkout not ready: " + "; ".join(state["reasons"]))
-        cdd = run_cdd_check(repo, paths=list(_CORE_GATE_PATHS))
+        cdd = run_cdd_check(repo)
         if cdd["status"] != "ok":
             raise ValueError("cdd-check failed: " + "; ".join(cdd["violations"][:5]))
         ux_manifest = repo / "references" / "kafstyler-ux-journey.json"
@@ -568,13 +592,15 @@ def _check_checkout_hygiene(repo: Path, *, fetch: bool = False) -> dict:
         git(repo, "fetch", "--no-tags", "--quiet", "origin", "refs/heads/main", timeout=15)
     head = git(repo, "rev-parse", "HEAD")
     behind_ahead = None
-    try:
+    refs = git(repo, "show-ref", "refs/remotes/origin/main") if False else subprocess.run(
+        ["git", "-C", str(repo), "show-ref", "--verify", "--quiet", "refs/remotes/origin/main"],
+        capture_output=True, check=False,
+    )
+    if refs.returncode == 0:
         counts = git(repo, "rev-list", "--left-right", "--count", "HEAD...origin/main")
         parts = counts.split()
         if len(parts) == 2:
             behind_ahead = {"ahead": int(parts[0]), "behind": int(parts[1])}
-    except GitError:  # TRUSTED: local-only git repos without origin/main have no ahead/behind ref
-        pass
     porcelain = git(repo, "status", "--porcelain", "-uall")
     cache_files = 0
     real_dirty = []
@@ -640,8 +666,14 @@ def _check_plugin_mirror(mirror_dir: Path, sync_state: Path | None) -> dict:
             result["error"] = f"{type(exc).__name__}: {exc}"
             return result
         if isinstance(state, dict):
-            result["sync_status"] = state.get("status")
-            result["last_sha"] = state.get("commit")
+            sync_status = state.get("status")
+            commit = state.get("commit")
+            result["sync_status"] = sync_status
+            result["last_sha"] = commit if isinstance(commit, str) else None
+            if sync_status == "error":
+                result["status"] = "error"
+            elif sync_status not in (None, "ok"):
+                result["status"] = "warn"
     return result
 
 

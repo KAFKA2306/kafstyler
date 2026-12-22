@@ -128,7 +128,7 @@ def main(argv=None, root=ROOT):
     preflight_script = root / "skills" / "autocatalyze" / "scripts" / "orca-preflight.py"
     if preflight_script.is_file():
         cdd_res = subprocess.run(
-            [sys.executable, "-B", str(preflight_script), "cdd-check", "--repo", str(root), "--core"],
+            [sys.executable, "-B", str(preflight_script), "cdd-check", "--repo", str(root)],
             cwd=str(root), shell=False, check=False,
         )
         if cdd_res.returncode != 0:

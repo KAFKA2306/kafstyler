@@ -139,7 +139,7 @@ class Links(HTMLParser):
             return
         try:
             url = canonical(urljoin(self.final, href))
-        except ValueError:
+        except ValueError:  # TRUSTED: skip non-HTTPS, mailto, or malformed anchor hrefs during HTML link extraction
             return
         dest = urlsplit(url)
         if (dest.hostname == urlsplit(self.final).hostname and dest.path.startswith(self.prefix)
@@ -196,7 +196,7 @@ def entries(kind, raw, final, prefix="", path_regex=""):
             if kind == "feed" and dest.scheme == "http" and dest.hostname == urlsplit(final).hostname:
                 link = dest._replace(scheme="https").geturl()
             urls[canonical(link)] = None
-        except ValueError:
+        except ValueError:  # TRUSTED: skip non-HTTPS or malformed feed entry links; fails loud if zero valid links remain
             pass
     if not urls and kind != "github_events":
         raise ValueError("no article links found; preserve the previous state")

@@ -26,8 +26,8 @@ tags:
 
 | コマンド / 入口 | 用途 |
 | --- | --- |
-| `mise run check` | 0トークン統合検証（`cdd-check --core`・`ux-journey`自己監査・全unittest） |
-| `mise run cdd-check [--core]` | ASTによるCDD・Trust-Gate静的検査（bare `except:`・silent catch・mock・未理由`time.sleep`） |
+| `mise run check` | 0トークン統合検証（全リポジトリ`cdd-check`・`ux-journey`自己監査・全unittest） |
+| `mise run cdd-check` | ASTによるCDD・Trust-Gate静的検査（bare `except:`・silent catch・mock・未理由`time.sleep`） |
 | `mise run doctor` | ランタイム衛生・設定lint・Watermark確認（0トークン、正常0/警告1/阻害2） |
 | `uv run --no-project --python 3.12 python -B skills/autocatalyze/scripts/orca-preflight.py classify-error <signal>` | 障害シグナルの上限付き回復分類 |
 | `mise run consolidate-precheck -- --input PATH --state-file FILE [--commit-state]` | 差分なし時 exit 1 でLLM起動をスキップ（変化時0/入力欠落2） |

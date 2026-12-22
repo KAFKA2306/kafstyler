@@ -435,7 +435,7 @@ def decode_console(data: bytes) -> str:
     for encoding in encodings:
         try:
             return data.decode(encoding)
-        except (UnicodeDecodeError, LookupError):
+        except (UnicodeDecodeError, LookupError):  # TRUSTED: try next Windows console codepage when decoding subprocess output
             continue
     return data.decode("utf-8", errors="replace")
 
@@ -482,7 +482,7 @@ def collect_gpu(which=shutil.which) -> dict[str, Any] | None:
                  "--format=csv,noheader,nounits"],
                 timeout=10,
             )
-        except CollectorError:
+        except CollectorError:  # TRUSTED: optional hardware counter unavailable on this host
             continue
         if proc.returncode != 0:
             continue
@@ -532,7 +532,7 @@ def collect_os_snapshot(self_pid: int | None = None) -> dict[str, Any]:
     try:
         guid, name = collect_power_plan()
         power_plan = {"guid": guid, "name": name}
-    except CollectorError:
+    except CollectorError:  # TRUSTED: optional power/battery collector unavailable on this host
         pass
     if power_plan["guid"] is None and power_plan["name"] is None:
         unavailable.append("power_plan")
@@ -823,7 +823,7 @@ def create_backup_dir(backup_root: str | Path, now: datetime) -> Path:
         try:
             candidate.mkdir()
             return candidate
-        except FileExistsError:
+        except FileExistsError:  # TRUSTED: file already exists at destination; keep existing backup file
             continue
     raise OSError("バックアップディレクトリを確保できません")
 
@@ -866,7 +866,7 @@ def run_apply(
 
     first = sampler()
     if interval > 0:
-        time.sleep(interval)
+        time.sleep(interval)  # TRUSTED: bounded telemetry sampling interval requested by --interval
     second = sampler()
 
     report = evaluate_check(config, first, second)
@@ -947,7 +947,7 @@ def run_apply(
             errors.append(f"通常終了要求 pid {item.get('pid')}: {err}")
 
     if grace > 0:
-        time.sleep(grace)
+        time.sleep(grace)  # TRUSTED: bounded OS process shutdown grace wait before re-checking PID
 
     after: dict[str, Any] | None = sampler()
 
@@ -966,7 +966,7 @@ def run_apply(
             if isinstance(item, dict) and item.get("error") and item.get("error") != "not_running" and not item.get("terminated"):
                 errors.append(f"強制終了 pid {item.get('pid')}: {item.get('error')}")
         if grace > 0:
-            time.sleep(grace)
+            time.sleep(grace)  # TRUSTED: bounded OS process kill grace wait before final PID verification
         resampled = sampler()
         if resampled is not None:
             after = resampled
@@ -1169,7 +1169,7 @@ def summarize_telemetry(
             if len(stem) == 8 and stem.isdigit():
                 try:
                     file_date = datetime.strptime(stem, "%Y%m%d").date()
-                except ValueError:
+                except ValueError:  # TRUSTED: skip malformed JSONL telemetry line while counting valid samples
                     continue
                 if file_date < cutoff.date():
                     continue
@@ -1451,7 +1451,7 @@ def main(argv: list[str] | None = None) -> int:
     for stream in (sys.stdout, sys.stderr):
         try:
             stream.reconfigure(encoding="utf-8")
-        except (AttributeError, ValueError, OSError):
+        except (AttributeError, ValueError, OSError):  # TRUSTED: stdout reconfigure unsupported on redirected/custom stream objects
             pass
     args_list = list(sys.argv[1:] if argv is None else argv)
     commands = {"sample", "check", "apply", "rollback", "summarize"}
@@ -1487,7 +1487,7 @@ def main(argv: list[str] | None = None) -> int:
                 interval = float(args.sample_interval if args.sample_interval is not None else config.get("sample_interval_seconds", 2.0))
                 first = take_sample(config)
                 if interval > 0:
-                    time.sleep(interval)
+                    time.sleep(interval)  # TRUSTED: bounded watch-loop polling interval requested by --interval
                 second = take_sample(config)
                 report = evaluate_check(config, first, second, interval_seconds=interval)
             print(json.dumps(report, ensure_ascii=False, indent=2))
