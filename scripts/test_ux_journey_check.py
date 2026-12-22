@@ -129,6 +129,41 @@ class UxJourneyCheckTests(unittest.TestCase):
         res_bad = self._validate(b"{not-json")
         self.assertEqual(res_bad.returncode, 2)
 
+    def test_non_finite_and_bool_wait_values_rejected_exit_2(self) -> None:
+        raw_nan = json.dumps(_proven_manifest()).replace("0.2", "NaN", 1).encode("utf-8")
+        self.assertEqual(self._validate(raw_nan).returncode, 2)
+
+        raw_inf = json.dumps(_proven_manifest()).replace("0.2", "Infinity", 1).encode("utf-8")
+        self.assertEqual(self._validate(raw_inf).returncode, 2)
+
+        bool_data = _proven_manifest()
+        bool_data["journey_stages"][0]["feedback_sla"]["measured_wait_sec"] = True
+        self.assertEqual(self._validate(bool_data).returncode, 2)
+
+    def test_placeholders_and_missing_paths_fail_exit_1(self) -> None:
+        data = _proven_manifest()
+        # Placeholder ack_signal, pause_reason, retry_action, reset_reason
+        data["journey_stages"][0]["feedback_sla"]["ack_signal"] = "ok"
+        data["journey_stages"][2]["feedback_sla"]["measured_wait_sec"] = 5.0
+        data["journey_stages"][2]["feedback_sla"]["intentional_pause_reason"] = "TODO"
+        data["journey_stages"][3]["failure_recovery"]["retry_action"] = "x"
+        data["journey_stages"][3]["failure_recovery"]["preserves_inputs"] = False
+        data["journey_stages"][3]["failure_recovery"]["reset_reason"] = "TBD"
+        # Dummy proof_ref and nonexistent path-like ref
+        data["journey_stages"][0]["proof_ref"]["ref"] = "unverified"
+        data["journey_stages"][1]["proof_ref"]["ref"] = "nonexistent/path.py"
+        # Dummy verified evidence
+        data["validation_checks"][0]["evidence"] = "ok"
+        res = self._validate(data)
+        self.assertEqual(res.returncode, 1)
+        self.assertIn("placeholder_ack_signal", res.stdout)
+        self.assertIn("placeholder_pause_reason", res.stdout)
+        self.assertIn("missing_retry_action", res.stdout)
+        self.assertIn("inputs_not_preserved", res.stdout)
+        self.assertIn("placeholder_proof_ref", res.stdout)
+        self.assertIn("missing_proof_file", res.stdout)
+        self.assertIn("unbacked_verified_claim", res.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -10,8 +10,8 @@
   - 実利用検証の正直さ（verified には根拠必須、unverified は明示警告）
 
 サブコマンド:
-  scaffold [--output PATH]  最小のスターターJSON（v2）を出力
-  validate <manifest.json>  マニフェストを検証し、サマリーと合否を表示
+  scaffold [--output PATH]  最小のスターターJSON（v3）を出力
+  validate <manifest.json>  マニフェスト（v3、または legacy v2）を検証し、サマリーと合否を表示
 
 終了コード:
   0 = 合格（PASS）
@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 from pathlib import Path
 import re
 import subprocess
@@ -54,8 +55,38 @@ REQUIRED_CHECKS = ("happy_path", "first_timer_clarity", "failure_recovery")
 CHECK_STATUSES = frozenset({"verified", "unverified", "failed"})
 
 RAW_LEAK_RE = re.compile(
-    r"(?:\b(?:TODO|TBD|FIXME|PLACEHOLDER)\b|\b[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\b)"
+    r"(?:\b(?:TODO|TBD|FIXME|PLACEHOLDER)\b|\b[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\b)",
+    re.IGNORECASE,
 )
+PLACEHOLDER_EXACT = frozenset({
+    "todo", "tbd", "fixme", "placeholder", "unverified",
+    "n/a", "na", "none", "null", "ok", "x", "xxx", "dummy",
+})
+PATH_LIKE_RE = re.compile(
+    r"(?:[/\\]|\.(?:py|json|md|txt|log|png|mp4|toml|ya?ml)$)",
+    re.IGNORECASE,
+)
+
+
+def _is_finite_number(value: Any) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+
+
+def _is_substantive_text(value: Any) -> bool:
+    if not isinstance(value, str):
+        return False
+    s = value.strip()
+    if len(s) < 3:
+        return False
+    if s.lower() in PLACEHOLDER_EXACT:
+        return False
+    if RAW_LEAK_RE.search(s):
+        return False
+    return True
+
+
+def _reject_non_finite(token: str) -> Any:
+    raise ValueError(f"non-finite JSON constant not allowed: {token}")
 
 TOP_REQUIRED = (
     "schema",
@@ -242,11 +273,11 @@ def _validate_structure(manifest: Any) -> tuple[list[str], dict[str, Any] | None
                 if _check_keys(fs, f"{base}.feedback_sla", FEEDBACK_SLA_REQUIRED, FEEDBACK_SLA_OPTIONAL, errors):
                     if not _nonempty_str(fs.get("ack_signal")):
                         errors.append(f"{base}.feedback_sla.ack_signal: must be a non-empty string")
-                    if not isinstance(fs.get("max_wait_sec"), (int, float)) or isinstance(fs.get("max_wait_sec"), bool) or fs["max_wait_sec"] <= 0:
-                        errors.append(f"{base}.feedback_sla.max_wait_sec: must be a positive number")
+                    if not _is_finite_number(fs.get("max_wait_sec")) or fs["max_wait_sec"] <= 0:
+                        errors.append(f"{base}.feedback_sla.max_wait_sec: must be a positive finite number")
                     if "measured_wait_sec" in fs and fs["measured_wait_sec"] is not None:
-                        if not isinstance(fs["measured_wait_sec"], (int, float)) or isinstance(fs["measured_wait_sec"], bool) or fs["measured_wait_sec"] < 0:
-                            errors.append(f"{base}.feedback_sla.measured_wait_sec: must be a non-negative number")
+                        if not _is_finite_number(fs["measured_wait_sec"]) or fs["measured_wait_sec"] < 0:
+                            errors.append(f"{base}.feedback_sla.measured_wait_sec: must be a non-negative finite number")
                     if "progress_visible" in fs and not isinstance(fs["progress_visible"], bool):
                         errors.append(f"{base}.feedback_sla.progress_visible: must be a boolean")
                     if "intentional_pause_reason" in fs and not isinstance(fs["intentional_pause_reason"], str):
@@ -466,18 +497,27 @@ def evaluate_manifest(
                     f"missing_feedback_sla: stage '{sid}' lacks immediate feedback contract; add feedback_sla (ack_signal, max_wait_sec, measured_wait_sec) [ref: EDs5n39sRFc]"
                 )
             else:
-                pause_reason = (fs.get("intentional_pause_reason") or "").strip()
+                if not _is_substantive_text(fs.get("ack_signal")):
+                    failures.append(
+                        f"placeholder_ack_signal: stage '{sid}' feedback_sla.ack_signal is empty or placeholder; describe concrete immediate feedback [ref: EDs5n39sRFc]"
+                    )
+                raw_pause_reason = fs.get("intentional_pause_reason")
+                has_valid_pause = _is_substantive_text(raw_pause_reason)
+                if raw_pause_reason is not None and raw_pause_reason.strip() and not has_valid_pause:
+                    failures.append(
+                        f"placeholder_pause_reason: stage '{sid}' intentional_pause_reason is placeholder/too short; state concrete safety reason [ref: yHZaki7FxjU]"
+                    )
                 measured = fs.get("measured_wait_sec")
                 if measured is None:
                     failures.append(
                         f"missing_measured_wait: stage '{sid}' feedback_sla.measured_wait_sec is missing; record measured seconds [ref: yu7BDkENnNM]"
                     )
                 else:
-                    if measured > fs["max_wait_sec"] and not pause_reason:
+                    if measured > fs["max_wait_sec"] and not has_valid_pause:
                         failures.append(
-                            f"wait_exceeds_sla: stage '{sid}' measured_wait_sec ({measured}s) > max_wait_sec ({fs['max_wait_sec']}s); speed up or set intentional_pause_reason [ref: yHZaki7FxjU]"
+                            f"wait_exceeds_sla: stage '{sid}' measured_wait_sec ({measured}s) > max_wait_sec ({fs['max_wait_sec']}s); speed up or set substantive intentional_pause_reason [ref: yHZaki7FxjU]"
                         )
-                    if measured > 3 and fs.get("progress_visible") is not True and not pause_reason:
+                    if measured > 3 and fs.get("progress_visible") is not True and not has_valid_pause:
                         failures.append(
                             f"hidden_long_wait: stage '{sid}' waits {measured}s without progress_visible=true; show honest loading state [ref: PbK_j-Ot4qc]"
                         )
@@ -502,13 +542,13 @@ def evaluate_manifest(
                         )
             if phase in ("execute", "boundary") and "failure_recovery" in stage:
                 rec = stage["failure_recovery"]
-                if not _nonempty_str(rec.get("retry_action")):
+                if not _is_substantive_text(rec.get("retry_action")):
                     failures.append(
-                        f"missing_retry_action: stage '{sid}' failure_recovery lacks retry_action; provide one-action retry [ref: xmQeUoKpTqg]"
+                        f"missing_retry_action: stage '{sid}' failure_recovery lacks substantive retry_action; provide concrete one-action retry [ref: xmQeUoKpTqg]"
                     )
-                if rec.get("preserves_inputs") is not True and not _nonempty_str(rec.get("reset_reason")):
+                if rec.get("preserves_inputs") is not True and not _is_substantive_text(rec.get("reset_reason")):
                     failures.append(
-                        f"inputs_not_preserved: stage '{sid}' resets inputs on retry without safety reset_reason; set preserves_inputs=true or explain reset_reason [ref: xmQeUoKpTqg]"
+                        f"inputs_not_preserved: stage '{sid}' resets inputs on retry without substantive safety reset_reason; set preserves_inputs=true or explain reset_reason [ref: xmQeUoKpTqg]"
                     )
 
         proof_ref = stage.get("proof_ref")
@@ -549,7 +589,24 @@ def evaluate_manifest(
                         declared_only_stages.append(sid)
                         failures.append(f"unproven_stage: stage '{sid}' proof_ref.proven is false")
             else:
-                if claimed_proven:
+                if not _is_substantive_text(ref):
+                    failures.append(
+                        f"placeholder_proof_ref: stage '{sid}' proof_ref.ref '{ref}' is placeholder or too short"
+                    )
+                    declared_only_stages.append(sid)
+                elif PATH_LIKE_RE.search(ref):
+                    resolved = _resolve_proof_path(ref, root) if root is not None else None
+                    if resolved is None or not resolved.is_file():
+                        failures.append(
+                            f"missing_proof_file: stage '{sid}' command_test path '{ref}' does not exist"
+                        )
+                        declared_only_stages.append(sid)
+                    elif claimed_proven:
+                        proven_stages.append(sid)
+                    else:
+                        declared_only_stages.append(sid)
+                        failures.append(f"unproven_stage: stage '{sid}' proof_ref.proven is false")
+                elif claimed_proven:
                     proven_stages.append(sid)
                 else:
                     declared_only_stages.append(sid)
@@ -608,8 +665,8 @@ def evaluate_manifest(
         evidence = chk["evidence"].strip()
         if status == "failed":
             failures.append(f"validation_check_failed: '{cid}' status=failed ({evidence or 'no evidence'})")
-        elif status == "verified" and not evidence:
-            failures.append(f"unbacked_verified_claim: '{cid}' marked verified without concrete evidence")
+        elif status == "verified" and not _is_substantive_text(evidence):
+            failures.append(f"unbacked_verified_claim: '{cid}' marked verified without substantive concrete evidence")
         elif status == "unverified":
             unverified_checks.append(cid)
             failures.append(f"unverified_real_use_check: '{cid}' is not verified in real use")
@@ -833,10 +890,10 @@ def main(argv: list[str] | None = None) -> int:
     )
     subparsers = parser.add_subparsers(dest="command", required=True)
 
-    scaffold_p = subparsers.add_parser("scaffold", help="Emit a minimal starter v2 manifest JSON")
+    scaffold_p = subparsers.add_parser("scaffold", help="Emit a minimal starter v3 manifest JSON")
     scaffold_p.add_argument("--output", help="Optional output file path (defaults to stdout)")
 
-    validate_p = subparsers.add_parser("validate", help="Validate a UX journey v2 manifest JSON")
+    validate_p = subparsers.add_parser("validate", help="Validate a UX journey v3 (or legacy v2) manifest JSON")
     validate_p.add_argument("manifest", help="Path to manifest JSON file")
     validate_p.add_argument("--root", help="Base directory for resolving proof_ref paths (defaults to manifest parent)")
     validate_p.add_argument("--verify-proofs", action="store_true", help="Execute referenced transfer_kit proofs")
@@ -858,8 +915,8 @@ def main(argv: list[str] | None = None) -> int:
         print(f"[ERROR] manifest file not found: {manifest_path}", file=sys.stderr)
         return 2
     try:
-        raw = json.loads(manifest_path.read_text(encoding="utf-8"))
-    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raw = json.loads(manifest_path.read_text(encoding="utf-8"), parse_constant=_reject_non_finite)
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError, ValueError) as exc:
         print(f"[ERROR] failed to parse JSON: {exc}", file=sys.stderr)
         return 2
 
