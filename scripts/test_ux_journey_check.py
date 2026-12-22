@@ -30,7 +30,12 @@ def _proven_manifest() -> dict:
             "file": str(SCRIPT),
             "contains": "def evaluate_manifest",
         }
-        stage["proof_ref"] = {"kind": "command_test", "ref": "unittest", "proven": True}
+        stage["proof_ref"] = {
+            "kind": "command_test",
+            "ref": "python -B -c pass",
+            "argv": ["{python}", "-B", "-c", "pass"],
+            "proven": True,
+        }
         if "selection_feel" in stage:
             stage["selection_feel"]["source_evidence"] = {
                 "file": str(SCRIPT),

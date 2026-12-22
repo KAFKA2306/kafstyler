@@ -115,6 +115,25 @@ def main(argv=None, root=ROOT):
     if not args.allow_dirty and is_dirty_checkout(root):
         print("export-skills: checkout is dirty; commit changes or pass --allow-dirty", file=sys.stderr)
         return 2
+    ux_manifest = root / "references" / "kafstyler-ux-journey.json"
+    ux_script = root / "scripts" / "ux_journey_check.py"
+    if ux_manifest.is_file() and ux_script.is_file():
+        ux_res = subprocess.run(
+            [sys.executable, "-B", str(ux_script), "validate", str(ux_manifest), "--root", str(root)],
+            cwd=str(root), shell=False, check=False,
+        )
+        if ux_res.returncode != 0:
+            print(f"export-skills: self-audit ux-journey failed ({ux_res.returncode})", file=sys.stderr)
+            return 2
+    preflight_script = root / "skills" / "autocatalyze" / "scripts" / "orca-preflight.py"
+    if preflight_script.is_file():
+        cdd_res = subprocess.run(
+            [sys.executable, "-B", str(preflight_script), "cdd-check", "--repo", str(root), "--core"],
+            cwd=str(root), shell=False, check=False,
+        )
+        if cdd_res.returncode != 0:
+            print(f"export-skills: cdd-check failed ({cdd_res.returncode})", file=sys.stderr)
+            return 2
     revision = args.revision or "main"
     output = args.output.expanduser().resolve()
     if output == root or root in output.parents:

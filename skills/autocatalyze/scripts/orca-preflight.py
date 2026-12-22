@@ -2,6 +2,7 @@
 """Read-only Git checkout gate and authorized worker handoff."""
 
 import argparse
+import ast
 from datetime import datetime, timedelta, timezone
 import hashlib
 import json
@@ -149,14 +150,126 @@ def _add_preconditions(parser) -> None:
     parser.add_argument("--verify", action="append", default=[])
 
 
+_UNREASONED_TRUST_RE = re.compile(r"\b(?:TODO|TBD|FIXME|PLACEHOLDER|ASSUME|ADMIT)\b", re.I)
+_CDD_SKIP_DIRS = frozenset({".git", ".venv", "venv", "__pycache__", "node_modules"})
+_TRUSTED_TAG = "#" + " TRUSTED:"
+_CORE_GATE_PATHS = (
+    "scripts/transfer_kit.py",
+    "scripts/ux_journey_check.py",
+    "skills/autocatalyze/scripts/orca-preflight.py",
+    "skills/canonicalize/scripts/export-skills.py",
+)
+
+
+def _is_silent_handler(body: list[ast.stmt]) -> bool:
+    if len(body) != 1:
+        return False
+    stmt = body[0]
+    return isinstance(stmt, (ast.Pass, ast.Continue)) or (
+        isinstance(stmt, ast.Return) and stmt.value is None
+    )
+
+
+def run_cdd_check(repo: Path, paths: list[str] | None = None) -> dict:
+    violations: list[str] = []
+    trusted: list[dict[str, str]] = []
+    scanned = 0
+    if paths:
+        targets = [repo / p for p in paths if (repo / p).is_file()]
+    else:
+        targets = sorted(repo.rglob("*.py"))
+    for path in targets:
+        if any(part in _CDD_SKIP_DIRS for part in path.relative_to(repo).parts):
+            continue
+        rel = path.relative_to(repo).as_posix()
+        source = path.read_text(encoding="utf-8")
+        lines = source.splitlines()
+        scanned += 1
+        for lineno, line in enumerate(lines, 1):
+            if _TRUSTED_TAG in line:
+                reason = line.split(_TRUSTED_TAG, 1)[1].strip()
+                if len(reason) < 8 or _UNREASONED_TRUST_RE.search(reason):
+                    violations.append(f"{rel}:{lineno}: unreasoned {_TRUSTED_TAG} annotation")
+                else:
+                    trusted.append({"boundary": f"{rel}:{lineno}", "reason": reason})
+        tree = ast.parse(source, filename=rel)
+        for node in ast.walk(tree):
+            if isinstance(node, ast.ExceptHandler):
+                line = lines[node.lineno - 1] if node.lineno <= len(lines) else ""
+                if node.type is None:
+                    violations.append(f"{rel}:{node.lineno}: bare except:")
+                elif _is_silent_handler(node.body) and _TRUSTED_TAG not in line:
+                    violations.append(f"{rel}:{node.lineno}: silent except handler")
+            elif isinstance(node, (ast.Import, ast.ImportFrom)):
+                mod = getattr(node, "module", "") or ""
+                names = [alias.name for alias in node.names]
+                is_mock = (
+                    "unittest.mock" in mod
+                    or any(n in ("MagicMock", "patch", "mock") for n in names)
+                )
+                line = lines[node.lineno - 1] if node.lineno <= len(lines) else ""
+                if is_mock and _TRUSTED_TAG not in line:
+                    violations.append(f"{rel}:{node.lineno}: disallowed mock import")
+            elif isinstance(node, ast.Call):
+                func = node.func
+                is_sleep = (
+                    isinstance(func, ast.Attribute)
+                    and func.attr == "sleep"
+                    and isinstance(func.value, ast.Name)
+                    and func.value.id == "time"
+                )
+                line = lines[node.lineno - 1] if node.lineno <= len(lines) else ""
+                if is_sleep and _TRUSTED_TAG not in line:
+                    violations.append(f"{rel}:{node.lineno}: unannotated time.sleep")
+    return {
+        "status": "fail" if violations else "ok",
+        "files_scanned": scanned,
+        "violations": violations,
+        "trust_partition": {
+            "proven": [] if violations else [f"cdd-ast:{scanned}-files"],
+            "tested": [],
+            "trusted": trusted,
+            "not_applicable": [],
+        },
+    }
+
+
+def cdd_check_main(argv=None) -> int:
+    parser = argparse.ArgumentParser(description="0-token AST CDD & Trust-Gate static scanner.")
+    parser.add_argument("--repo", type=Path, default=Path.cwd())
+    parser.add_argument("--path", action="append", dest="paths", help="Relative Python file to scan (repeatable)")
+    parser.add_argument("--core", action="store_true", help="Scan only core gate scripts")
+    args = parser.parse_args(argv)
+    paths = list(_CORE_GATE_PATHS) if args.core else args.paths
+    result = run_cdd_check(args.repo.resolve(), paths=paths)
+    print(json.dumps(result, ensure_ascii=False))
+    return 0 if result["status"] == "ok" else 1
+
+
 def gate_main(argv=None) -> int:
-    parser = argparse.ArgumentParser(description="Run deterministic preconditions and optional verification commands.")
+    parser = argparse.ArgumentParser(description="Run deterministic preconditions, CDD AST check, and verification commands.")
     parser.add_argument("--repo", type=Path, default=Path.cwd())
     _add_preconditions(parser)
     args = parser.parse_args(argv)
+    repo = args.repo.resolve()
     try:
+        state = inspect(repo)
+        if state["status"] != "ready":
+            raise ValueError("checkout not ready: " + "; ".join(state["reasons"]))
+        cdd = run_cdd_check(repo, paths=list(_CORE_GATE_PATHS))
+        if cdd["status"] != "ok":
+            raise ValueError("cdd-check failed: " + "; ".join(cdd["violations"][:5]))
+        ux_manifest = repo / "references" / "kafstyler-ux-journey.json"
+        ux_script = repo / "scripts" / "ux_journey_check.py"
+        if ux_manifest.is_file() and ux_script.is_file():
+            rc = subprocess.run(
+                [sys.executable, "-B", str(ux_script), "validate", str(ux_manifest), "--root", str(repo)],
+                cwd=str(repo), shell=False, check=False,
+            ).returncode
+            if rc != 0:
+                raise ValueError(f"ux-journey self-audit failed ({rc})")
         _run_checks(args)
-        _run_verifications(args.verify, str(args.repo.resolve()))
+        _run_verifications(args.verify, str(repo))
         return 0
     except (OSError, ValueError, subprocess.SubprocessError) as error:
         print(f"gate: {error}", file=sys.stderr)
@@ -452,10 +565,7 @@ def _check_checkout_hygiene(repo: Path, *, fetch: bool = False) -> dict:
     if not (repo / ".git").exists():
         return {"status": "warn", "available": False, "path": str(repo), "reason": "not a git checkout"}
     if fetch:
-        try:
-            git(repo, "fetch", "--no-tags", "--quiet", "origin", "refs/heads/main", timeout=15)
-        except (GitError, subprocess.TimeoutExpired):
-            pass
+        git(repo, "fetch", "--no-tags", "--quiet", "origin", "refs/heads/main", timeout=15)
     head = git(repo, "rev-parse", "HEAD")
     behind_ahead = None
     try:
@@ -463,7 +573,7 @@ def _check_checkout_hygiene(repo: Path, *, fetch: bool = False) -> dict:
         parts = counts.split()
         if len(parts) == 2:
             behind_ahead = {"ahead": int(parts[0]), "behind": int(parts[1])}
-    except GitError:
+    except GitError:  # TRUSTED: local-only git repos without origin/main have no ahead/behind ref
         pass
     porcelain = git(repo, "status", "--porcelain", "-uall")
     cache_files = 0
@@ -524,12 +634,14 @@ def _check_plugin_mirror(mirror_dir: Path, sync_state: Path | None) -> dict:
     if sync_state and sync_state.is_file():
         try:
             state = json.loads(sync_state.read_text(encoding="utf-8"))
-            if isinstance(state, dict):
-                result["sync_status"] = state.get("status")
-                result["last_sha"] = state.get("commit")
-        except (OSError, json.JSONDecodeError):
-            result["status"] = "warn"
+        except (OSError, json.JSONDecodeError) as exc:
+            result["status"] = "error"
             result["sync_status"] = "corrupt"
+            result["error"] = f"{type(exc).__name__}: {exc}"
+            return result
+        if isinstance(state, dict):
+            result["sync_status"] = state.get("status")
+            result["last_sha"] = state.get("commit")
     return result
 
 
@@ -574,6 +686,16 @@ def doctor_main(argv=None) -> int:
     log_check = _scan_opencode_log(args.opencode_log, args.since_hours, acknowledged_before=ack_dt)
     pi_settings_check = _lint_pi_settings(args.pi_settings)
     mirror_check = _check_plugin_mirror(args.plugin_mirror, args.sync_state)
+    if (
+        mirror_check.get("available")
+        and mirror_check.get("status") == "ok"
+        and mirror_check.get("last_sha")
+        and checkout_check.get("head")
+        and checkout_check.get("dirty_files", 0) == 0
+        and mirror_check["last_sha"] != checkout_check["head"]
+    ):
+        mirror_check["status"] = "warn"
+        mirror_check["mirror_drift"] = True
 
     checks = {
         "runtime": runtime_check,
@@ -767,7 +889,7 @@ def local_llm_lock_main(argv=None) -> int:
     handle = _try_acquire_lock(lock_path)
     while handle is None and time.monotonic() < deadline:
         remaining = deadline - time.monotonic()
-        time.sleep(min(0.05, max(0.0, remaining)))
+        time.sleep(min(0.05, max(0.0, remaining)))  # TRUSTED: OS file locks lack cross-platform wait-timeout API; bounded poll honors --wait-ms
         handle = _try_acquire_lock(lock_path)
 
     if handle is None:
@@ -782,17 +904,11 @@ def local_llm_lock_main(argv=None) -> int:
         "slot": args.slot,
     }
     try:
-        try:
-            meta_path.write_text(json.dumps(meta, ensure_ascii=False) + "\n", encoding="utf-8")
-        except OSError:
-            pass
+        meta_path.write_text(json.dumps(meta, ensure_ascii=False) + "\n", encoding="utf-8")
         result = subprocess.run(cmd, shell=False, check=False)
         return result.returncode if result.returncode >= 0 else 128 - result.returncode
     finally:
-        try:
-            meta_path.unlink(missing_ok=True)
-        except OSError:
-            pass
+        meta_path.unlink(missing_ok=True)
         handle.close()
 
 
@@ -904,6 +1020,8 @@ if __name__ == "__main__":
     command = sys.argv[1:2]
     if command == ["handoff"]:
         sys.exit(handoff_main(sys.argv[2:]))
+    if command == ["cdd-check"]:
+        sys.exit(cdd_check_main(sys.argv[2:]))
     if command == ["gate"]:
         sys.exit(gate_main(sys.argv[2:]))
     if command == ["doctor"]:

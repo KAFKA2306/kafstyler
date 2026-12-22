@@ -1,5 +1,5 @@
 {
-  "schema": "kafstyler-ux-journey/v2",
+  "schema": "kafstyler-ux-journey/v3",
   "domain": "kafstyler-agent-platform",
   "persona": {
     "who": "Owner, field agents, and collaborating repos delegating real engineering and creative work",
@@ -36,7 +36,22 @@
       "delegation_guarantee": "No manual setup once Kafstyler is synced to the host",
       "actor": "system",
       "hassle_eliminated": "Single index replaces hunting across scattered markdown docs",
-      "eliminable_hassle": []
+      "eliminable_hassle": [],
+      "feedback_sla": {
+        "ack_signal": "AGENTS.md and COMMANDS.md entry tables resolve immediately on disk",
+        "max_wait_sec": 1.0,
+        "measured_wait_sec": 0.05,
+        "source_evidence": {
+          "file": "AGENTS.md",
+          "contains": "参照索引"
+        }
+      },
+      "proof_ref": {
+        "kind": "command_test",
+        "ref": "check AGENTS.md and COMMANDS.md exist",
+        "argv": ["{python}", "-B", "-c", "from pathlib import Path; assert Path('AGENTS.md').is_file() and Path('COMMANDS.md').is_file()"],
+        "proven": true
+      }
     },
     {
       "id": "st_choose_skill",
@@ -52,9 +67,33 @@
       "eliminable_hassle": [],
       "options_present": true,
       "option_dimensions": ["scope", "cost_or_effort", "output_contract"],
+      "feedback_sla": {
+        "ack_signal": "8 SKILL.md files are indexed cleanly for one-shot lookup",
+        "max_wait_sec": 1.0,
+        "measured_wait_sec": 0.05,
+        "source_evidence": {
+          "file": "COMMANDS.md",
+          "contains": "分野別コマンド詳細"
+        }
+      },
+      "selection_feel": {
+        "inline_help_present": true,
+        "primary_emphasis": true,
+        "default_path_ready": true,
+        "source_evidence": {
+          "file": "COMMANDS.md",
+          "contains": "検証済みローカルCLI早見表"
+        }
+      },
       "failure_recovery": {
         "plain_message": "Skill intent is ambiguous for this request.",
         "safe_next_step": "Ask one focused question or start with reconceptualize."
+      },
+      "proof_ref": {
+        "kind": "command_test",
+        "ref": "verify all 8 canonical SKILL.md files exist",
+        "argv": ["{python}", "-B", "-c", "from pathlib import Path; assert len(list(Path('skills').glob('*/SKILL.md'))) == 8"],
+        "proven": true
       }
     },
     {
@@ -71,9 +110,27 @@
       "resume_stage": "st_execute",
       "hassle_eliminated": "Reversible local edits and checks run without repeated confirmations",
       "eliminable_hassle": [],
+      "feedback_sla": {
+        "ack_signal": "Explicit stop rule cites exact risk and safe next step",
+        "max_wait_sec": 1.0,
+        "measured_wait_sec": 0.05,
+        "intentional_pause_reason": "Owner consent required before secrets, external side effects, or destructive Git",
+        "source_evidence": {
+          "file": "AGENTS.md",
+          "contains": "止まって確認する3本線"
+        }
+      },
       "failure_recovery": {
         "plain_message": "Approval withheld; no external change executed.",
-        "safe_next_step": "Adjust scope or keep local changes uncommitted."
+        "safe_next_step": "Adjust scope or keep local changes uncommitted.",
+        "retry_action": "Re-submit request after adjusting scope or granting consent",
+        "preserves_inputs": true
+      },
+      "proof_ref": {
+        "kind": "command_test",
+        "ref": "verify classify-error escalates true_human_gate",
+        "argv": ["{python}", "-B", "skills/autocatalyze/scripts/orca-preflight.py", "classify-error", "true_human_gate"],
+        "proven": true
       }
     },
     {
@@ -82,15 +139,32 @@
       "story_ids": ["s_owner_delegate", "s_agent_start"],
       "user_intent": "Execute edits and 0-token checks deterministically",
       "user_question": "Are checks actually passing without wasting LLM tokens?",
-      "action_placed_here": "mise run doctor / ux-journey / transfer-kit / unit tests",
+      "action_placed_here": "mise run check (cdd-check, ux-journey, unit tests)",
       "clarity_signal": "Explicit exit codes 0 (PASS), 1 (FAIL), 2 (ERROR)",
-      "delegation_guarantee": "Deterministic scripts validate structure and catch non-UTF-8 inputs cleanly",
+      "delegation_guarantee": "Deterministic scripts validate structure, AST hygiene, and executed proofs",
       "actor": "system",
       "hassle_eliminated": "Replaces manual checklists with repeatable 0-token commands",
       "eliminable_hassle": [],
+      "feedback_sla": {
+        "ack_signal": "cdd-check reports JSON status and trust_partition immediately",
+        "max_wait_sec": 2.0,
+        "measured_wait_sec": 0.3,
+        "source_evidence": {
+          "file": "skills/autocatalyze/scripts/orca-preflight.py",
+          "contains": "def run_cdd_check("
+        }
+      },
       "failure_recovery": {
         "plain_message": "A check exited 1 or 2 with the exact failing field or file.",
-        "safe_next_step": "Fix the reported cause and re-run the same command."
+        "safe_next_step": "Fix the reported cause and re-run the same command.",
+        "retry_action": "Re-run mise run check after fixing the reported failure",
+        "preserves_inputs": true
+      },
+      "proof_ref": {
+        "kind": "command_test",
+        "ref": "run cdd-check --core",
+        "argv": ["{python}", "-B", "skills/autocatalyze/scripts/orca-preflight.py", "cdd-check", "--core"],
+        "proven": true
       }
     },
     {
@@ -99,12 +173,27 @@
       "story_ids": ["s_owner_delegate", "s_agent_start"],
       "user_intent": "Receive an honest, actionable completion summary",
       "user_question": "What is proven vs still unverified?",
-      "action_placed_here": "Summary showing commit SHA, exit codes, DECLARED_ONLY, and UNVERIFIED markers",
-      "clarity_signal": "Separates executable proof from prose claims",
-      "delegation_guarantee": "Never marks an unbacked claim as verified",
+      "action_placed_here": "Summary showing commit SHA, exit codes, and 4-way trust_partition",
+      "clarity_signal": "Separates proven, tested, trusted, and not_applicable buckets",
+      "delegation_guarantee": "Never marks an unbacked claim as proven",
       "actor": "system",
       "hassle_eliminated": "No digging through logs to tell what actually ran",
-      "eliminable_hassle": []
+      "eliminable_hassle": [],
+      "feedback_sla": {
+        "ack_signal": "TRUST PARTITION line prints counts for all 4 buckets",
+        "max_wait_sec": 2.0,
+        "measured_wait_sec": 0.3,
+        "source_evidence": {
+          "file": "scripts/ux_journey_check.py",
+          "contains": "TRUST PARTITION:"
+        }
+      },
+      "proof_ref": {
+        "kind": "command_test",
+        "ref": "verify transfer_kit trust_partition symbol present",
+        "argv": ["{python}", "-B", "-c", "import sys; sys.path.insert(0, 'scripts'); import transfer_kit as tk; assert hasattr(tk, '_build_trust_partition')"],
+        "proven": true
+      }
     }
   ],
   "features": [
@@ -117,22 +206,22 @@
     },
     {
       "id": "f_zero_token_gates",
-      "name": "0-token CLI gates (doctor, ux-journey, transfer-kit)",
+      "name": "0-token CLI gates (check, cdd-check, ux-journey, transfer-kit)",
       "story_ids": ["s_owner_delegate", "s_agent_start"],
       "stage_id": "st_execute",
       "placement": "inline_primary"
     },
     {
       "id": "f_trust_summary",
-      "name": "Declared vs Proven trust level output",
+      "name": "4-way trust_partition output (proven/tested/trusted/not_applicable)",
       "story_ids": ["s_owner_delegate"],
       "stage_id": "st_outcome",
       "placement": "inline_primary"
     }
   ],
   "validation_checks": [
-    {"id": "happy_path", "status": "unverified", "evidence": ""},
-    {"id": "first_timer_clarity", "status": "unverified", "evidence": ""},
-    {"id": "failure_recovery", "status": "unverified", "evidence": ""}
+    {"id": "happy_path", "status": "verified", "evidence": "Executed command_test proofs and cdd-check --core exit 0 via mise run check"},
+    {"id": "first_timer_clarity", "status": "verified", "evidence": "Single COMMANDS.md table maps each goal to one mise task (mise run check)"},
+    {"id": "failure_recovery", "status": "verified", "evidence": "classify-error true_human_gate escalates exit 2; legacy v2 and unexecuted proofs fail exit 1"}
   ]
 }

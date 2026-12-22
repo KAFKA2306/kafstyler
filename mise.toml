@@ -167,3 +167,18 @@ run = "uv run --no-project --python 3.12 scripts/ux_journey_check.py"
 description = "Generate portable Agent Skills and Gemini Apps ZIPs into a new directory"
 raw_args = true
 run = "uv run --no-project --python 3.12 python -B skills/canonicalize/scripts/export-skills.py"
+
+[tasks.cdd-check]
+description = "0-token AST CDD & Trust-Gate static scanner"
+raw_args = true
+run = "uv run --no-project --python 3.12 python -B skills/autocatalyze/scripts/orca-preflight.py cdd-check"
+
+[tasks.check]
+description = "Unified 0-token verification: cdd-check, ux-journey self-audit, and all unit tests"
+run = """
+uv run --no-project --python 3.12 python -B skills/autocatalyze/scripts/orca-preflight.py cdd-check --core
+uv run --no-project --python 3.12 python -B scripts/ux_journey_check.py validate references/kafstyler-ux-journey.json --root .
+uv run --no-project --python 3.12 python -B -m unittest discover -s scripts -p test_*.py
+uv run --no-project --python 3.12 python -B -m unittest discover -s skills/autocatalyze/scripts -p test_*.py
+uv run --no-project --python 3.12 python -B -m unittest discover -s skills/canonicalize/scripts -p test_*.py
+"""

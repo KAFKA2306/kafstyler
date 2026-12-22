@@ -21,10 +21,12 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import math
 from pathlib import Path
 import re
+import shlex
 import subprocess
 import sys
 from typing import Any
@@ -130,9 +132,11 @@ STAGE_OPTIONAL = (
 )
 
 PROOF_REF_REQUIRED = ("kind", "ref", "proven")
+PROOF_REF_OPTIONAL = ("argv", "timeout_seconds")
 PROOF_KINDS = frozenset({"transfer_kit", "command_test"})
 WAIT_SCOPES = frozenset({"ui_ack", "job_elapsed"})
 SOURCE_EVIDENCE_REQUIRED = ("file", "contains")
+SOURCE_EVIDENCE_OPTIONAL = ("target_sha256",)
 
 RECOVERY_REQUIRED = ("plain_message", "safe_next_step")
 RECOVERY_OPTIONAL = ("retry_action", "preserves_inputs", "reset_reason")
@@ -298,10 +302,12 @@ def _validate_structure(manifest: Any) -> tuple[list[str], dict[str, Any] | None
                         errors.append(f"{base}.feedback_sla.progress_signal: must be a string")
                     if "source_evidence" in fs:
                         se = fs["source_evidence"]
-                        if _check_keys(se, f"{base}.feedback_sla.source_evidence", SOURCE_EVIDENCE_REQUIRED, (), errors):
+                        if _check_keys(se, f"{base}.feedback_sla.source_evidence", SOURCE_EVIDENCE_REQUIRED, SOURCE_EVIDENCE_OPTIONAL, errors):
                             for key in SOURCE_EVIDENCE_REQUIRED:
                                 if not _nonempty_str(se.get(key)):
                                     errors.append(f"{base}.feedback_sla.source_evidence.{key}: must be a non-empty string")
+                            if "target_sha256" in se and (not isinstance(se["target_sha256"], str) or not re.fullmatch(r"[0-9a-f]{64}", se["target_sha256"])):
+                                errors.append(f"{base}.feedback_sla.source_evidence.target_sha256: expected 64 lowercase hex characters")
             if "selection_feel" in stage:
                 sf = stage["selection_feel"]
                 if _check_keys(sf, f"{base}.selection_feel", SELECTION_FEEL_REQUIRED, SELECTION_FEEL_OPTIONAL, errors):
@@ -310,10 +316,12 @@ def _validate_structure(manifest: Any) -> tuple[list[str], dict[str, Any] | None
                             errors.append(f"{base}.selection_feel.{key}: must be a boolean")
                     if "source_evidence" in sf:
                         se = sf["source_evidence"]
-                        if _check_keys(se, f"{base}.selection_feel.source_evidence", SOURCE_EVIDENCE_REQUIRED, (), errors):
+                        if _check_keys(se, f"{base}.selection_feel.source_evidence", SOURCE_EVIDENCE_REQUIRED, SOURCE_EVIDENCE_OPTIONAL, errors):
                             for key in SOURCE_EVIDENCE_REQUIRED:
                                 if not _nonempty_str(se.get(key)):
                                     errors.append(f"{base}.selection_feel.source_evidence.{key}: must be a non-empty string")
+                            if "target_sha256" in se and (not isinstance(se["target_sha256"], str) or not re.fullmatch(r"[0-9a-f]{64}", se["target_sha256"])):
+                                errors.append(f"{base}.selection_feel.source_evidence.target_sha256: expected 64 lowercase hex characters")
             if "boundary_reason" in stage and stage["boundary_reason"] not in BOUNDARY_REASONS:
                 errors.append(f"{base}.boundary_reason: must be one of {sorted(BOUNDARY_REASONS)}")
             if "resume_stage" in stage and not _nonempty_str(stage["resume_stage"]):
@@ -337,13 +345,17 @@ def _validate_structure(manifest: Any) -> tuple[list[str], dict[str, Any] | None
                         errors.append(f"{base}.catalog_dictionary.version: must be a non-empty string")
             if "proof_ref" in stage:
                 pr = stage["proof_ref"]
-                if _check_keys(pr, f"{base}.proof_ref", PROOF_REF_REQUIRED, (), errors):
+                if _check_keys(pr, f"{base}.proof_ref", PROOF_REF_REQUIRED, PROOF_REF_OPTIONAL, errors):
                     if pr.get("kind") not in PROOF_KINDS:
                         errors.append(f"{base}.proof_ref.kind: must be one of {sorted(PROOF_KINDS)}")
                     if not _nonempty_str(pr.get("ref")):
                         errors.append(f"{base}.proof_ref.ref: must be a non-empty string")
                     if not isinstance(pr.get("proven"), bool):
                         errors.append(f"{base}.proof_ref.proven: must be a boolean")
+                    if "argv" in pr and (not isinstance(pr["argv"], list) or not pr["argv"] or not all(_nonempty_str(x) for x in pr["argv"])):
+                        errors.append(f"{base}.proof_ref.argv: must be a non-empty list of non-empty strings")
+                    if "timeout_seconds" in pr and (isinstance(pr["timeout_seconds"], bool) or not isinstance(pr["timeout_seconds"], int) or not 1 <= pr["timeout_seconds"] <= 300):
+                        errors.append(f"{base}.proof_ref.timeout_seconds: expected integer between 1 and 300")
 
     features = manifest.get("features")
     if not isinstance(features, list):
@@ -440,10 +452,20 @@ def _verify_source_evidence(
         return f"self_referencing_evidence: {label} マニフェスト自身は証跡にできない。UIソースか実測ログ・テストを指定すること"
     if not resolved.is_file():
         return f"evidence_not_found_in_source: {label} file '{file_ref}' not found or is a directory"
+    expected_sha = evidence.get("target_sha256")
+    if expected_sha is not None:
+        actual_sha = hashlib.sha256(resolved.read_bytes()).hexdigest()
+        if actual_sha != expected_sha:
+            return f"stale_evidence_hash: {label} '{file_ref}' sha256 {actual_sha} != expected {expected_sha}"
     try:
         text = resolved.read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError) as exc:
         return f"evidence_not_found_in_source: {label} could not read '{file_ref}' as UTF-8: {exc}"
+    if resolved.suffix.lower() == ".py":
+        code_lines = [line for line in text.splitlines() if line.strip() and not line.lstrip().startswith("#")]
+        if contains not in "\n".join(code_lines):
+            return f"evidence_not_found_in_source: {label} '{contains}' not found in non-comment code of '{file_ref}'"
+        return None
     if contains not in text:
         return f"evidence_not_found_in_source: {label} '{contains}' not found in '{file_ref}'"
     return None
@@ -455,8 +477,8 @@ def evaluate_manifest(
     root: Path | None = None,
     manifest_path: Path | None = None,
     explicit_root: bool = False,
-    verify_proofs: bool = False,
-    require_feel: bool = False,
+    verify_proofs: bool = True,
+    require_feel: bool = True,
 ) -> tuple[int, dict[str, Any]]:
     failures: list[str] = []
     warnings: list[str] = []
@@ -465,10 +487,7 @@ def evaluate_manifest(
     feel_status = "verified_required" if is_v3 else "not_verified (legacy v2)"
     if not is_v3:
         msg = "feel checks not verified (legacy v2): upgrade schema to kafstyler-ux-journey/v3"
-        if require_feel:
-            failures.append(f"feel_checks_required: {msg}")
-        else:
-            warnings.append(msg)
+        failures.append(f"feel_checks_required: {msg}")
 
     stories: list[dict[str, Any]] = manifest["user_stories"]
     stages: list[dict[str, Any]] = manifest["journey_stages"]
@@ -683,10 +702,10 @@ def evaluate_manifest(
                     if not resolved.is_file():
                         failures.append(f"missing_proof_file: stage '{sid}' transfer_kit '{ref}' does not exist")
                         declared_only_stages.append(sid)
-                    elif verify_proofs:
+                    else:
                         tk_script = Path(__file__).resolve().parent / "transfer_kit.py"
                         proc = subprocess.run(
-                            [sys.executable, "-B", str(tk_script), "validate", "--manifest", str(resolved), "--execute"],
+                            [sys.executable, "-B", str(tk_script), "validate", "--manifest", str(resolved)],
                             text=True,
                             capture_output=True,
                             check=False,
@@ -696,11 +715,6 @@ def evaluate_manifest(
                             declared_only_stages.append(sid)
                         else:
                             proven_stages.append(sid)
-                    elif claimed_proven:
-                        proven_stages.append(sid)
-                    else:
-                        declared_only_stages.append(sid)
-                        failures.append(f"unproven_stage: stage '{sid}' proof_ref.proven is false")
             else:
                 stripped_ref = ref.strip() if isinstance(ref, str) else ""
                 if not _is_substantive_text(stripped_ref):
@@ -708,28 +722,41 @@ def evaluate_manifest(
                         f"placeholder_proof_ref: stage '{sid}' proof_ref.ref '{ref}' is placeholder or too short"
                     )
                     declared_only_stages.append(sid)
-                elif not any(ch.isspace() for ch in stripped_ref):
-                    resolved = _resolve_proof_path(stripped_ref, root) if root is not None else None
-                    if resolved is not None and resolved.is_dir():
-                        failures.append(
-                            f"directory_proof_ref: stage '{sid}' command_test path '{ref}' is a directory, not a file"
-                        )
-                        declared_only_stages.append(sid)
-                    elif PATH_LIKE_RE.search(stripped_ref) and (resolved is None or not resolved.is_file()):
-                        failures.append(
-                            f"missing_proof_file: stage '{sid}' command_test path '{ref}' does not exist"
-                        )
-                        declared_only_stages.append(sid)
-                    elif claimed_proven:
-                        proven_stages.append(sid)
-                    else:
-                        declared_only_stages.append(sid)
-                        failures.append(f"unproven_stage: stage '{sid}' proof_ref.proven is false")
-                elif claimed_proven:
-                    proven_stages.append(sid)
                 else:
-                    declared_only_stages.append(sid)
-                    failures.append(f"unproven_stage: stage '{sid}' proof_ref.proven is false")
+                    raw_argv = proof_ref.get("argv")
+                    if raw_argv is not None:
+                        argv = [sys.executable if part == "{python}" else part for part in raw_argv]
+                    else:
+                        tokens = shlex.split(stripped_ref, posix=True)
+                        argv = [sys.executable if part == "{python}" else part for part in tokens]
+                    timeout_s = proof_ref.get("timeout_seconds", 60)
+                    cwd = root.resolve() if root is not None else Path.cwd()
+                    if not argv:
+                        failures.append(f"placeholder_proof_ref: stage '{sid}' empty command_test argv")
+                        declared_only_stages.append(sid)
+                    else:
+                        try:
+                            proc = subprocess.run(
+                                argv,
+                                cwd=str(cwd),
+                                shell=False,
+                                capture_output=True,
+                                text=True,
+                                timeout=timeout_s,
+                                check=False,
+                            )
+                        except (OSError, subprocess.TimeoutExpired) as exc:
+                            failures.append(f"proof_verification_failed: stage '{sid}' command_test '{ref}' failed to run: {exc}")
+                            declared_only_stages.append(sid)
+                        else:
+                            if proc.returncode != 0:
+                                failures.append(f"proof_verification_failed: stage '{sid}' command_test '{ref}' exited {proc.returncode}")
+                                declared_only_stages.append(sid)
+                            elif not claimed_proven:
+                                declared_only_stages.append(sid)
+                                failures.append(f"unproven_stage: stage '{sid}' proof_ref.proven is false")
+                            else:
+                                proven_stages.append(sid)
 
     # Feature placement & subtraction audit
     story_feature_hits: dict[str, list[dict[str, Any]]] = {sid: [] for sid in story_by_id}
@@ -811,6 +838,15 @@ def evaluate_manifest(
             "stages_total": len(stages),
             "declared_only": len(declared_only_stages),
             "declared_only_stages": declared_only_stages,
+        },
+        "trust_partition": {
+            "proven": list(proven_stages),
+            "tested": [c["id"] for c in checks if c["status"] == "verified"],
+            "trusted": [
+                {"boundary": b["id"], "reason": b["reason"]}
+                for b in remaining_boundaries
+            ],
+            "not_applicable": [],
         },
         "unverified_checks": unverified_checks,
         "warnings": warnings,
@@ -1005,12 +1041,21 @@ def scaffold_template() -> dict[str, Any]:
 
 
 def _print_report(report: dict[str, Any]) -> None:
+    tp = report.get("trust_partition", {})
+    tp_line = (
+        f"TRUST PARTITION: proven={len(tp.get('proven', []))}, "
+        f"tested={len(tp.get('tested', []))}, "
+        f"trusted={len(tp.get('trusted', []))}, "
+        f"not_applicable={len(tp.get('not_applicable', []))}"
+    )
     if report["status"] == "PASS":
         trust = report["trust_level"]
         note = f" [NOTE: {report['feel_checks']}]" if report.get("feel_checks") != "verified_required" else ""
         print(f"OK: {report['domain']} ({trust['stages_proven']}/{trust['stages_total']} proven){note}")
+        print(tp_line)
         return
     print(f"FAIL: {report['domain']} ({len(report['failures'])} issue(s))")
+    print(tp_line)
     for failure in report["failures"]:
         print(f"  FAIL: {failure}")
 
@@ -1031,8 +1076,8 @@ def main(argv: list[str] | None = None) -> int:
     validate_p = subparsers.add_parser("validate", help="Validate a UX journey v3 (or legacy v2) manifest JSON")
     validate_p.add_argument("manifest", help="Path to manifest JSON file")
     validate_p.add_argument("--root", help="Base directory for resolving proof_ref paths (defaults to manifest parent)")
-    validate_p.add_argument("--verify-proofs", action="store_true", help="Execute referenced transfer_kit proofs")
-    validate_p.add_argument("--require-feel", action="store_true", help="Fail legacy v2 manifests that lack v3 feel checks")
+    validate_p.add_argument("--verify-proofs", action="store_true", help="Compatibility alias; proof verification always runs")
+    validate_p.add_argument("--require-feel", action="store_true", help="Compatibility alias; v3 feel checks are always required")
     validate_p.add_argument("--json", action="store_true", help="Output structured JSON report")
 
     args = parser.parse_args(argv)
@@ -1068,8 +1113,8 @@ def main(argv: list[str] | None = None) -> int:
         root=proof_root,
         manifest_path=manifest_path,
         explicit_root=explicit_root,
-        verify_proofs=args.verify_proofs,
-        require_feel=args.require_feel,
+        verify_proofs=True,
+        require_feel=True,
     )
     if code == 2 and "error" in report:
         print(f"[ERROR] {report['error']}", file=sys.stderr)

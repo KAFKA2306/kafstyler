@@ -25,6 +25,7 @@ MANIFEST_NAME = "transfer-kit.json"
 PLACEHOLDERS = {"kit", "fixture", "python"}
 PLACEHOLDER_RE = re.compile(r"\{([^{}]*)\}")
 UNFINISHED_RE = re.compile(r"\b(?:TODO|TBD|FIXME|PLACEHOLDER)\b", re.IGNORECASE)
+UNREASONED_TRUST_RE = re.compile(r"\b(?:TODO|TBD|FIXME|PLACEHOLDER|ASSUME|ADMIT)\b", re.IGNORECASE)
 SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{1,63}$")
 LIST_ITEM_RE = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s+\S")
@@ -110,9 +111,11 @@ def _check_placeholders(value: str, path: str, errors: list[str]) -> None:
 
 def _validate_provenance(manifest: dict[str, Any], root: Path, errors: list[str]) -> None:
     provenance = manifest.get("provenance")
-    if not _check_keys(provenance, "provenance", ("source_case", "evidence"), (), errors):
+    if not _check_keys(provenance, "provenance", ("source_case", "evidence"), ("target_hashes",), errors):
         return
     _error_text(provenance.get("source_case"), "provenance.source_case", errors, 20)
+    if "target_hashes" in provenance:
+        _validate_target_hashes(provenance.get("target_hashes"), "provenance.target_hashes", root, errors)
     evidence = provenance.get("evidence")
     if not isinstance(evidence, list) or not evidence:
         errors.append("provenance.evidence: must be a non-empty list")
@@ -138,10 +141,40 @@ def _validate_provenance(manifest: dict[str, Any], root: Path, errors: list[str]
         _error_text(entry.get("summary"), f"{base}.summary", errors, 12)
 
 
+def _validate_target_hashes(target_hashes: Any, path: str, root: Path, errors: list[str]) -> None:
+    if not isinstance(target_hashes, list) or not target_hashes:
+        errors.append(f"{path}: must be a non-empty list")
+        return
+    for index, entry in enumerate(target_hashes):
+        base = f"{path}[{index}]"
+        if not _check_keys(entry, base, ("path", "sha256"), (), errors):
+            continue
+        resolved = _relative_file(root, entry.get("path"), f"{base}.path", errors)
+        digest = entry.get("sha256")
+        if not isinstance(digest, str) or not SHA256_RE.match(digest):
+            errors.append(f"{base}.sha256: expected 64 lowercase hex characters")
+        elif resolved is not None and _sha256_file(resolved) != digest:
+            errors.append(f"{base}.sha256: stale artifact hash does not match {entry.get('path')}")
+
+
+def _validate_reason_entries(entries: Any, path: str, errors: list[str], *, required_keys: tuple[str, ...]) -> None:
+    if not isinstance(entries, list):
+        errors.append(f"{path}: expected list")
+        return
+    for index, entry in enumerate(entries):
+        base = f"{path}[{index}]"
+        if not _check_keys(entry, base, required_keys, (), errors):
+            continue
+        for key in required_keys:
+            val = entry.get(key)
+            if not isinstance(val, str) or len(val.strip()) < 8 or UNREASONED_TRUST_RE.search(val):
+                errors.append(f"{base}.{key}: must be concrete non-placeholder text without TODO/TBD/FIXME/assume/admit")
+
+
 def _validate_machine_gate(manifest: dict[str, Any], root: Path, errors: list[str]) -> None:
     gate = manifest.get("machine_gate")
     keys = ("entry", "command", "timeout_seconds", "exit_codes", "cases")
-    if not _check_keys(gate, "machine_gate", keys, (), errors):
+    if not _check_keys(gate, "machine_gate", keys, ("falsify_probes",), errors):
         return
     entry = _relative_file(root, gate.get("entry"), "machine_gate.entry", errors)
     command = gate.get("command")
@@ -178,6 +211,7 @@ def _validate_machine_gate(manifest: dict[str, Any], root: Path, errors: list[st
         return
     seen_ids: set[str] = set()
     kinds = {"positive": 0, "negative": 0, "error": 0}
+    rule_kinds: dict[str, set[str]] = {}
     pass_code = codes.get("pass") if isinstance(codes, dict) else 0
     fail_code = codes.get("fail") if isinstance(codes, dict) else 1
     error_code = codes.get("error") if isinstance(codes, dict) else 2
@@ -189,7 +223,7 @@ def _validate_machine_gate(manifest: dict[str, Any], root: Path, errors: list[st
     for index, case in enumerate(cases):
         base = f"machine_gate.cases[{index}]"
         required = ("id", "kind", "fixture", "expect_exit", "expect_contains")
-        if not _check_keys(case, base, required, ("args", "expect_not_contains"), errors):
+        if not _check_keys(case, base, required, ("args", "expect_not_contains", "rule_id"), errors):
             continue
         identifier = case.get("id")
         if not isinstance(identifier, str) or not SLUG_RE.match(identifier):
@@ -203,6 +237,12 @@ def _validate_machine_gate(manifest: dict[str, Any], root: Path, errors: list[st
             errors.append(f"{base}.kind: expected 'positive', 'negative', or 'error'")
         else:
             kinds[kind] += 1
+        rule_id = case.get("rule_id")
+        if rule_id is not None:
+            if not isinstance(rule_id, str) or not SLUG_RE.match(rule_id):
+                errors.append(f"{base}.rule_id: must match {SLUG_RE.pattern}")
+            elif kind in kinds:
+                rule_kinds.setdefault(rule_id, set()).add(kind)
         _relative_file(root, case.get("fixture"), f"{base}.fixture", errors, kind="any")
         args = case.get("args", [])
         if not isinstance(args, list) or not all(isinstance(arg, str) for arg in args):
@@ -224,6 +264,31 @@ def _validate_machine_gate(manifest: dict[str, Any], root: Path, errors: list[st
         errors.append("machine_gate.cases: must include at least one positive case")
     if kinds["negative"] == 0:
         errors.append("machine_gate.cases: must include at least one negative case")
+    if rule_kinds:
+        for rule_id, present_kinds in sorted(rule_kinds.items()):
+            if ("negative" in present_kinds or "error" in present_kinds) and "positive" not in present_kinds:
+                errors.append(f"machine_gate.cases: rule_id '{rule_id}' has negative/error case(s) without a paired positive case")
+    if "falsify_probes" in gate:
+        probes = gate.get("falsify_probes")
+        if not isinstance(probes, list) or not probes:
+            errors.append("machine_gate.falsify_probes: must be a non-empty list")
+        else:
+            for idx, probe in enumerate(probes):
+                pbase = f"machine_gate.falsify_probes[{idx}]"
+                if not _check_keys(probe, pbase, ("id", "command", "fixture"), ("args",), errors):
+                    continue
+                if not isinstance(probe.get("id"), str) or not SLUG_RE.match(probe["id"]):
+                    errors.append(f"{pbase}.id: must match {SLUG_RE.pattern}")
+                cmd = probe.get("command")
+                if not isinstance(cmd, list) or not cmd or not all(isinstance(p, str) and p.strip() for p in cmd):
+                    errors.append(f"{pbase}.command: must be a non-empty list of strings")
+                else:
+                    for pi, part in enumerate(cmd):
+                        _check_placeholders(part, f"{pbase}.command[{pi}]", errors)
+                _relative_file(root, probe.get("fixture"), f"{pbase}.fixture", errors, kind="any")
+                pargs = probe.get("args", [])
+                if not isinstance(pargs, list) or not all(isinstance(a, str) for a in pargs):
+                    errors.append(f"{pbase}.args: expected list of strings")
 
 
 def _markdown_sections(text: str) -> list[tuple[int, str, int]]:
@@ -255,8 +320,16 @@ def _has_markdown_table(body: str) -> bool:
 
 def _validate_human_gate(manifest: dict[str, Any], root: Path, errors: list[str]) -> None:
     gate = manifest.get("human_gate")
-    if not _check_keys(gate, "human_gate", ("brief", "sections"), (), errors):
+    if not _check_keys(gate, "human_gate", ("brief", "sections"), ("reason", "boundary"), errors):
         return
+    if "reason" in gate:
+        val = gate.get("reason")
+        if not isinstance(val, str) or len(val.strip()) < 8 or UNREASONED_TRUST_RE.search(val):
+            errors.append("human_gate.reason: must be concrete non-placeholder text without TODO/TBD/FIXME/assume/admit")
+    if "boundary" in gate:
+        val = gate.get("boundary")
+        if not isinstance(val, str) or len(val.strip()) < 3 or UNREASONED_TRUST_RE.search(val):
+            errors.append("human_gate.boundary: must be concrete non-placeholder text without TODO/TBD/FIXME/assume/admit")
     brief_path = _relative_file(root, gate.get("brief"), "human_gate.brief", errors)
     sections = gate.get("sections")
     mappings: dict[str, str] = {}
@@ -327,7 +400,7 @@ def validate_contract(manifest: Any, root: Path) -> list[str]:
     if not isinstance(manifest, dict):
         return ["manifest: root must be a JSON object"]
     required = ("schema", "kit", "domain", "title", "purpose", "provenance", "machine_gate", "human_gate", "workflow_changes")
-    if not _check_keys(manifest, "manifest", required, (), errors):
+    if not _check_keys(manifest, "manifest", required, ("trusted", "not_applicable"), errors):
         return errors
     if manifest.get("schema") != SCHEMA:
         errors.append(f"schema: expected '{SCHEMA}'")
@@ -341,6 +414,10 @@ def validate_contract(manifest: Any, root: Path) -> list[str]:
     _validate_machine_gate(manifest, root, errors)
     _validate_human_gate(manifest, root, errors)
     _validate_workflow_changes(manifest, errors)
+    if "trusted" in manifest:
+        _validate_reason_entries(manifest.get("trusted"), "trusted", errors, required_keys=("boundary", "reason"))
+    if "not_applicable" in manifest:
+        _validate_reason_entries(manifest.get("not_applicable"), "not_applicable", errors, required_keys=("scope", "reason"))
     return errors
 
 
@@ -401,10 +478,91 @@ def execute_cases(manifest: dict[str, Any], root: Path) -> tuple[list[dict[str, 
     return results, failures
 
 
-def validate_kit(manifest_path: Path, root: Path, *, execute: bool) -> dict[str, Any]:
+def _execute_falsify_probes(manifest: dict[str, Any], root: Path) -> tuple[list[dict[str, Any]], list[str]]:
+    gate = manifest["machine_gate"]
+    probes = gate.get("falsify_probes", [])
+    if not probes:
+        return [], []
+    timeout = gate["timeout_seconds"]
+    results: list[dict[str, Any]] = []
+    failures: list[str] = []
+    env = os.environ.copy()
+    env.setdefault("PYTHONIOENCODING", "utf-8")
+    env.setdefault("PYTHONUTF8", "1")
+    for probe in probes:
+        fixture = (root / probe["fixture"]).resolve()
+        mapping = {"kit": str(root.resolve()), "fixture": str(fixture), "python": sys.executable}
+        command = [_substitute(part, mapping) for part in probe["command"]]
+        command.extend(_substitute(arg, mapping) for arg in probe.get("args", []))
+        result: dict[str, Any] = {"id": probe["id"], "passed": False, "actual_exit": None}
+        try:
+            proc = subprocess.run(
+                command, cwd=root.resolve(), env=env, capture_output=True,
+                timeout=timeout, shell=False, check=False,
+            )
+        except subprocess.TimeoutExpired:
+            result["error"] = f"timed out after {timeout} seconds"
+        except OSError as error:
+            result["error"] = f"could not execute falsify probe: {error}"
+        else:
+            result["actual_exit"] = proc.returncode
+            result["passed"] = proc.returncode != 0
+        results.append(result)
+        if not result["passed"]:
+            detail = result.get("error", f"expected non-zero exit against broken baseline, got {result['actual_exit']}")
+            failures.append(f"falsify_probe {probe['id']}: {detail}")
+    return results, failures
+
+
+def _build_trust_partition(manifest: dict[str, Any], results: list[dict[str, Any]], probe_results: list[dict[str, Any]]) -> dict[str, Any]:
+    cases_by_id = {c["id"]: c for c in manifest["machine_gate"]["cases"]}
+    rule_kinds: dict[str, set[str]] = {}
+    for case in manifest["machine_gate"]["cases"]:
+        rid = case.get("rule_id")
+        if rid:
+            rule_kinds.setdefault(rid, set()).add(case["kind"])
+    paired_rules = {rid for rid, ks in rule_kinds.items() if "positive" in ks and ("negative" in ks or "error" in ks)}
+    proven: list[str] = []
+    tested: list[str] = []
+    for res in results:
+        if not res.get("passed"):
+            continue
+        case = cases_by_id.get(res["id"], {})
+        rid = case.get("rule_id")
+        if rid and rid in paired_rules:
+            proven.append(res["id"])
+        else:
+            tested.append(res["id"])
+    for pr in probe_results:
+        if pr.get("passed"):
+            proven.append(f"falsify:{pr['id']}")
+    trusted: list[dict[str, str]] = []
+    hg = manifest.get("human_gate", {})
+    if isinstance(hg, dict) and hg.get("brief"):
+        trusted.append({
+            "boundary": hg.get("boundary", "human_gate"),
+            "reason": hg.get("reason", f"manual human verification brief: {hg['brief']}"),
+        })
+    for entry in manifest.get("trusted", []):
+        trusted.append({"boundary": entry["boundary"], "reason": entry["reason"]})
+    not_applicable = [
+        {"scope": entry["scope"], "reason": entry["reason"]}
+        for entry in manifest.get("not_applicable", [])
+    ]
+    return {
+        "proven": proven,
+        "tested": tested,
+        "trusted": trusted,
+        "not_applicable": not_applicable,
+    }
+
+
+def validate_kit(manifest_path: Path, root: Path, *, execute: bool = True) -> dict[str, Any]:
     report: dict[str, Any] = {
         "status": "fail", "manifest": str(manifest_path), "root": str(root),
-        "errors": [], "cases": [], "contract_valid": False, "executed": False,
+        "errors": [], "cases": [], "falsify_probes": [],
+        "contract_valid": False, "executed": False,
+        "trust_partition": {"proven": [], "tested": [], "trusted": [], "not_applicable": []},
     }
     try:
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
@@ -435,9 +593,15 @@ def validate_kit(manifest_path: Path, root: Path, *, execute: bool) -> dict[str,
     report["summary"] = summary
     if execute:
         results, failures = execute_cases(manifest, root)
+        probe_results, probe_failures = _execute_falsify_probes(manifest, root)
         report["cases"] = results
+        report["falsify_probes"] = probe_results
         report["errors"].extend(failures)
+        report["errors"].extend(probe_failures)
         report["executed"] = True
+        report["trust_partition"] = _build_trust_partition(manifest, results, probe_results)
+    else:
+        report["trust_partition"] = _build_trust_partition(manifest, [], [])
     report["status"] = "pass" if not report["errors"] else "fail"
     return report
 
@@ -502,12 +666,12 @@ def _scaffold_manifest(kit: str, domain: str, title: str, gate_hash: str) -> dic
             "timeout_seconds": 60,
             "exit_codes": {"pass": 0, "fail": 1, "error": 2},
             "cases": [
-                {"id": "positive-basic", "kind": "positive", "fixture": "fixtures/positive",
+                {"id": "positive-basic", "rule_id": "core-rule", "kind": "positive", "fixture": "fixtures/positive",
                  "args": [], "expect_exit": 0, "expect_contains": ["TODO: expected pass output"],
                  "expect_not_contains": []},
-                {"id": "negative-basic", "kind": "negative", "fixture": "fixtures/negative",
+                {"id": "negative-basic", "rule_id": "core-rule", "kind": "negative", "fixture": "fixtures/negative",
                  "args": [], "expect_exit": 1, "expect_contains": ["TODO: expected failure output"]},
-                {"id": "error-basic", "kind": "error", "fixture": "fixtures/error",
+                {"id": "error-basic", "rule_id": "core-rule", "kind": "error", "fixture": "fixtures/error",
                  "args": [], "expect_exit": 2, "expect_contains": ["TODO: expected error output"]},
             ],
         },
@@ -573,14 +737,24 @@ def _print_report(report: dict[str, Any], *, execute: bool, as_json: bool) -> in
         for case in report["cases"]:
             state = "PASS" if case["passed"] else "FAIL"
             print(f"{state} case {case['id']} ({case['kind']}, exit={case['actual_exit']})")
+        for probe in report.get("falsify_probes", []):
+            state = "PASS" if probe["passed"] else "FAIL"
+            print(f"{state} falsify_probe {probe['id']} (exit={probe['actual_exit']})")
         for error in report["errors"]:
             print(f"FAIL {error}")
+    tp = report.get("trust_partition", {})
+    print(
+        f"TRUST PARTITION: proven={len(tp.get('proven', []))}, "
+        f"tested={len(tp.get('tested', []))}, "
+        f"trusted={len(tp.get('trusted', []))}, "
+        f"not_applicable={len(tp.get('not_applicable', []))}"
+    )
     if report["status"] == "pass":
         if execute:
             print(f"RESULT: PASS contract + {len(report['cases'])}/{len(report['cases'])} gate cases")
-        else:
-            print("RESULT: PASS contract only (use --execute to run the machine gate cases)")
-        return 0
+            return 0
+        print("RESULT: FAIL contract-only mode is disabled; execute machine gate cases")
+        return 1
     print(f"RESULT: FAIL gate ({len(report['errors'])} failing case(s))")
     return 1
 
@@ -589,11 +763,11 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(dest="command", required=True)
 
-    validate_parser = commands.add_parser("validate", help="Validate a transfer-kit manifest and optionally run its gate")
+    validate_parser = commands.add_parser("validate", help="Validate a transfer-kit manifest and run its machine gate")
     validate_parser.add_argument("kit_dir", nargs="?", type=Path)
     validate_parser.add_argument("--manifest", type=Path, help="Manifest path; defaults to KIT_DIR/transfer-kit.json")
     validate_parser.add_argument("--root", type=Path, help="Kit root for resolving paths; defaults to manifest/kit dir")
-    validate_parser.add_argument("--execute", action="store_true", help="Run machine gate commands against fixtures")
+    validate_parser.add_argument("--execute", action="store_true", help="Compatibility alias; machine gate always executes")
     validate_parser.add_argument("--json", action="store_true", help="Print a structured JSON report")
 
     scaffold_parser = commands.add_parser("scaffold", help="Create an incomplete transfer-kit starter")
@@ -636,8 +810,8 @@ def main(argv: list[str] | None = None) -> int:
             return 2
         manifest_path = args.kit_dir / MANIFEST_NAME
 
-    report = validate_kit(manifest_path, root, execute=args.execute)
-    return _print_report(report, execute=args.execute, as_json=args.json)
+    report = validate_kit(manifest_path, root, execute=True)
+    return _print_report(report, execute=True, as_json=args.json)
 
 
 if __name__ == "__main__":
