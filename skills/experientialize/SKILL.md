@@ -26,7 +26,7 @@ description: "人間が得る体験からゲーム・UI・サービス・創作�
 
 ## 至高のユーザー体験を設計する6つの柱
 
-クリック数の少なさは結果であって目的ではない。1画面に詰め込んだ難解な操作より、「この場面でこれを使う！」と迷わず使え、安心して全部任せられ、めんどくさくない体験を設計する。構造の検証は `mise run ux-journey -- validate <manifest.json>`（雛形は `scaffold`、正本は [ux_journey_check.py](../../scripts/ux_journey_check.py)）を使う。
+クリック数の少なさは結果であって目的ではない。1画面に詰め込んだ難解な操作より、「この場面でこれを使う！」と迷わず使え、安心して全部任せられ、めんどくさくない体験を設計する。構造と操作の手触り（即時反応・待ち短縮・高速選択・迅速リトライ）の検証は `mise run ux-journey -- validate <manifest.json>`（`v3` 雛形は `scaffold`、既存 `v2` は `--require-feel` なしで後方互換だが `feel checks not verified (legacy v2)` を明示。正本は [ux_journey_check.py](../../scripts/ux_journey_check.py)）を使う。
 
 1. **ユーザーストーリー（「この場面でこれを使う！」）**：誰が・どんな場面で・何を達成し・「うわ、めっちゃ便利」と感じる瞬間（payoff）を具体的に書く。
 2. **カスタマージャーニー全体設計**：入口（trigger）→ 選択（choose）→ 委任実行（execute）→ 本当の境界（boundary）→ 失敗・回復（recovery）→ 完了と次の行動（outcome）を通し、各段で「意図・疑問・置く操作・分かりやすさ・委任の安心感・消した面倒」を揃える。

@@ -22,6 +22,7 @@ def _proven_manifest() -> dict:
     assert proc.returncode == 0, proc.stderr
     data = json.loads(proc.stdout)
     for stage in data["journey_stages"]:
+        stage["feedback_sla"]["measured_wait_sec"] = 0.2
         stage["proof_ref"] = {"kind": "command_test", "ref": "unittest", "proven": True}
     for chk in data["validation_checks"]:
         chk["status"] = "verified"
@@ -29,15 +30,27 @@ def _proven_manifest() -> dict:
     return data
 
 
+def _legacy_v2_manifest() -> dict:
+    data = _proven_manifest()
+    data["schema"] = "kafstyler-ux-journey/v2"
+    for stage in data["journey_stages"]:
+        stage.pop("feedback_sla", None)
+        stage.pop("selection_feel", None)
+        if "failure_recovery" in stage:
+            stage["failure_recovery"].pop("retry_action", None)
+            stage["failure_recovery"].pop("preserves_inputs", None)
+    return data
+
+
 class UxJourneyCheckTests(unittest.TestCase):
-    def _validate(self, payload: bytes | dict) -> subprocess.CompletedProcess[str]:
+    def _validate(self, payload: bytes | dict, *extra: str) -> subprocess.CompletedProcess[str]:
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "manifest.json"
             if isinstance(payload, bytes):
                 path.write_bytes(payload)
             else:
                 path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
-            return _run("validate", str(path))
+            return _run("validate", str(path), *extra)
 
     def test_proven_and_verified_passes_exit_0(self) -> None:
         res = self._validate(_proven_manifest())
@@ -47,10 +60,49 @@ class UxJourneyCheckTests(unittest.TestCase):
     def test_scaffold_unproven_and_unverified_fails_exit_1(self) -> None:
         proc = _run("scaffold")
         data = json.loads(proc.stdout)
+        self.assertEqual(data["schema"], "kafstyler-ux-journey/v3")
         res = self._validate(data)
         self.assertEqual(res.returncode, 1)
         self.assertIn("missing_proof_ref", res.stdout)
+        self.assertIn("missing_measured_wait", res.stdout)
         self.assertIn("unverified_real_use_check", res.stdout)
+
+    def test_v3_feel_gates_fail_when_violated(self) -> None:
+        data = _proven_manifest()
+        # Trigger: wait exceeds SLA without intentional_pause_reason
+        data["journey_stages"][0]["feedback_sla"]["measured_wait_sec"] = 5.0
+        # Choose: missing inline help and default path
+        data["journey_stages"][1]["selection_feel"]["inline_help_present"] = False
+        data["journey_stages"][1]["selection_feel"]["default_path_ready"] = False
+        # Execute: retry_action blank and inputs not preserved without reset_reason
+        data["journey_stages"][3]["failure_recovery"]["retry_action"] = ""
+        data["journey_stages"][3]["failure_recovery"]["preserves_inputs"] = False
+        res = self._validate(data)
+        self.assertEqual(res.returncode, 1)
+        self.assertIn("wait_exceeds_sla", res.stdout)
+        self.assertIn("hidden_long_wait", res.stdout)
+        self.assertIn("missing_inline_help", res.stdout)
+        self.assertIn("missing_default_path", res.stdout)
+        self.assertIn("missing_retry_action", res.stdout)
+        self.assertIn("inputs_not_preserved", res.stdout)
+
+    def test_v3_exceptions_pass_with_explicit_reasons(self) -> None:
+        data = _proven_manifest()
+        data["journey_stages"][2]["feedback_sla"]["measured_wait_sec"] = 4.0
+        data["journey_stages"][2]["feedback_sla"]["intentional_pause_reason"] = "Human payment confirmation"
+        data["journey_stages"][3]["failure_recovery"]["preserves_inputs"] = False
+        data["journey_stages"][3]["failure_recovery"]["reset_reason"] = "Token expired; must clear secret input"
+        res = self._validate(data)
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+
+    def test_legacy_v2_warns_and_require_feel_fails(self) -> None:
+        v2 = _legacy_v2_manifest()
+        res_ok = self._validate(v2)
+        self.assertEqual(res_ok.returncode, 0, res_ok.stdout + res_ok.stderr)
+        self.assertIn("not_verified (legacy v2)", res_ok.stdout)
+        res_strict = self._validate(v2, "--require-feel")
+        self.assertEqual(res_strict.returncode, 1)
+        self.assertIn("feel_checks_required", res_strict.stdout)
 
     def test_orphan_feature_and_missing_resume_fail_exit_1(self) -> None:
         data = _proven_manifest()

@@ -28,7 +28,9 @@ import subprocess
 import sys
 from typing import Any
 
-SCHEMA = "kafstyler-ux-journey/v2"
+SCHEMA = "kafstyler-ux-journey/v3"
+LEGACY_SCHEMA = "kafstyler-ux-journey/v2"
+SUPPORTED_SCHEMAS = frozenset({SCHEMA, LEGACY_SCHEMA})
 
 PRIORITIES = frozenset({"primary", "secondary"})
 PHASES = frozenset({"trigger", "choose", "execute", "boundary", "recovery", "outcome"})
@@ -91,6 +93,8 @@ STAGE_OPTIONAL = (
     "option_dimensions",
     "uses_catalog",
     "catalog_dictionary",
+    "feedback_sla",
+    "selection_feel",
     "proof_ref",
 )
 
@@ -98,6 +102,10 @@ PROOF_REF_REQUIRED = ("kind", "ref", "proven")
 PROOF_KINDS = frozenset({"transfer_kit", "command_test"})
 
 RECOVERY_REQUIRED = ("plain_message", "safe_next_step")
+RECOVERY_OPTIONAL = ("retry_action", "preserves_inputs", "reset_reason")
+FEEDBACK_SLA_REQUIRED = ("ack_signal", "max_wait_sec")
+FEEDBACK_SLA_OPTIONAL = ("measured_wait_sec", "progress_visible", "intentional_pause_reason")
+SELECTION_FEEL_REQUIRED = ("inline_help_present", "primary_emphasis", "default_path_ready")
 CATALOG_DICT_REQUIRED = (
     "source",
     "distribution",
@@ -140,8 +148,8 @@ def _validate_structure(manifest: Any) -> tuple[list[str], dict[str, Any] | None
     if not _check_keys(manifest, "$", TOP_REQUIRED, TOP_OPTIONAL, errors):
         return errors, None
 
-    if manifest.get("schema") != SCHEMA:
-        errors.append(f"$.schema: expected '{SCHEMA}', got {manifest.get('schema')!r}")
+    if manifest.get("schema") not in SUPPORTED_SCHEMAS:
+        errors.append(f"$.schema: expected one of {sorted(SUPPORTED_SCHEMAS)}, got {manifest.get('schema')!r}")
 
     for key in ("domain", "final_outcome"):
         if not _nonempty_str(manifest.get(key)):
@@ -219,10 +227,36 @@ def _validate_structure(manifest: Any) -> tuple[list[str], dict[str, Any] | None
                 errors.append(f"{base}.eliminable_hassle: must be a list of non-empty strings")
             if "failure_recovery" in stage:
                 rec = stage["failure_recovery"]
-                if _check_keys(rec, f"{base}.failure_recovery", RECOVERY_REQUIRED, (), errors):
+                if _check_keys(rec, f"{base}.failure_recovery", RECOVERY_REQUIRED, RECOVERY_OPTIONAL, errors):
                     for key in RECOVERY_REQUIRED:
                         if not _nonempty_str(rec.get(key)):
                             errors.append(f"{base}.failure_recovery.{key}: must be a non-empty string")
+                    if "retry_action" in rec and not isinstance(rec["retry_action"], str):
+                        errors.append(f"{base}.failure_recovery.retry_action: must be a string")
+                    if "preserves_inputs" in rec and not isinstance(rec["preserves_inputs"], bool):
+                        errors.append(f"{base}.failure_recovery.preserves_inputs: must be a boolean")
+                    if "reset_reason" in rec and not isinstance(rec["reset_reason"], str):
+                        errors.append(f"{base}.failure_recovery.reset_reason: must be a string")
+            if "feedback_sla" in stage:
+                fs = stage["feedback_sla"]
+                if _check_keys(fs, f"{base}.feedback_sla", FEEDBACK_SLA_REQUIRED, FEEDBACK_SLA_OPTIONAL, errors):
+                    if not _nonempty_str(fs.get("ack_signal")):
+                        errors.append(f"{base}.feedback_sla.ack_signal: must be a non-empty string")
+                    if not isinstance(fs.get("max_wait_sec"), (int, float)) or isinstance(fs.get("max_wait_sec"), bool) or fs["max_wait_sec"] <= 0:
+                        errors.append(f"{base}.feedback_sla.max_wait_sec: must be a positive number")
+                    if "measured_wait_sec" in fs and fs["measured_wait_sec"] is not None:
+                        if not isinstance(fs["measured_wait_sec"], (int, float)) or isinstance(fs["measured_wait_sec"], bool) or fs["measured_wait_sec"] < 0:
+                            errors.append(f"{base}.feedback_sla.measured_wait_sec: must be a non-negative number")
+                    if "progress_visible" in fs and not isinstance(fs["progress_visible"], bool):
+                        errors.append(f"{base}.feedback_sla.progress_visible: must be a boolean")
+                    if "intentional_pause_reason" in fs and not isinstance(fs["intentional_pause_reason"], str):
+                        errors.append(f"{base}.feedback_sla.intentional_pause_reason: must be a string")
+            if "selection_feel" in stage:
+                sf = stage["selection_feel"]
+                if _check_keys(sf, f"{base}.selection_feel", SELECTION_FEEL_REQUIRED, (), errors):
+                    for key in SELECTION_FEEL_REQUIRED:
+                        if not isinstance(sf.get(key), bool):
+                            errors.append(f"{base}.selection_feel.{key}: must be a boolean")
             if "boundary_reason" in stage and stage["boundary_reason"] not in BOUNDARY_REASONS:
                 errors.append(f"{base}.boundary_reason: must be one of {sorted(BOUNDARY_REASONS)}")
             if "resume_stage" in stage and not _nonempty_str(stage["resume_stage"]):
@@ -325,9 +359,19 @@ def evaluate_manifest(
     *,
     root: Path | None = None,
     verify_proofs: bool = False,
+    require_feel: bool = False,
 ) -> tuple[int, dict[str, Any]]:
     failures: list[str] = []
     warnings: list[str] = []
+    schema_ver = manifest["schema"]
+    is_v3 = schema_ver == SCHEMA
+    feel_status = "verified_required" if is_v3 else "not_verified (legacy v2)"
+    if not is_v3:
+        msg = "feel checks not verified (legacy v2): upgrade schema to kafstyler-ux-journey/v3"
+        if require_feel:
+            failures.append(f"feel_checks_required: {msg}")
+        else:
+            warnings.append(msg)
 
     stories: list[dict[str, Any]] = manifest["user_stories"]
     stages: list[dict[str, Any]] = manifest["journey_stages"]
@@ -414,6 +458,58 @@ def evaluate_manifest(
                 failures.append(f"raw_placeholder_or_id_leak: stage '{sid}'.{field} contains TODO/UUID-like token")
         if "failure_recovery" in stage and RAW_LEAK_RE.search(stage["failure_recovery"]["plain_message"]):
             failures.append(f"raw_placeholder_or_id_leak: stage '{sid}'.failure_recovery.plain_message contains TODO/UUID-like token")
+
+        if is_v3:
+            fs = stage.get("feedback_sla")
+            if fs is None:
+                failures.append(
+                    f"missing_feedback_sla: stage '{sid}' lacks immediate feedback contract; add feedback_sla (ack_signal, max_wait_sec, measured_wait_sec) [ref: EDs5n39sRFc]"
+                )
+            else:
+                pause_reason = (fs.get("intentional_pause_reason") or "").strip()
+                measured = fs.get("measured_wait_sec")
+                if measured is None:
+                    failures.append(
+                        f"missing_measured_wait: stage '{sid}' feedback_sla.measured_wait_sec is missing; record measured seconds [ref: yu7BDkENnNM]"
+                    )
+                else:
+                    if measured > fs["max_wait_sec"] and not pause_reason:
+                        failures.append(
+                            f"wait_exceeds_sla: stage '{sid}' measured_wait_sec ({measured}s) > max_wait_sec ({fs['max_wait_sec']}s); speed up or set intentional_pause_reason [ref: yHZaki7FxjU]"
+                        )
+                    if measured > 3 and fs.get("progress_visible") is not True and not pause_reason:
+                        failures.append(
+                            f"hidden_long_wait: stage '{sid}' waits {measured}s without progress_visible=true; show honest loading state [ref: PbK_j-Ot4qc]"
+                        )
+            if stage.get("options_present") is True:
+                sf = stage.get("selection_feel")
+                if sf is None:
+                    failures.append(
+                        f"missing_selection_feel: stage '{sid}' has options_present=true without selection_feel; add inline_help_present/primary_emphasis/default_path_ready [ref: i74FMmw4Kgk]"
+                    )
+                else:
+                    if sf.get("inline_help_present") is not True:
+                        failures.append(
+                            f"missing_inline_help: stage '{sid}' lacks 1-line plain help for options; set inline_help_present=true [ref: hICO4_Fp718]"
+                        )
+                    if sf.get("primary_emphasis") is not True:
+                        failures.append(
+                            f"missing_primary_emphasis: stage '{sid}' lacks visual emphasis on primary action; set primary_emphasis=true [ref: An29jZOqyGY]"
+                        )
+                    if sf.get("default_path_ready") is not True:
+                        failures.append(
+                            f"missing_default_path: stage '{sid}' requires reading before acting; enable default_path_ready=true [ref: 6NpEbaU0S3s]"
+                        )
+            if phase in ("execute", "boundary") and "failure_recovery" in stage:
+                rec = stage["failure_recovery"]
+                if not _nonempty_str(rec.get("retry_action")):
+                    failures.append(
+                        f"missing_retry_action: stage '{sid}' failure_recovery lacks retry_action; provide one-action retry [ref: xmQeUoKpTqg]"
+                    )
+                if rec.get("preserves_inputs") is not True and not _nonempty_str(rec.get("reset_reason")):
+                    failures.append(
+                        f"inputs_not_preserved: stage '{sid}' resets inputs on retry without safety reset_reason; set preserves_inputs=true or explain reset_reason [ref: xmQeUoKpTqg]"
+                    )
 
         proof_ref = stage.get("proof_ref")
         if proof_ref is None:
@@ -519,8 +615,9 @@ def evaluate_manifest(
             failures.append(f"unverified_real_use_check: '{cid}' is not verified in real use")
 
     report = {
-        "schema": SCHEMA,
+        "schema": schema_ver,
         "status": "PASS" if not failures else "FAIL",
+        "feel_checks": feel_status,
         "domain": manifest["domain"],
         "persona": manifest["persona"]["who"],
         "reusable_anchor": manifest.get("reusable_anchor"),
@@ -579,6 +676,10 @@ def scaffold_template() -> dict[str, Any]:
                 "actor": "system",
                 "hassle_eliminated": "Skipped manual project setup and repeated configuration",
                 "eliminable_hassle": [],
+                "feedback_sla": {
+                    "ack_signal": "Active base and expected final outcome appear immediately",
+                    "max_wait_sec": 0.5,
+                },
             },
             {
                 "id": "st_choose",
@@ -592,6 +693,15 @@ def scaffold_template() -> dict[str, Any]:
                 "actor": "shared",
                 "hassle_eliminated": "Eliminated manual compatibility search and guesswork",
                 "eliminable_hassle": [],
+                "feedback_sla": {
+                    "ack_signal": "Filtered options update immediately on click",
+                    "max_wait_sec": 0.5,
+                },
+                "selection_feel": {
+                    "inline_help_present": True,
+                    "primary_emphasis": True,
+                    "default_path_ready": True,
+                },
                 "options_present": True,
                 "option_dimensions": ["compatibility_or_state", "cost", "consequence"],
                 "uses_catalog": True,
@@ -621,9 +731,16 @@ def scaffold_template() -> dict[str, Any]:
                 "resume_stage": "st_execute",
                 "hassle_eliminated": "No manual re-upload or starting over after approval",
                 "eliminable_hassle": [],
+                "feedback_sla": {
+                    "ack_signal": "Exact cost/commitment and resume target show immediately",
+                    "max_wait_sec": 0.5,
+                    "intentional_pause_reason": "Human confirmation required before external payment",
+                },
                 "failure_recovery": {
                     "plain_message": "Payment was canceled; no changes were applied.",
                     "safe_next_step": "Retry payment when ready or pick a free option.",
+                    "retry_action": "Re-open payment confirmation with current selection",
+                    "preserves_inputs": True,
                 },
             },
             {
@@ -638,9 +755,16 @@ def scaffold_template() -> dict[str, Any]:
                 "actor": "system",
                 "hassle_eliminated": "Eliminated unzipping, manual wiring, and retry babysitting",
                 "eliminable_hassle": [],
+                "feedback_sla": {
+                    "ack_signal": "Progress indicator appears immediately when execution starts",
+                    "max_wait_sec": 2.0,
+                    "progress_visible": True,
+                },
                 "failure_recovery": {
                     "plain_message": "Preflight found an issue and rolled back cleanly.",
                     "safe_next_step": "Inspect the single plain reason shown or switch to a ready option.",
+                    "retry_action": "Re-run preflight with preserved selection",
+                    "preserves_inputs": True,
                 },
             },
             {
@@ -655,6 +779,10 @@ def scaffold_template() -> dict[str, Any]:
                 "actor": "system",
                 "hassle_eliminated": "No manual final packaging or checklist hunting",
                 "eliminable_hassle": [],
+                "feedback_sla": {
+                    "ack_signal": "Completion summary separates verified vs unverified results",
+                    "max_wait_sec": 0.5,
+                },
             },
         ],
         "features": [
@@ -691,7 +819,8 @@ def scaffold_template() -> dict[str, Any]:
 def _print_report(report: dict[str, Any]) -> None:
     if report["status"] == "PASS":
         trust = report["trust_level"]
-        print(f"OK: {report['domain']} ({trust['stages_proven']}/{trust['stages_total']} proven)")
+        note = f" [NOTE: {report['feel_checks']}]" if report.get("feel_checks") != "verified_required" else ""
+        print(f"OK: {report['domain']} ({trust['stages_proven']}/{trust['stages_total']} proven){note}")
         return
     print(f"FAIL: {report['domain']} ({len(report['failures'])} issue(s))")
     for failure in report["failures"]:
@@ -711,6 +840,7 @@ def main(argv: list[str] | None = None) -> int:
     validate_p.add_argument("manifest", help="Path to manifest JSON file")
     validate_p.add_argument("--root", help="Base directory for resolving proof_ref paths (defaults to manifest parent)")
     validate_p.add_argument("--verify-proofs", action="store_true", help="Execute referenced transfer_kit proofs")
+    validate_p.add_argument("--require-feel", action="store_true", help="Fail legacy v2 manifests that lack v3 feel checks")
     validate_p.add_argument("--json", action="store_true", help="Output structured JSON report")
 
     args = parser.parse_args(argv)
@@ -740,7 +870,12 @@ def main(argv: list[str] | None = None) -> int:
         return 2
 
     proof_root = Path(args.root) if args.root else manifest_path.parent
-    code, report = evaluate_manifest(valid_manifest, root=proof_root, verify_proofs=args.verify_proofs)
+    code, report = evaluate_manifest(
+        valid_manifest,
+        root=proof_root,
+        verify_proofs=args.verify_proofs,
+        require_feel=args.require_feel,
+    )
     if code == 2 and "error" in report:
         print(f"[ERROR] {report['error']}", file=sys.stderr)
         return 2

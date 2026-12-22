@@ -21,7 +21,7 @@ tags:
 
 | 分野 | 件数 | 主な判断対象 | 詳細ファイル |
 | --- | ---: | --- | --- |
-| 体験価値と学習 | 16 | 体験からの逆算、操作・反応・演出、動機・好奇心、学習と実利用検証 | [references/bibles/experience-and-learning.md](references/bibles/experience-and-learning.md) |
+| 体験価値と学習 | 17 | 体験からの逆算、操作・反応・演出、動機・好奇心、学習と実利用検証 | [references/bibles/experience-and-learning.md](references/bibles/experience-and-learning.md) |
 | 使命・評価・執筆 | 22 | 問題の再定義、減算による解決、根拠と判断、技術文書・日本語執筆 | [references/bibles/mission-eval-writing.md](references/bibles/mission-eval-writing.md) |
 | 知識とデータ | 14 | 知識構造（OKF/SKOS/PROV-O/DCAT）、データ設計・粒度・保守 | [references/bibles/knowledge-and-data.md](references/bibles/knowledge-and-data.md) |
 | エージェント設計 | 37 | 実行と停止、資源制約・動的配分、ハーネス・状態継承、改善判断、監督・障害 | [references/bibles/agent-design.md](references/bibles/agent-design.md) |

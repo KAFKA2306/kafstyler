@@ -22,6 +22,7 @@ tags:
 - [Hutchins、Hollan、Norman・Direct Manipulation Interfaces (1985)](https://doi.org/10.1207/s15327051hci0104_2)：意図から操作への距離と、結果から理解への距離を短くする。直接操作の長所と短所を認知的な負担から判断する。
 - [Pichlmair、Johansen・Designing Game Feel: A Survey (2022)](https://researcher.itu.dk/p/en/research-outputs/designing-game-feel-a-survey)：200超の資料から、挙動の調整・反応の増幅・意図した操作の支援を区別する枠組みを提案。手触りと演出を混同しない。
 - [The Effects of Juiciness in an Action RPG (2020)](https://doi.org/10.1016/j.entcom.2020.100359)：3,018人のアクションRPG実験では反応演出なし・極端な演出の双方が中間の二条件より体験・内発的動機・成績で劣った。演出の量を無条件に最大化せず、別の作品では実際に比較する。
+- [桜井政博・桜井政博のゲーム作るには（公式 @sora_sakurai_jp、自動字幕検証）](https://www.youtube.com/@sora_sakurai_jp/playlists)：入力の無反応排除（`EDs5n39sRFc`）、意味のない待機・遷移の短縮と素直な読み込み表示（`yu7BDkENnNM` / `yHZaki7FxjU` / `PbK_j-Ot4qc`）、迅速な再開と無感情時間の削減（`xmQeUoKpTqg`）、利用者の時間をコストとして扱う導入（`SpvuPyUnr2E` / `1toox93mCzs`）、高速選択・平易な1行ヘルプ・主役強調・既定経路で中核へ入れる導線（`i74FMmw4Kgk` / `hICO4_Fp718` / `An29jZOqyGY` / `6NpEbaU0S3s`）を参照する。商業アクション固有仕様や平均化否定は一般UI・業務ツールへ無条件適用しない。
 
 ### 動機・期待・緩急
 - [Ryan、Deci・Self-Determination Theory and the Facilitation of Intrinsic Motivation](https://pubmed.ncbi.nlm.nih.gov/11392867/)：自律性・有能感・関係性を支える環境と内発的動機の関係を考える。利用者を操作する報酬設計に転用しない。
