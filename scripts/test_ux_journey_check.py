@@ -389,6 +389,96 @@ class UxJourneyCheckTests(unittest.TestCase):
             self.assertEqual(res_fail.returncode, 1)
             self.assertIn("proof_verification_failed", res_fail.stdout)
 
+    def test_failure_recovery_wait_condition_and_next_check(self) -> None:
+        # PASS: wait_condition + next_check without retry_action
+        data = _proven_manifest()
+        rec = data["journey_stages"][3]["failure_recovery"]
+        rec.pop("retry_action", None)
+        rec["wait_condition"] = "Market closed or filing disclosure pending"
+        rec["next_check"] = "Next scheduled run at 09:00 JST after exchange open"
+        res_ok = self._validate(data)
+        self.assertEqual(res_ok.returncode, 0, res_ok.stdout + res_ok.stderr)
+
+        # FAIL: wait_condition without next_check
+        data_no_next = json.loads(json.dumps(data))
+        data_no_next["journey_stages"][3]["failure_recovery"].pop("next_check", None)
+        res_no_next = self._validate(data_no_next)
+        self.assertEqual(res_no_next.returncode, 1)
+        self.assertIn("missing_next_check", res_no_next.stdout)
+
+        # FAIL: both missing
+        data_none = json.loads(json.dumps(data))
+        data_none["journey_stages"][3]["failure_recovery"].pop("wait_condition", None)
+        data_none["journey_stages"][3]["failure_recovery"].pop("next_check", None)
+        res_none = self._validate(data_none)
+        self.assertEqual(res_none.returncode, 1)
+        self.assertIn("missing_retry_action", res_none.stdout)
+
+        # FAIL: placeholder / whitespace wait_condition
+        for bad in ("TODO", "   "):
+            data_bad = json.loads(json.dumps(data))
+            data_bad["journey_stages"][3]["failure_recovery"]["wait_condition"] = bad
+            res_bad = self._validate(data_bad)
+            self.assertEqual(res_bad.returncode, 1, f"expected FAIL for {bad!r}: {res_bad.stdout}")
+            self.assertIn("missing_retry_action", res_bad.stdout)
+
+    def test_report_status_wait_scope(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            state_file = root / "state.json"
+            state_file.write_text('{"as_of": "2026-12-23", "status": "ok"}\n', encoding="utf-8")
+
+            data = _proven_manifest()
+            for stage in data["journey_stages"]:
+                stage["feedback_sla"]["source_evidence"] = {"file": "state.json", "contains": '"status": "ok"'}
+                if "selection_feel" in stage:
+                    stage["selection_feel"]["source_evidence"] = {"file": "state.json", "contains": '"status": "ok"'}
+            fs = data["journey_stages"][0]["feedback_sla"]
+            fs.pop("measured_wait_sec", None)
+            fs["wait_scope"] = "report_status"
+            fs["status_signal"] = "as_of=2026-12-23, fetch_status=ok (missing/failed shown explicitly)"
+            fs["source_evidence"] = {"file": "state.json", "contains": '"as_of": "2026-12-23"'}
+
+            manifest_path = root / "manifest.json"
+            manifest_path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+            res_ok = _run("validate", str(manifest_path), "--root", str(root))
+            self.assertEqual(res_ok.returncode, 0, res_ok.stdout + res_ok.stderr)
+
+            # FAIL: missing status_signal
+            data_no_sig = json.loads(json.dumps(data))
+            data_no_sig["journey_stages"][0]["feedback_sla"].pop("status_signal", None)
+            manifest_path.write_text(json.dumps(data_no_sig, ensure_ascii=False), encoding="utf-8")
+            res_no_sig = _run("validate", str(manifest_path), "--root", str(root))
+            self.assertEqual(res_no_sig.returncode, 1)
+            self.assertIn("missing_status_signal", res_no_sig.stdout)
+
+            # FAIL: placeholder status_signal
+            data_todo_sig = json.loads(json.dumps(data))
+            data_todo_sig["journey_stages"][0]["feedback_sla"]["status_signal"] = "TODO"
+            manifest_path.write_text(json.dumps(data_todo_sig, ensure_ascii=False), encoding="utf-8")
+            res_todo_sig = _run("validate", str(manifest_path), "--root", str(root))
+            self.assertEqual(res_todo_sig.returncode, 1)
+            self.assertIn("missing_status_signal", res_todo_sig.stdout)
+
+            # FAIL: missing source_evidence
+            data_no_ev = json.loads(json.dumps(data))
+            data_no_ev["journey_stages"][0]["feedback_sla"].pop("source_evidence", None)
+            manifest_path.write_text(json.dumps(data_no_ev, ensure_ascii=False), encoding="utf-8")
+            res_no_ev = _run("validate", str(manifest_path), "--root", str(root))
+            self.assertEqual(res_no_ev.returncode, 1)
+            self.assertIn("self_declared_feel", res_no_ev.stdout)
+
+            # FAIL: self-referencing source_evidence
+            data_self = json.loads(json.dumps(data))
+            data_self["journey_stages"][0]["feedback_sla"]["source_evidence"] = {
+                "file": "manifest.json",
+                "contains": "report_status",
+            }
+            manifest_path.write_text(json.dumps(data_self, ensure_ascii=False), encoding="utf-8")
+            res_self = _run("validate", str(manifest_path), "--root", str(root))
+            self.assertEqual(res_self.returncode, 1)
+            self.assertIn("self_referencing_evidence", res_self.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()

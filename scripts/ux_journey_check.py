@@ -134,12 +134,12 @@ STAGE_OPTIONAL = (
 PROOF_REF_REQUIRED = ("kind", "ref", "proven")
 PROOF_REF_OPTIONAL = ("argv", "timeout_seconds")
 PROOF_KINDS = frozenset({"transfer_kit", "command_test"})
-WAIT_SCOPES = frozenset({"ui_ack", "job_elapsed"})
+WAIT_SCOPES = frozenset({"ui_ack", "job_elapsed", "report_status"})
 SOURCE_EVIDENCE_REQUIRED = ("file", "contains")
 SOURCE_EVIDENCE_OPTIONAL = ("target_sha256",)
 
 RECOVERY_REQUIRED = ("plain_message", "safe_next_step")
-RECOVERY_OPTIONAL = ("retry_action", "preserves_inputs", "reset_reason")
+RECOVERY_OPTIONAL = ("retry_action", "wait_condition", "next_check", "preserves_inputs", "reset_reason")
 FEEDBACK_SLA_REQUIRED = ("ack_signal", "max_wait_sec")
 FEEDBACK_SLA_OPTIONAL = (
     "measured_wait_sec",
@@ -147,6 +147,7 @@ FEEDBACK_SLA_OPTIONAL = (
     "intentional_pause_reason",
     "wait_scope",
     "progress_signal",
+    "status_signal",
     "source_evidence",
 )
 SELECTION_FEEL_REQUIRED = ("inline_help_present", "primary_emphasis", "default_path_ready")
@@ -278,6 +279,10 @@ def _validate_structure(manifest: Any) -> tuple[list[str], dict[str, Any] | None
                             errors.append(f"{base}.failure_recovery.{key}: must be a non-empty string")
                     if "retry_action" in rec and not isinstance(rec["retry_action"], str):
                         errors.append(f"{base}.failure_recovery.retry_action: must be a string")
+                    if "wait_condition" in rec and not isinstance(rec["wait_condition"], str):
+                        errors.append(f"{base}.failure_recovery.wait_condition: must be a string")
+                    if "next_check" in rec and not isinstance(rec["next_check"], str):
+                        errors.append(f"{base}.failure_recovery.next_check: must be a string")
                     if "preserves_inputs" in rec and not isinstance(rec["preserves_inputs"], bool):
                         errors.append(f"{base}.failure_recovery.preserves_inputs: must be a boolean")
                     if "reset_reason" in rec and not isinstance(rec["reset_reason"], str):
@@ -300,6 +305,8 @@ def _validate_structure(manifest: Any) -> tuple[list[str], dict[str, Any] | None
                         errors.append(f"{base}.feedback_sla.wait_scope: must be one of {sorted(WAIT_SCOPES)}")
                     if "progress_signal" in fs and not isinstance(fs["progress_signal"], str):
                         errors.append(f"{base}.feedback_sla.progress_signal: must be a string")
+                    if "status_signal" in fs and not isinstance(fs["status_signal"], str):
+                        errors.append(f"{base}.feedback_sla.status_signal: must be a string")
                     if "source_evidence" in fs:
                         se = fs["source_evidence"]
                         if _check_keys(se, f"{base}.feedback_sla.source_evidence", SOURCE_EVIDENCE_REQUIRED, SOURCE_EVIDENCE_OPTIONAL, errors):
@@ -598,7 +605,24 @@ def evaluate_manifest(
                     failures.append(
                         f"placeholder_progress_signal: stage '{sid}' feedback_sla.progress_signal is empty or placeholder"
                     )
-                if measured is None:
+                if wait_scope == "report_status":
+                    if not _is_substantive_text(fs.get("status_signal")):
+                        failures.append(
+                            f"missing_status_signal: stage '{sid}' feedback_sla (report_status) requires substantive status_signal describing as-of date and fetch state"
+                        )
+                    fs_ev = fs.get("source_evidence")
+                    if fs_ev is None:
+                        failures.append(
+                            f"self_declared_feel: stage '{sid}' feedback_sla (report_status) requires source_evidence pointing to a state JSON or execution log"
+                        )
+                    else:
+                        ev_err = _verify_source_evidence(
+                            fs_ev, root, f"stage '{sid}' feedback_sla",
+                            manifest_path=manifest_path, explicit_root=explicit_root,
+                        )
+                        if ev_err:
+                            failures.append(ev_err)
+                elif measured is None:
                     failures.append(
                         f"unmeasured_wait: stage '{sid}' 実測なし。仮の数値を入れず実測ログか UI 反応計測を追加すること [ref: yu7BDkENnNM]"
                     )
@@ -674,10 +698,18 @@ def evaluate_manifest(
                         )
             if phase in ("execute", "boundary") and "failure_recovery" in stage:
                 rec = stage["failure_recovery"]
-                if not _is_substantive_text(rec.get("retry_action")):
-                    failures.append(
-                        f"missing_retry_action: stage '{sid}' failure_recovery lacks substantive retry_action; provide concrete one-action retry [ref: xmQeUoKpTqg]"
-                    )
+                has_retry = _is_substantive_text(rec.get("retry_action"))
+                has_wait = _is_substantive_text(rec.get("wait_condition"))
+                has_next_check = _is_substantive_text(rec.get("next_check"))
+                if not has_retry and not (has_wait and has_next_check):
+                    if has_wait and not has_next_check:
+                        failures.append(
+                            f"missing_next_check: stage '{sid}' failure_recovery uses wait_condition without substantive next_check"
+                        )
+                    else:
+                        failures.append(
+                            f"missing_retry_action: stage '{sid}' failure_recovery lacks substantive retry_action or wait_condition+next_check [ref: xmQeUoKpTqg]"
+                        )
                 if rec.get("preserves_inputs") is not True and not _is_substantive_text(rec.get("reset_reason")):
                     failures.append(
                         f"inputs_not_preserved: stage '{sid}' resets inputs on retry without substantive safety reset_reason; set preserves_inputs=true or explain reset_reason [ref: xmQeUoKpTqg]"
