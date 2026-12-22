@@ -26,6 +26,10 @@ def _proven_manifest() -> dict:
     data = json.loads(proc.stdout)
     for stage in data["journey_stages"]:
         stage["feedback_sla"]["measured_wait_sec"] = 0.2
+        stage["feedback_sla"]["source_evidence"] = {
+            "file": str(SCRIPT),
+            "contains": "def evaluate_manifest",
+        }
         stage["proof_ref"] = {"kind": "command_test", "ref": "unittest", "proven": True}
         if "selection_feel" in stage:
             stage["selection_feel"]["source_evidence"] = {
@@ -190,6 +194,10 @@ class UxJourneyCheckTests(unittest.TestCase):
             for good_ref in ("uv run pytest tests/", "ok_proof.py"):
                 data = _proven_manifest()
                 data["journey_stages"][0]["proof_ref"]["ref"] = good_ref
+                for stage in data["journey_stages"]:
+                    stage["feedback_sla"]["source_evidence"] = {"file": "ok_proof.py", "contains": "# proof"}
+                    if "selection_feel" in stage:
+                        stage["selection_feel"]["source_evidence"] = {"file": "ok_proof.py", "contains": "# proof"}
                 path = root / "manifest.json"
                 path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
                 res = _run("validate", str(path), "--root", str(root))
@@ -274,6 +282,54 @@ class UxJourneyCheckTests(unittest.TestCase):
         # Valid source_evidence -> PASS
         res_ok = self._validate(_proven_manifest())
         self.assertEqual(res_ok.returncode, 0, res_ok.stdout + res_ok.stderr)
+
+    def test_self_referencing_source_evidence_rejected_exit_1(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "ux.json"
+            for ref in ("ux.json", "./ux.json", str(path.resolve())):
+                data = _proven_manifest()
+                data["journey_stages"][1]["selection_feel"]["source_evidence"] = {
+                    "file": ref,
+                    "contains": "kafstyler-ux-journey/v3",
+                }
+                path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+                res = _run("validate", str(path))
+                self.assertEqual(res.returncode, 1, f"expected FAIL for {ref}: {res.stdout}")
+                self.assertIn("self_referencing_evidence", res.stdout)
+
+    def test_ui_ack_requires_source_evidence(self) -> None:
+        data = _proven_manifest()
+        data["journey_stages"][0]["feedback_sla"].pop("source_evidence", None)
+        res = self._validate(data)
+        self.assertEqual(res.returncode, 1)
+        self.assertIn("self_declared_feel", res.stdout)
+        self.assertIn("実測ログ", res.stdout)
+
+    def test_source_evidence_outside_explicit_root_rejected_exit_1(self) -> None:
+        with tempfile.TemporaryDirectory() as outer:
+            outer_path = Path(outer)
+            root = outer_path / "repo"
+            root.mkdir()
+            outside_file = outer_path / "outside.txt"
+            outside_file.write_text("ack_ms=120\n", encoding="utf-8")
+            inside_file = root / "bench.txt"
+            inside_file.write_text("ack_ms=120\n", encoding="utf-8")
+
+            manifest_path = root / "manifest.json"
+            for bad_ref in (str(outside_file.resolve()), "../outside.txt"):
+                data = _proven_manifest()
+                for stage in data["journey_stages"]:
+                    stage["feedback_sla"]["source_evidence"] = {"file": "bench.txt", "contains": "ack_ms=120"}
+                    if "selection_feel" in stage:
+                        stage["selection_feel"]["source_evidence"] = {"file": "bench.txt", "contains": "ack_ms=120"}
+                data["journey_stages"][0]["feedback_sla"]["source_evidence"] = {
+                    "file": bad_ref,
+                    "contains": "ack_ms=120",
+                }
+                manifest_path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+                res = _run("validate", str(manifest_path), "--root", str(root))
+                self.assertEqual(res.returncode, 1, f"expected FAIL for {bad_ref}: {res.stdout}")
+                self.assertIn("evidence_outside_root", res.stdout)
 
 
 if __name__ == "__main__":

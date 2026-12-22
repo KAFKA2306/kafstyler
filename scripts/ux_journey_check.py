@@ -415,6 +415,9 @@ def _verify_source_evidence(
     evidence: dict[str, Any],
     root: Path | None,
     label: str,
+    *,
+    manifest_path: Path | None = None,
+    explicit_root: bool = False,
 ) -> str | None:
     """Return an error string if source_evidence does not exist in source, else None."""
     file_ref = evidence.get("file", "")
@@ -428,6 +431,13 @@ def _verify_source_evidence(
         resolved = (root.resolve() / p).resolve()
     else:
         return f"evidence_not_found_in_source: {label} has no root to resolve '{file_ref}'"
+    if explicit_root and root is not None:
+        try:
+            resolved.relative_to(root.resolve())
+        except ValueError:
+            return f"evidence_outside_root: {label} file '{file_ref}' is outside --root '{root}'"
+    if manifest_path is not None and resolved == manifest_path.resolve():
+        return f"self_referencing_evidence: {label} マニフェスト自身は証跡にできない。UIソースか実測ログ・テストを指定すること"
     if not resolved.is_file():
         return f"evidence_not_found_in_source: {label} file '{file_ref}' not found or is a directory"
     try:
@@ -443,6 +453,8 @@ def evaluate_manifest(
     manifest: dict[str, Any],
     *,
     root: Path | None = None,
+    manifest_path: Path | None = None,
+    explicit_root: bool = False,
     verify_proofs: bool = False,
     require_feel: bool = False,
 ) -> tuple[int, dict[str, Any]]:
@@ -582,7 +594,10 @@ def evaluate_manifest(
                             f"self_declared_feel: stage '{sid}' feedback_sla (job_elapsed) requires source_evidence"
                         )
                     else:
-                        ev_err = _verify_source_evidence(fs_ev, root, f"stage '{sid}' feedback_sla")
+                        ev_err = _verify_source_evidence(
+                            fs_ev, root, f"stage '{sid}' feedback_sla",
+                            manifest_path=manifest_path, explicit_root=explicit_root,
+                        )
                         if ev_err:
                             failures.append(ev_err)
                 else:
@@ -595,8 +610,15 @@ def evaluate_manifest(
                             f"hidden_long_wait: stage '{sid}' waits {measured}s without progress_visible=true; show honest loading state [ref: PbK_j-Ot4qc]"
                         )
                     fs_ev = fs.get("source_evidence")
-                    if fs_ev is not None:
-                        ev_err = _verify_source_evidence(fs_ev, root, f"stage '{sid}' feedback_sla")
+                    if fs_ev is None:
+                        failures.append(
+                            f"self_declared_feel: stage '{sid}' feedback_sla (ui_ack) は UIソースではなく実測ログ・ベンチ結果・計測テストファイルと識別文字列（例: ack_ms や測定行）を source_evidence に指定すること"
+                        )
+                    else:
+                        ev_err = _verify_source_evidence(
+                            fs_ev, root, f"stage '{sid}' feedback_sla",
+                            manifest_path=manifest_path, explicit_root=explicit_root,
+                        )
                         if ev_err:
                             failures.append(ev_err)
             if stage.get("options_present") is True:
@@ -617,7 +639,10 @@ def evaluate_manifest(
                                 f"self_declared_feel: stage '{sid}' selection_feel.inline_help_present=true requires source_evidence"
                             )
                         else:
-                            ev_err = _verify_source_evidence(sf_ev, root, f"stage '{sid}' selection_feel")
+                            ev_err = _verify_source_evidence(
+                                sf_ev, root, f"stage '{sid}' selection_feel",
+                                manifest_path=manifest_path, explicit_root=explicit_root,
+                            )
                             if ev_err:
                                 failures.append(ev_err)
                     if sf.get("primary_emphasis") is not True:
@@ -830,6 +855,10 @@ def scaffold_template() -> dict[str, Any]:
                 "feedback_sla": {
                     "ack_signal": "Active base and expected final outcome appear immediately",
                     "max_wait_sec": 0.5,
+                    "source_evidence": {
+                        "file": "TODO_measurement_log.txt",
+                        "contains": "TODO_ack_ms",
+                    },
                 },
             },
             {
@@ -847,6 +876,10 @@ def scaffold_template() -> dict[str, Any]:
                 "feedback_sla": {
                     "ack_signal": "Filtered options update immediately on click",
                     "max_wait_sec": 0.5,
+                    "source_evidence": {
+                        "file": "TODO_measurement_log.txt",
+                        "contains": "TODO_ack_ms",
+                    },
                 },
                 "selection_feel": {
                     "inline_help_present": True,
@@ -1028,10 +1061,13 @@ def main(argv: list[str] | None = None) -> int:
             print(f"[ERROR] {err}", file=sys.stderr)
         return 2
 
-    proof_root = Path(args.root) if args.root else manifest_path.parent
+    explicit_root = bool(args.root)
+    proof_root = Path(args.root) if explicit_root else manifest_path.parent
     code, report = evaluate_manifest(
         valid_manifest,
         root=proof_root,
+        manifest_path=manifest_path,
+        explicit_root=explicit_root,
         verify_proofs=args.verify_proofs,
         require_feel=args.require_feel,
     )
