@@ -823,7 +823,7 @@ def create_backup_dir(backup_root: str | Path, now: datetime) -> Path:
         try:
             candidate.mkdir()
             return candidate
-        except FileExistsError:  # TRUSTED: file already exists at destination; keep existing backup file
+        except FileExistsError:  # TRUSTED: backup directory name already exists; try next suffix
             continue
     raise OSError("バックアップディレクトリを確保できません")
 
@@ -1169,7 +1169,7 @@ def summarize_telemetry(
             if len(stem) == 8 and stem.isdigit():
                 try:
                     file_date = datetime.strptime(stem, "%Y%m%d").date()
-                except ValueError:  # TRUSTED: skip malformed JSONL telemetry line while counting valid samples
+                except ValueError:  # TRUSTED: skip non-YYYYMMDD telemetry filenames when filtering by date
                     continue
                 if file_date < cutoff.date():
                     continue
@@ -1487,7 +1487,7 @@ def main(argv: list[str] | None = None) -> int:
                 interval = float(args.sample_interval if args.sample_interval is not None else config.get("sample_interval_seconds", 2.0))
                 first = take_sample(config)
                 if interval > 0:
-                    time.sleep(interval)  # TRUSTED: bounded watch-loop polling interval requested by --interval
+                    time.sleep(interval)  # TRUSTED: bounded wait between before and after samples requested by --interval
                 second = take_sample(config)
                 report = evaluate_check(config, first, second, interval_seconds=interval)
             print(json.dumps(report, ensure_ascii=False, indent=2))

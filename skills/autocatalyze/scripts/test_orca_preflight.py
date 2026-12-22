@@ -287,6 +287,97 @@ class DoctorAndRecoveryTests(RepoCase):
         self.assertTrue(trimmed3)
         self.assertLessEqual(len(out3.encode("utf-8")), 1024 + 512)
 
+    def test_cdd_check_catches_violations_and_ignores_string_literals(self):
+        repo = Path(self.temp.name) / "cdd_repo"
+        repo.mkdir()
+        (repo / "clean.py").write_text(
+            'MARKER = "# TRUSTED: not a comment"\n'
+            "def f():\n"
+            "    try:\n"
+            "        return 1\n"
+            "    except ValueError:  # TRUSTED: explicit boundary for malformed input\n"
+            "        return None\n",
+            encoding="utf-8",
+        )
+        ok_res = preflight.run_cdd_check(repo)
+        self.assertEqual(ok_res["status"], "ok")
+        self.assertEqual(len(ok_res["trust_partition"]["trusted"]), 1)
+
+        (repo / "bad.py").write_text(
+            "import time\n"
+            "from unittest.mock import MagicMock\n"
+            "def g():\n"
+            "    try:\n"
+            "        time.sleep(0.01)\n"
+            "    except:\n"
+            "        pass\n"
+            "    try:\n"
+            "        return 1\n"
+            "    except ValueError:\n"
+            "        return False\n"
+            "    try:\n"
+            "        return 1\n"
+            "    except ValueError:  # TRUSTED: TODO fix later\n"
+            "        pass\n",
+            encoding="utf-8",
+        )
+        bad_res = preflight.run_cdd_check(repo)
+        self.assertEqual(bad_res["status"], "fail")
+        joined = "\n".join(bad_res["violations"])
+        self.assertIn("disallowed mock import", joined)
+        self.assertIn("unannotated time.sleep", joined)
+        self.assertIn("bare except:", joined)
+        self.assertIn("silent except handler", joined)
+        self.assertIn("unreasoned # TRUSTED: annotation", joined)
+
+    def test_doctor_plugin_mirror_states(self):
+        repo = Path(self.temp.name) / "mirror_repo"
+        repo.mkdir()
+        subprocess.run(["git", "-C", str(repo), "init", "-b", "main"], check=True, capture_output=True)
+        subprocess.run(["git", "-C", str(repo), "config", "user.email", "t@example.org"], check=True, capture_output=True)
+        subprocess.run(["git", "-C", str(repo), "config", "user.name", "T"], check=True, capture_output=True)
+        (repo / "a.txt").write_text("ok\n", encoding="utf-8")
+        subprocess.run(["git", "-C", str(repo), "add", "."], check=True, capture_output=True)
+        subprocess.run(["git", "-C", str(repo), "commit", "-m", "init"], check=True, capture_output=True)
+        head = subprocess.check_output(["git", "-C", str(repo), "rev-parse", "HEAD"], text=True).strip()
+
+        mirror = Path(self.temp.name) / "mirror"
+        mirror.mkdir()
+        sync_state = Path(self.temp.name) / "sync-state.json"
+        empty = Path(self.temp.name) / "missing.json"
+
+        # Synced OK -> exit 0
+        sync_state.write_text(json.dumps({"status": "ok", "commit": head}), encoding="utf-8")
+        rc_ok = preflight.doctor_main([
+            "--repo", str(repo), "--plugin-mirror", str(mirror), "--sync-state", str(sync_state),
+            "--opencode-config", str(empty), "--opencode-log", str(empty), "--pi-settings", str(empty),
+        ])
+        self.assertEqual(rc_ok, 0)
+
+        # Drifted SHA -> exit 2
+        sync_state.write_text(json.dumps({"status": "ok", "commit": "0" * 40}), encoding="utf-8")
+        rc_drift = preflight.doctor_main([
+            "--repo", str(repo), "--plugin-mirror", str(mirror), "--sync-state", str(sync_state),
+            "--opencode-config", str(empty), "--opencode-log", str(empty), "--pi-settings", str(empty),
+        ])
+        self.assertEqual(rc_drift, 2)
+
+        # sync_status error -> exit 2
+        sync_state.write_text(json.dumps({"status": "error", "commit": {}}), encoding="utf-8")
+        rc_err = preflight.doctor_main([
+            "--repo", str(repo), "--plugin-mirror", str(mirror), "--sync-state", str(sync_state),
+            "--opencode-config", str(empty), "--opencode-log", str(empty), "--pi-settings", str(empty),
+        ])
+        self.assertEqual(rc_err, 2)
+
+        # Corrupt JSON -> exit 2
+        sync_state.write_text("{bad-json", encoding="utf-8")
+        rc_corrupt = preflight.doctor_main([
+            "--repo", str(repo), "--plugin-mirror", str(mirror), "--sync-state", str(sync_state),
+            "--opencode-config", str(empty), "--opencode-log", str(empty), "--pi-settings", str(empty),
+        ])
+        self.assertEqual(rc_corrupt, 2)
+
 
 if __name__ == "__main__":
     unittest.main()

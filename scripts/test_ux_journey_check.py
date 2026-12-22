@@ -344,6 +344,51 @@ class UxJourneyCheckTests(unittest.TestCase):
                 self.assertEqual(res.returncode, 1, f"expected FAIL for {bad_ref}: {res.stdout}")
                 self.assertIn("evidence_outside_root", res.stdout)
 
+    def test_command_test_execution_and_target_sha256(self) -> None:
+        import hashlib
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            code_file = root / "target.py"
+            code_file.write_text("def ok_check():\n    return True\n", encoding="utf-8")
+            sha = hashlib.sha256(code_file.read_bytes()).hexdigest()
+
+            data = _proven_manifest()
+            for stage in data["journey_stages"]:
+                stage["feedback_sla"]["source_evidence"] = {"file": "target.py", "contains": "def ok_check"}
+                if "selection_feel" in stage:
+                    stage["selection_feel"]["source_evidence"] = {"file": "target.py", "contains": "def ok_check"}
+            data["journey_stages"][0]["feedback_sla"]["source_evidence"] = {
+                "file": "target.py",
+                "contains": "def ok_check",
+                "target_sha256": sha,
+            }
+            data["journey_stages"][0]["proof_ref"] = {
+                "kind": "command_test",
+                "ref": "run real check",
+                "argv": ["{python}", "-B", "-c", "raise SystemExit(0)"],
+                "proven": True,
+            }
+            manifest_path = root / "manifest.json"
+            manifest_path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+            res_ok = _run("validate", str(manifest_path), "--root", str(root), "--json")
+            self.assertEqual(res_ok.returncode, 0, res_ok.stdout)
+            payload = json.loads(res_ok.stdout)
+            self.assertEqual(len(payload["trust_partition"]["proven"]), 5)
+
+            # Mutate file -> stale hash must fail
+            code_file.write_text("def ok_check():\n    return False\n", encoding="utf-8")
+            res_stale = _run("validate", str(manifest_path), "--root", str(root))
+            self.assertEqual(res_stale.returncode, 1)
+            self.assertIn("stale_evidence_hash", res_stale.stdout)
+
+            # Restore file, fail command_test argv
+            code_file.write_text("def ok_check():\n    return True\n", encoding="utf-8")
+            data["journey_stages"][0]["proof_ref"]["argv"] = ["{python}", "-B", "-c", "raise SystemExit(1)"]
+            manifest_path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+            res_fail = _run("validate", str(manifest_path), "--root", str(root))
+            self.assertEqual(res_fail.returncode, 1)
+            self.assertIn("proof_verification_failed", res_fail.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()

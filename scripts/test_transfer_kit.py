@@ -659,5 +659,81 @@ class ErrorScaffoldTests(unittest.TestCase):
             self.assertNotIn(structural_error, out)
 
 
+class TrustPartitionAndAntiVacuityTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.base = Path(self.temp.name)
+
+    def test_rule_id_paired_pass_vs_unpaired_fail(self):
+        root = self.base / "paired"
+        make_kit(root)
+        manifest_path = root / tk.MANIFEST_NAME
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        manifest["machine_gate"]["cases"][0]["rule_id"] = "core-rule"
+        manifest["machine_gate"]["cases"][1]["rule_id"] = "core-rule"
+        manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+        report = tk.validate_kit(manifest_path, root)
+        self.assertEqual(report["status"], "pass")
+        self.assertEqual(len(report["trust_partition"]["proven"]), 2)
+        self.assertEqual(len(report["trust_partition"]["tested"]), 0)
+
+        manifest["machine_gate"]["cases"][0]["rule_id"] = "other-rule"
+        manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+        bad_report = tk.validate_kit(manifest_path, root)
+        self.assertEqual(bad_report["status"], "fail")
+        self.assertTrue(any("without a paired positive case" in e for e in bad_report["errors"]))
+
+    def test_falsify_probes_pass_and_fail(self):
+        root = self.base / "probe"
+        make_kit(root)
+        manifest_path = root / tk.MANIFEST_NAME
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        manifest["machine_gate"]["falsify_probes"] = [
+            {"id": "broken-fails", "command": ["{python}", "-B", "-c", "raise SystemExit(1)"], "fixture": "fixtures/negative"}
+        ]
+        manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+        report = tk.validate_kit(manifest_path, root)
+        self.assertEqual(report["status"], "pass")
+        self.assertIn("falsify:broken-fails", report["trust_partition"]["proven"])
+
+        manifest["machine_gate"]["falsify_probes"] = [
+            {"id": "broken-passes", "command": ["{python}", "-B", "-c", "raise SystemExit(0)"], "fixture": "fixtures/negative"}
+        ]
+        manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+        bad_report = tk.validate_kit(manifest_path, root)
+        self.assertEqual(bad_report["status"], "fail")
+        self.assertTrue(any("falsify_probe broken-passes" in e for e in bad_report["errors"]))
+
+    def test_target_hashes_fresh_vs_stale(self):
+        root = self.base / "hashes"
+        make_kit(root)
+        target = root / "artifact.txt"
+        target.write_text("fresh", encoding="utf-8")
+        manifest_path = root / tk.MANIFEST_NAME
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        manifest["provenance"]["target_hashes"] = [
+            {"path": "artifact.txt", "sha256": hashlib.sha256(b"fresh").hexdigest()}
+        ]
+        manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+        self.assertEqual(tk.validate_kit(manifest_path, root)["status"], "pass")
+
+        target.write_text("mutated", encoding="utf-8")
+        stale_report = tk.validate_kit(manifest_path, root)
+        self.assertEqual(stale_report["status"], "fail")
+        self.assertTrue(any("stale artifact hash" in e for e in stale_report["errors"]))
+
+    def test_unreasoned_human_gate_rejected(self):
+        root = self.base / "hg"
+        make_kit(root)
+        manifest_path = root / tk.MANIFEST_NAME
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        manifest["human_gate"]["reason"] = "assume it is fine"
+        manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+        report = tk.validate_kit(manifest_path, root)
+        self.assertEqual(report["status"], "fail")
+        self.assertTrue(any("human_gate.reason" in e for e in report["errors"]))
+
+
 if __name__ == "__main__":
     unittest.main()

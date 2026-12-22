@@ -592,7 +592,7 @@ def _check_checkout_hygiene(repo: Path, *, fetch: bool = False) -> dict:
         git(repo, "fetch", "--no-tags", "--quiet", "origin", "refs/heads/main", timeout=15)
     head = git(repo, "rev-parse", "HEAD")
     behind_ahead = None
-    refs = git(repo, "show-ref", "refs/remotes/origin/main") if False else subprocess.run(
+    refs = subprocess.run(
         ["git", "-C", str(repo), "show-ref", "--verify", "--quiet", "refs/remotes/origin/main"],
         capture_output=True, check=False,
     )
@@ -726,7 +726,7 @@ def doctor_main(argv=None) -> int:
         and checkout_check.get("dirty_files", 0) == 0
         and mirror_check["last_sha"] != checkout_check["head"]
     ):
-        mirror_check["status"] = "warn"
+        mirror_check["status"] = "error"
         mirror_check["mirror_drift"] = True
 
     checks = {

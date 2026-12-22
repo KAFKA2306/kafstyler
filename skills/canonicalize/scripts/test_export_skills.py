@@ -56,6 +56,16 @@ class ExportSkillsTests(unittest.TestCase):
         self.assertEqual(exporter.main(["--output", str(out_allowed), "--allow-dirty"], root=self.root), 0)
         self.assertTrue(out_allowed.exists())
 
+    def test_export_blocked_when_cdd_check_fails(self):
+        preflight_src = Path(__file__).resolve().parents[2] / "autocatalyze" / "scripts" / "orca-preflight.py"
+        dest_dir = self.root / "skills" / "autocatalyze" / "scripts"
+        dest_dir.mkdir(parents=True, exist_ok=True)
+        (dest_dir / "orca-preflight.py").write_bytes(preflight_src.read_bytes())
+        (self.root / "bad.py").write_text("try:\n    pass\nexcept:\n    pass\n", encoding="utf-8")
+        out_blocked = self.base / "out-cdd-blocked"
+        self.assertEqual(exporter.main(["--output", str(out_blocked)], root=self.root), 2)
+        self.assertFalse(out_blocked.exists())
+
 
 if __name__ == "__main__":
     unittest.main()
