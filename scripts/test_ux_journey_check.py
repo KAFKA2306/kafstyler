@@ -8,11 +8,14 @@ import unittest
 SCRIPT = Path(__file__).resolve().parent / "ux_journey_check.py"
 
 
-def _run(*args: str) -> subprocess.CompletedProcess[str]:
+def _run(*args: str, env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
         [sys.executable, "-B", str(SCRIPT), *args],
         text=True,
+        encoding="utf-8",
+        errors="replace",
         capture_output=True,
+        env=env,
         check=False,
     )
 
@@ -24,6 +27,11 @@ def _proven_manifest() -> dict:
     for stage in data["journey_stages"]:
         stage["feedback_sla"]["measured_wait_sec"] = 0.2
         stage["proof_ref"] = {"kind": "command_test", "ref": "unittest", "proven": True}
+        if "selection_feel" in stage:
+            stage["selection_feel"]["source_evidence"] = {
+                "file": str(SCRIPT),
+                "contains": "def evaluate_manifest",
+            }
     for chk in data["validation_checks"]:
         chk["status"] = "verified"
         chk["evidence"] = "observed in live CLI run"
@@ -64,7 +72,8 @@ class UxJourneyCheckTests(unittest.TestCase):
         res = self._validate(data)
         self.assertEqual(res.returncode, 1)
         self.assertIn("missing_proof_ref", res.stdout)
-        self.assertIn("missing_measured_wait", res.stdout)
+        self.assertIn("unmeasured_wait", res.stdout)
+        self.assertIn("evidence_not_found_in_source", res.stdout)
         self.assertIn("unverified_real_use_check", res.stdout)
 
     def test_v3_feel_gates_fail_when_violated(self) -> None:
@@ -185,6 +194,86 @@ class UxJourneyCheckTests(unittest.TestCase):
                 path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
                 res = _run("validate", str(path), "--root", str(root))
                 self.assertEqual(res.returncode, 0, f"expected PASS for {good_ref}: {res.stdout}")
+
+    def test_cp932_em_dash_does_not_crash(self) -> None:
+        import os
+
+        env = os.environ.copy()
+        env["PYTHONIOENCODING"] = "cp932"
+        data = _proven_manifest()
+        data["domain"] = "KaihenFactory — 実務試用ドメイン"
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "manifest.json"
+            path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+            res_text = _run("validate", str(path), env=env)
+            self.assertEqual(res_text.returncode, 0, res_text.stderr)
+            self.assertNotIn("UnicodeEncodeError", res_text.stderr)
+            res_json = _run("validate", str(path), "--json", env=env)
+            self.assertEqual(res_json.returncode, 0, res_json.stderr)
+            parsed = json.loads(res_json.stdout)
+            self.assertEqual(parsed["status"], "PASS")
+            self.assertIn("—", parsed["domain"])
+
+    def test_null_measured_wait_returns_unmeasured_wait_exit_1(self) -> None:
+        data = _proven_manifest()
+        data["journey_stages"][0]["feedback_sla"]["measured_wait_sec"] = None
+        res = self._validate(data)
+        self.assertEqual(res.returncode, 1)
+        self.assertIn("unmeasured_wait", res.stdout)
+        self.assertIn("実測なし", res.stdout)
+
+    def test_job_elapsed_wait_scope(self) -> None:
+        # PASS: long elapsed time with progress_visible=True and valid source_evidence
+        data = _proven_manifest()
+        fs = data["journey_stages"][3]["feedback_sla"]
+        fs["wait_scope"] = "job_elapsed"
+        fs["measured_wait_sec"] = 6.47
+        fs["max_wait_sec"] = 2.0
+        fs["progress_visible"] = True
+        fs["progress_signal"] = "Uploading 3/5 files..."
+        fs["source_evidence"] = {"file": str(SCRIPT), "contains": "def _verify_source_evidence"}
+        res_ok = self._validate(data)
+        self.assertEqual(res_ok.returncode, 0, res_ok.stdout + res_ok.stderr)
+
+        # FAIL: progress_visible=False
+        data_no_prog = json.loads(json.dumps(data))
+        data_no_prog["journey_stages"][3]["feedback_sla"]["progress_visible"] = False
+        res_no_prog = self._validate(data_no_prog)
+        self.assertEqual(res_no_prog.returncode, 1)
+        self.assertIn("hidden_long_wait", res_no_prog.stdout)
+
+        # FAIL: missing source_evidence
+        data_no_ev = json.loads(json.dumps(data))
+        data_no_ev["journey_stages"][3]["feedback_sla"].pop("source_evidence", None)
+        res_no_ev = self._validate(data_no_ev)
+        self.assertEqual(res_no_ev.returncode, 1)
+        self.assertIn("self_declared_feel", res_no_ev.stdout)
+
+        # FAIL: mismatched source_evidence
+        data_bad_ev = json.loads(json.dumps(data))
+        data_bad_ev["journey_stages"][3]["feedback_sla"]["source_evidence"]["contains"] = "NONEXISTENT_MARKER_XYZ"
+        res_bad_ev = self._validate(data_bad_ev)
+        self.assertEqual(res_bad_ev.returncode, 1)
+        self.assertIn("evidence_not_found_in_source", res_bad_ev.stdout)
+
+    def test_inline_help_source_evidence_required(self) -> None:
+        # Missing source_evidence -> FAIL (self_declared_feel)
+        data = _proven_manifest()
+        data["journey_stages"][1]["selection_feel"].pop("source_evidence", None)
+        res_missing = self._validate(data)
+        self.assertEqual(res_missing.returncode, 1)
+        self.assertIn("self_declared_feel", res_missing.stdout)
+
+        # Contains not found in file -> FAIL (evidence_not_found_in_source)
+        data_bad = _proven_manifest()
+        data_bad["journey_stages"][1]["selection_feel"]["source_evidence"]["contains"] = "NOT_IN_THIS_FILE_987"
+        res_bad = self._validate(data_bad)
+        self.assertEqual(res_bad.returncode, 1)
+        self.assertIn("evidence_not_found_in_source", res_bad.stdout)
+
+        # Valid source_evidence -> PASS
+        res_ok = self._validate(_proven_manifest())
+        self.assertEqual(res_ok.returncode, 0, res_ok.stdout + res_ok.stderr)
 
 
 if __name__ == "__main__":

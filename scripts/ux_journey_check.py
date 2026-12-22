@@ -131,12 +131,22 @@ STAGE_OPTIONAL = (
 
 PROOF_REF_REQUIRED = ("kind", "ref", "proven")
 PROOF_KINDS = frozenset({"transfer_kit", "command_test"})
+WAIT_SCOPES = frozenset({"ui_ack", "job_elapsed"})
+SOURCE_EVIDENCE_REQUIRED = ("file", "contains")
 
 RECOVERY_REQUIRED = ("plain_message", "safe_next_step")
 RECOVERY_OPTIONAL = ("retry_action", "preserves_inputs", "reset_reason")
 FEEDBACK_SLA_REQUIRED = ("ack_signal", "max_wait_sec")
-FEEDBACK_SLA_OPTIONAL = ("measured_wait_sec", "progress_visible", "intentional_pause_reason")
+FEEDBACK_SLA_OPTIONAL = (
+    "measured_wait_sec",
+    "progress_visible",
+    "intentional_pause_reason",
+    "wait_scope",
+    "progress_signal",
+    "source_evidence",
+)
 SELECTION_FEEL_REQUIRED = ("inline_help_present", "primary_emphasis", "default_path_ready")
+SELECTION_FEEL_OPTIONAL = ("source_evidence",)
 CATALOG_DICT_REQUIRED = (
     "source",
     "distribution",
@@ -282,12 +292,28 @@ def _validate_structure(manifest: Any) -> tuple[list[str], dict[str, Any] | None
                         errors.append(f"{base}.feedback_sla.progress_visible: must be a boolean")
                     if "intentional_pause_reason" in fs and not isinstance(fs["intentional_pause_reason"], str):
                         errors.append(f"{base}.feedback_sla.intentional_pause_reason: must be a string")
+                    if "wait_scope" in fs and fs["wait_scope"] not in WAIT_SCOPES:
+                        errors.append(f"{base}.feedback_sla.wait_scope: must be one of {sorted(WAIT_SCOPES)}")
+                    if "progress_signal" in fs and not isinstance(fs["progress_signal"], str):
+                        errors.append(f"{base}.feedback_sla.progress_signal: must be a string")
+                    if "source_evidence" in fs:
+                        se = fs["source_evidence"]
+                        if _check_keys(se, f"{base}.feedback_sla.source_evidence", SOURCE_EVIDENCE_REQUIRED, (), errors):
+                            for key in SOURCE_EVIDENCE_REQUIRED:
+                                if not _nonempty_str(se.get(key)):
+                                    errors.append(f"{base}.feedback_sla.source_evidence.{key}: must be a non-empty string")
             if "selection_feel" in stage:
                 sf = stage["selection_feel"]
-                if _check_keys(sf, f"{base}.selection_feel", SELECTION_FEEL_REQUIRED, (), errors):
+                if _check_keys(sf, f"{base}.selection_feel", SELECTION_FEEL_REQUIRED, SELECTION_FEEL_OPTIONAL, errors):
                     for key in SELECTION_FEEL_REQUIRED:
                         if not isinstance(sf.get(key), bool):
                             errors.append(f"{base}.selection_feel.{key}: must be a boolean")
+                    if "source_evidence" in sf:
+                        se = sf["source_evidence"]
+                        if _check_keys(se, f"{base}.selection_feel.source_evidence", SOURCE_EVIDENCE_REQUIRED, (), errors):
+                            for key in SOURCE_EVIDENCE_REQUIRED:
+                                if not _nonempty_str(se.get(key)):
+                                    errors.append(f"{base}.selection_feel.source_evidence.{key}: must be a non-empty string")
             if "boundary_reason" in stage and stage["boundary_reason"] not in BOUNDARY_REASONS:
                 errors.append(f"{base}.boundary_reason: must be one of {sorted(BOUNDARY_REASONS)}")
             if "resume_stage" in stage and not _nonempty_str(stage["resume_stage"]):
@@ -383,6 +409,34 @@ def _resolve_proof_path(ref: str, root: Path) -> Path | None:
     except ValueError:
         return None
     return resolved
+
+
+def _verify_source_evidence(
+    evidence: dict[str, Any],
+    root: Path | None,
+    label: str,
+) -> str | None:
+    """Return an error string if source_evidence does not exist in source, else None."""
+    file_ref = evidence.get("file", "")
+    contains = evidence.get("contains", "")
+    if not _is_substantive_text(contains):
+        return f"evidence_not_found_in_source: {label} source_evidence.contains is placeholder or too short"
+    p = Path(file_ref)
+    if p.is_absolute():
+        resolved = p.resolve()
+    elif root is not None:
+        resolved = (root.resolve() / p).resolve()
+    else:
+        return f"evidence_not_found_in_source: {label} has no root to resolve '{file_ref}'"
+    if not resolved.is_file():
+        return f"evidence_not_found_in_source: {label} file '{file_ref}' not found or is a directory"
+    try:
+        text = resolved.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as exc:
+        return f"evidence_not_found_in_source: {label} could not read '{file_ref}' as UTF-8: {exc}"
+    if contains not in text:
+        return f"evidence_not_found_in_source: {label} '{contains}' not found in '{file_ref}'"
+    return None
 
 
 def evaluate_manifest(
@@ -508,10 +562,29 @@ def evaluate_manifest(
                         f"placeholder_pause_reason: stage '{sid}' intentional_pause_reason is placeholder/too short; state concrete safety reason [ref: yHZaki7FxjU]"
                     )
                 measured = fs.get("measured_wait_sec")
+                wait_scope = fs.get("wait_scope", "ui_ack")
+                if "progress_signal" in fs and not _is_substantive_text(fs.get("progress_signal")):
+                    failures.append(
+                        f"placeholder_progress_signal: stage '{sid}' feedback_sla.progress_signal is empty or placeholder"
+                    )
                 if measured is None:
                     failures.append(
-                        f"missing_measured_wait: stage '{sid}' feedback_sla.measured_wait_sec is missing; record measured seconds [ref: yu7BDkENnNM]"
+                        f"unmeasured_wait: stage '{sid}' 実測なし。仮の数値を入れず実測ログか UI 反応計測を追加すること [ref: yu7BDkENnNM]"
                     )
+                elif wait_scope == "job_elapsed":
+                    if fs.get("progress_visible") is not True:
+                        failures.append(
+                            f"hidden_long_wait: stage '{sid}' (job_elapsed) waits {measured}s without progress_visible=true; show honest loading state [ref: PbK_j-Ot4qc]"
+                        )
+                    fs_ev = fs.get("source_evidence")
+                    if fs_ev is None:
+                        failures.append(
+                            f"self_declared_feel: stage '{sid}' feedback_sla (job_elapsed) requires source_evidence"
+                        )
+                    else:
+                        ev_err = _verify_source_evidence(fs_ev, root, f"stage '{sid}' feedback_sla")
+                        if ev_err:
+                            failures.append(ev_err)
                 else:
                     if measured > fs["max_wait_sec"] and not has_valid_pause:
                         failures.append(
@@ -521,6 +594,11 @@ def evaluate_manifest(
                         failures.append(
                             f"hidden_long_wait: stage '{sid}' waits {measured}s without progress_visible=true; show honest loading state [ref: PbK_j-Ot4qc]"
                         )
+                    fs_ev = fs.get("source_evidence")
+                    if fs_ev is not None:
+                        ev_err = _verify_source_evidence(fs_ev, root, f"stage '{sid}' feedback_sla")
+                        if ev_err:
+                            failures.append(ev_err)
             if stage.get("options_present") is True:
                 sf = stage.get("selection_feel")
                 if sf is None:
@@ -532,6 +610,16 @@ def evaluate_manifest(
                         failures.append(
                             f"missing_inline_help: stage '{sid}' lacks 1-line plain help for options; set inline_help_present=true [ref: hICO4_Fp718]"
                         )
+                    else:
+                        sf_ev = sf.get("source_evidence")
+                        if sf_ev is None:
+                            failures.append(
+                                f"self_declared_feel: stage '{sid}' selection_feel.inline_help_present=true requires source_evidence"
+                            )
+                        else:
+                            ev_err = _verify_source_evidence(sf_ev, root, f"stage '{sid}' selection_feel")
+                            if ev_err:
+                                failures.append(ev_err)
                     if sf.get("primary_emphasis") is not True:
                         failures.append(
                             f"missing_primary_emphasis: stage '{sid}' lacks visual emphasis on primary action; set primary_emphasis=true [ref: An29jZOqyGY]"
@@ -764,6 +852,10 @@ def scaffold_template() -> dict[str, Any]:
                     "inline_help_present": True,
                     "primary_emphasis": True,
                     "default_path_ready": True,
+                    "source_evidence": {
+                        "file": "TODO_source_file.py",
+                        "contains": "TODO_inline_help_marker",
+                    },
                 },
                 "options_present": True,
                 "option_dimensions": ["compatibility_or_state", "cost", "consequence"],
@@ -891,6 +983,10 @@ def _print_report(report: dict[str, Any]) -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8", errors="backslashreplace")
+    if hasattr(sys.stderr, "reconfigure"):
+        sys.stderr.reconfigure(encoding="utf-8", errors="backslashreplace")
     parser = argparse.ArgumentParser(
         description="Customer journey, user story, placement, delegation & zero-hassle UX checker (0-token, stdlib only)."
     )
