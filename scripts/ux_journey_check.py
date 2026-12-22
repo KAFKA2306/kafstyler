@@ -589,14 +589,20 @@ def evaluate_manifest(
                         declared_only_stages.append(sid)
                         failures.append(f"unproven_stage: stage '{sid}' proof_ref.proven is false")
             else:
-                if not _is_substantive_text(ref):
+                stripped_ref = ref.strip() if isinstance(ref, str) else ""
+                if not _is_substantive_text(stripped_ref):
                     failures.append(
                         f"placeholder_proof_ref: stage '{sid}' proof_ref.ref '{ref}' is placeholder or too short"
                     )
                     declared_only_stages.append(sid)
-                elif PATH_LIKE_RE.search(ref):
-                    resolved = _resolve_proof_path(ref, root) if root is not None else None
-                    if resolved is None or not resolved.is_file():
+                elif not any(ch.isspace() for ch in stripped_ref):
+                    resolved = _resolve_proof_path(stripped_ref, root) if root is not None else None
+                    if resolved is not None and resolved.is_dir():
+                        failures.append(
+                            f"directory_proof_ref: stage '{sid}' command_test path '{ref}' is a directory, not a file"
+                        )
+                        declared_only_stages.append(sid)
+                    elif PATH_LIKE_RE.search(stripped_ref) and (resolved is None or not resolved.is_file()):
                         failures.append(
                             f"missing_proof_file: stage '{sid}' command_test path '{ref}' does not exist"
                         )

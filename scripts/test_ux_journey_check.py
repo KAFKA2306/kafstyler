@@ -164,6 +164,28 @@ class UxJourneyCheckTests(unittest.TestCase):
         self.assertIn("missing_proof_file", res.stdout)
         self.assertIn("unbacked_verified_claim", res.stdout)
 
+    def test_proof_ref_directory_and_command_string_edge_cases(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "scripts").mkdir()
+            (root / "ok_proof.py").write_text("# proof\n", encoding="utf-8")
+
+            for bad_ref in ("scripts", "scripts/", "nonexistent/path.py"):
+                data = _proven_manifest()
+                data["journey_stages"][0]["proof_ref"]["ref"] = bad_ref
+                path = root / "manifest.json"
+                path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+                res = _run("validate", str(path), "--root", str(root))
+                self.assertEqual(res.returncode, 1, f"expected FAIL for {bad_ref}: {res.stdout}")
+
+            for good_ref in ("uv run pytest tests/", "ok_proof.py"):
+                data = _proven_manifest()
+                data["journey_stages"][0]["proof_ref"]["ref"] = good_ref
+                path = root / "manifest.json"
+                path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+                res = _run("validate", str(path), "--root", str(root))
+                self.assertEqual(res.returncode, 0, f"expected PASS for {good_ref}: {res.stdout}")
+
 
 if __name__ == "__main__":
     unittest.main()
