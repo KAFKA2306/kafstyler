@@ -701,6 +701,18 @@ def evaluate_manifest(
                 has_retry = _is_substantive_text(rec.get("retry_action"))
                 has_wait = _is_substantive_text(rec.get("wait_condition"))
                 has_next_check = _is_substantive_text(rec.get("next_check"))
+                if "retry_action" in rec and not has_retry:
+                    failures.append(
+                        f"placeholder_retry_action: stage '{sid}' failure_recovery.retry_action is empty or placeholder"
+                    )
+                if "wait_condition" in rec and not has_wait:
+                    failures.append(
+                        f"placeholder_wait_condition: stage '{sid}' failure_recovery.wait_condition is empty or placeholder"
+                    )
+                if "next_check" in rec and not has_next_check:
+                    failures.append(
+                        f"placeholder_next_check: stage '{sid}' failure_recovery.next_check is empty or placeholder"
+                    )
                 if not has_retry and not (has_wait and has_next_check):
                     if has_wait and not has_next_check:
                         failures.append(

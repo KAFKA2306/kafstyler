@@ -421,6 +421,22 @@ class UxJourneyCheckTests(unittest.TestCase):
             res_bad = self._validate(data_bad)
             self.assertEqual(res_bad.returncode, 1, f"expected FAIL for {bad!r}: {res_bad.stdout}")
             self.assertIn("missing_retry_action", res_bad.stdout)
+            self.assertIn("placeholder_wait_condition", res_bad.stdout)
+
+        # FAIL: explicit retry_action="TODO" alongside valid wait_condition+next_check
+        data_bad_retry = json.loads(json.dumps(data))
+        data_bad_retry["journey_stages"][3]["failure_recovery"]["retry_action"] = "TODO"
+        res_bad_retry = self._validate(data_bad_retry)
+        self.assertEqual(res_bad_retry.returncode, 1, res_bad_retry.stdout)
+        self.assertIn("placeholder_retry_action", res_bad_retry.stdout)
+
+        # FAIL: explicit wait_condition="TODO" or next_check="TODO" alongside valid retry_action
+        for field, err_code in (("wait_condition", "placeholder_wait_condition"), ("next_check", "placeholder_next_check")):
+            data_mixed = _proven_manifest()
+            data_mixed["journey_stages"][3]["failure_recovery"][field] = "TODO"
+            res_mixed = self._validate(data_mixed)
+            self.assertEqual(res_mixed.returncode, 1, f"expected FAIL for {field}=TODO: {res_mixed.stdout}")
+            self.assertIn(err_code, res_mixed.stdout)
 
     def test_report_status_wait_scope(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
