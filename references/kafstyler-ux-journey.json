@@ -48,8 +48,8 @@
       },
       "proof_ref": {
         "kind": "command_test",
-        "ref": "check AGENTS.md and COMMANDS.md exist",
-        "argv": ["{python}", "-B", "-c", "from pathlib import Path; assert Path('AGENTS.md').is_file() and Path('COMMANDS.md').is_file()"],
+        "ref": "verify AGENTS.md and COMMANDS.md relative links resolve and export succeeds",
+        "argv": ["{python}", "-B", "-m", "unittest", "discover", "-s", "skills/canonicalize/scripts", "-p", "test_export_skills.py", "-k", "test_entry_index_links_resolve_and_no_broken_links"],
         "proven": true
       }
     },
@@ -91,8 +91,8 @@
       },
       "proof_ref": {
         "kind": "command_test",
-        "ref": "verify all 8 canonical SKILL.md files exist",
-        "argv": ["{python}", "-B", "-c", "from pathlib import Path; assert len(list(Path('skills').glob('*/SKILL.md'))) == 8"],
+        "ref": "verify 8 canonical skills YAML frontmatter triggers and zero legacy leaks",
+        "argv": ["{python}", "-B", "-m", "unittest", "discover", "-s", "skills/canonicalize/scripts", "-p", "test_export_skills.py", "-k", "test_eight_canonical_skills_frontmatter_and_no_legacy_leaks"],
         "proven": true
       }
     },
@@ -128,8 +128,8 @@
       },
       "proof_ref": {
         "kind": "command_test",
-        "ref": "verify classify-error escalates true_human_gate",
-        "argv": ["{python}", "-B", "skills/autocatalyze/scripts/orca-preflight.py", "classify-error", "true_human_gate"],
+        "ref": "run cdd-check and doctor mirror drift boundary tests",
+        "argv": ["{python}", "-B", "-m", "unittest", "discover", "-s", "skills/autocatalyze/scripts", "-p", "test_orca_preflight.py", "-k", "test_doctor_plugin_mirror_states"],
         "proven": true
       }
     },
@@ -162,8 +162,8 @@
       },
       "proof_ref": {
         "kind": "command_test",
-        "ref": "run cdd-check --core",
-        "argv": ["{python}", "-B", "skills/autocatalyze/scripts/orca-preflight.py", "cdd-check", "--core"],
+        "ref": "run transfer_kit rule_id pairing and falsify_probes tests",
+        "argv": ["{python}", "-B", "-m", "unittest", "discover", "-s", "scripts", "-p", "test_transfer_kit.py", "-k", "TrustPartitionAndAntiVacuityTests"],
         "proven": true
       }
     },
@@ -190,8 +190,8 @@
       },
       "proof_ref": {
         "kind": "command_test",
-        "ref": "verify transfer_kit trust_partition symbol present",
-        "argv": ["{python}", "-B", "-c", "import sys; sys.path.insert(0, 'scripts'); import transfer_kit as tk; assert hasattr(tk, '_build_trust_partition')"],
+        "ref": "run ux_journey_check command_test execution and target_sha256 test",
+        "argv": ["{python}", "-B", "-m", "unittest", "discover", "-s", "scripts", "-p", "test_ux_journey_check.py", "-k", "test_command_test_execution_and_target_sha256"],
         "proven": true
       }
     }
@@ -220,8 +220,8 @@
     }
   ],
   "validation_checks": [
-    {"id": "happy_path", "status": "verified", "evidence": "Executed command_test proofs and cdd-check --core exit 0 via mise run check"},
-    {"id": "first_timer_clarity", "status": "verified", "evidence": "Single COMMANDS.md table maps each goal to one mise task (mise run check)"},
-    {"id": "failure_recovery", "status": "verified", "evidence": "classify-error true_human_gate escalates exit 2; legacy v2 and unexecuted proofs fail exit 1"}
+    {"id": "happy_path", "status": "verified", "evidence": "unittest discover -s scripts -p test_transfer_kit.py -k TrustPartitionAndAntiVacuityTests and ux_journey_check v3 self-audit pass exit 0"},
+    {"id": "first_timer_clarity", "status": "verified", "evidence": "test_cold_start_clarity_from_exported_index exports skills to isolated temp dir and verifies entry command discovery + non-zero diagnostic; human_owner_eyeball_clarity remains in trusted boundary"},
+    {"id": "failure_recovery", "status": "verified", "evidence": "test_doctor_plugin_mirror_states and test_command_test_execution_and_target_sha256 prove failure exits non-zero with plain diagnostic and recovers cleanly"}
   ]
 }

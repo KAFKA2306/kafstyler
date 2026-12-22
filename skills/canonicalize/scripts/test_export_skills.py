@@ -66,6 +66,59 @@ class ExportSkillsTests(unittest.TestCase):
         self.assertEqual(exporter.main(["--output", str(out_blocked)], root=self.root), 2)
         self.assertFalse(out_blocked.exists())
 
+    def test_entry_index_links_resolve_and_no_broken_links(self):
+        import re
+        repo_root = Path(__file__).resolve().parents[3]
+        link_re = re.compile(r"\]\(([^)#\s]+)(?:#[^)\s]*)?\)")
+        for doc_name in ("AGENTS.md", "COMMANDS.md"):
+            doc = repo_root / doc_name
+            text = doc.read_text(encoding="utf-8")
+            broken = []
+            for target in link_re.findall(text):
+                if target.startswith(("http://", "https://", "mailto:")):
+                    continue
+                if not (doc.parent / target).exists():
+                    broken.append(f"{doc_name} -> {target}")
+            self.assertEqual(broken, [], f"broken relative links: {broken}")
+
+    def test_eight_canonical_skills_frontmatter_and_no_legacy_leaks(self):
+        repo_root = Path(__file__).resolve().parents[3]
+        expected = {
+            "autocatalyze", "reconceptualize", "experientialize", "canonicalize",
+            "adjudicate", "disprove", "didactization", "decommission",
+        }
+        skills_dir = repo_root / "skills"
+        actual = {p.parent.name for p in skills_dir.glob("*/SKILL.md")}
+        self.assertEqual(actual, expected)
+        self.assertFalse((skills_dir / "charter").exists())
+        self.assertFalse((skills_dir / "deliver").exists())
+        for name in sorted(expected):
+            text = (skills_dir / name / "SKILL.md").read_text(encoding="utf-8")
+            self.assertTrue(text.startswith("---\n"), f"{name}/SKILL.md missing YAML frontmatter")
+            fm = text.split("---", 2)[1]
+            self.assertIn(f"name: {name}", fm)
+            self.assertIn("description:", fm)
+
+    def test_cold_start_clarity_from_exported_index(self):
+        repo_root = Path(__file__).resolve().parents[3]
+        out = self.base / "cold-start-export"
+        rc = exporter.main(["--output", str(out), "--include-common-docs", "--allow-dirty"], root=repo_root)
+        self.assertEqual(rc, 0)
+        commands_md = (
+            out / "agents" / "skills" / "autocatalyze" / "references" / "kafstyler" / "COMMANDS.md"
+        ).read_text(encoding="utf-8")
+        self.assertIn("mise run check", commands_md)
+        self.assertIn("mise run cdd-check", commands_md)
+        ux_script = repo_root / "scripts" / "ux_journey_check.py"
+        bad_manifest = self.base / "bad-v2.json"
+        bad_manifest.write_text('{"schema":"kafstyler-ux-journey/v2"}', encoding="utf-8")
+        proc = subprocess.run(
+            ["uv", "run", "--no-project", "--python", "3.12", "python", "-B", str(ux_script), "validate", str(bad_manifest)],
+            capture_output=True, text=True, check=False,
+        )
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertTrue(proc.stderr.strip() or proc.stdout.strip())
+
 
 if __name__ == "__main__":
     unittest.main()
