@@ -700,6 +700,118 @@ def _check_plugin_mirror(mirror_dir: Path, sync_state: Path | None) -> dict:
     return result
 
 
+def _orca_json(*args: str) -> dict:
+    """Run a read-only Orca CLI query and return its result, failing loudly."""
+    executable = shutil.which("orca")
+    if not executable:
+        raise RuntimeError("orca CLI not found on PATH")
+    done = subprocess.run(
+        [executable, *args, "--json"], capture_output=True, encoding="utf-8", timeout=60, check=False,
+    )
+    if done.returncode != 0:
+        raise RuntimeError(f"orca {' '.join(args)} failed (exit {done.returncode}): {done.stdout[:300]}{done.stderr[:300]}")
+    return json.loads(done.stdout)["result"]
+
+
+def _load_delivery_records(path: Path | None, *, with_items: bool) -> dict:
+    """Return real automation runs (and Items) from a snapshot file or the live Orca CLI."""
+    if path is not None:
+        return json.loads(path.read_text(encoding="utf-8"))
+    records = {
+        "automations": _orca_json("automations", "list")["automations"],
+        "runs": _orca_json("automations", "runs")["runs"],
+        "items": [],
+        "unreadable_bots": [],
+    }
+    if with_items:
+        for bot in _orca_json("bot", "list")["bots"]:
+            cursor = None
+            while True:
+                try:
+                    page = _orca_json(
+                        "bot", "item", "list", "--bot", bot["name"], "--all", "--limit", "100",
+                        *(["--cursor", cursor] if cursor else []),
+                    )
+                except RuntimeError as error:
+                    records["unreadable_bots"].append({"name": bot["name"], "error": " ".join(str(error).split())[:200]})
+                    break
+                records["items"] += page["items"]
+                cursor = page.get("nextCursor")
+                if not cursor:
+                    break
+    return records
+
+
+def _delivered(run: dict) -> bool:
+    # A run can be "completed" while its result was never posted; that is not delivery.
+    return run["status"] == "completed" and not run.get("error")
+
+
+def summarize_delivery(records: dict, *, since_ms: float = 0) -> dict:
+    """Count what reached the requester; a finished worker alone is not counted as value."""
+    settled = sorted(
+        (r for r in records["runs"] if r["status"] not in ("skipped_precheck", "dispatched")),
+        key=lambda r: r["createdAt"],
+    )
+    window = [r for r in settled if r["createdAt"] >= since_ms]
+    failures: dict[str, int] = {}
+    for run in window:
+        if not _delivered(run):
+            reason = re.sub(r"\d+", "N", str(run.get("error") or run["status"]))[:100]
+            failures[reason] = failures.get(reason, 0) + 1
+    stuck = []
+    for automation in records["automations"]:
+        if not automation.get("enabled"):
+            continue
+        streak = 0
+        for run in reversed([r for r in settled if r["automationId"] == automation["id"]]):
+            if _delivered(run):
+                break
+            streak += 1
+        if streak >= 2:
+            stuck.append({"id": automation["id"], "name": automation["name"], "failed_in_a_row": streak})
+    delivered = sum(_delivered(r) for r in window)
+    done = [i for i in records.get("items", []) if i["status"] == "done" and (i.get("closedAt") or 0) >= since_ms]
+    # A dispatch link only says a worker ran, so it is not evidence.
+    evidenced = sum(
+        bool(i.get("closeNote")) or any(link.get("kind") != "dispatch" for link in i.get("links") or [])
+        for i in done
+    )
+    return {
+        "runs": {
+            "attempted": len(window),
+            "delivered": delivered,
+            "delivery_rate": round(delivered / len(window), 3) if window else None,
+            "failures": dict(sorted(failures.items(), key=lambda kv: -kv[1])),
+        },
+        "items": {"done": len(done), "done_with_evidence": evidenced, "done_without_evidence": len(done) - evidenced},
+        "unreadable_bots": records.get("unreadable_bots", []),
+        "stuck_automations": sorted(stuck, key=lambda s: -s["failed_in_a_row"]),
+    }
+
+
+def _check_delivery(path: Path | None) -> dict:
+    try:
+        summary = summarize_delivery(_load_delivery_records(path, with_items=False))
+    except (OSError, RuntimeError, KeyError, ValueError, subprocess.TimeoutExpired) as error:
+        return {"status": "warn", "measured": False, "error": f"{type(error).__name__}: {error}"}
+    stuck = summary["stuck_automations"]
+    return {"status": "warn" if stuck else "ok", "measured": True, "stuck_automations": stuck}
+
+
+def outcomes_main(argv=None) -> int:
+    parser = argparse.ArgumentParser(
+        description="Measure delivered results from real Orca records. Exit 0 ok, 1 stuck automations, 2 unmeasured."
+    )
+    parser.add_argument("--days", type=float, default=30)
+    parser.add_argument("--records", type=Path, help="JSON snapshot {automations, runs, items} instead of the live CLI")
+    args = parser.parse_args(argv)
+    since_ms = (time.time() - args.days * 86400) * 1000
+    summary = summarize_delivery(_load_delivery_records(args.records, with_items=True), since_ms=since_ms)
+    print(json.dumps({"days": args.days, **summary}, ensure_ascii=False))
+    return 1 if summary["stuck_automations"] else 0
+
+
 def doctor_main(argv=None) -> int:
     start = time.monotonic()
     parser = argparse.ArgumentParser(description="0-token Kafstyler and agent-runtime hygiene check.")
@@ -710,6 +822,7 @@ def doctor_main(argv=None) -> int:
     parser.add_argument("--plugin-mirror", type=Path, default=Path.home() / ".gemini" / "config" / "plugins" / "kafstyler")
     parser.add_argument("--sync-state", type=Path, default=Path.home() / ".codex" / "skills" / "kafstyler" / "sync-state.json")
     parser.add_argument("--since-hours", type=int, default=24)
+    parser.add_argument("--delivery-records", type=Path, help="JSON snapshot instead of the live Orca CLI")
     parser.add_argument("--acknowledged-before", help="ISO-8601 watermark; log errors <= this timestamp are reported under acknowledged_errors instead of blocking")
     parser.add_argument("--fetch", action="store_true")
     parser.add_argument("--strict", action="store_true", help="Treat dirty upstream checkout as blocking error (exit 2)")
@@ -763,6 +876,7 @@ def doctor_main(argv=None) -> int:
         "opencode_log": log_check,
         "pi_settings": pi_settings_check,
         "plugin_mirror": mirror_check,
+        "delivery": _check_delivery(args.delivery_records),
     }
     recovery_hints = []
     if runtime_check["python_is_windows_stub"]:
@@ -1085,6 +1199,8 @@ if __name__ == "__main__":
         sys.exit(gate_main(sys.argv[2:]))
     if command == ["doctor"]:
         sys.exit(doctor_main(sys.argv[2:]))
+    if command == ["outcomes"]:
+        sys.exit(outcomes_main(sys.argv[2:]))
     if command == ["classify-error"]:
         sys.exit(classify_error_main(sys.argv[2:]))
     if command == ["consolidate-precheck"]:

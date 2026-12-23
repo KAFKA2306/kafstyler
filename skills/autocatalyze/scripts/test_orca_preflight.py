@@ -106,6 +106,8 @@ class DoctorAndRecoveryTests(RepoCase):
         self.assertEqual(unknown["action"], "inspect redacted error signal before acting")
 
     def test_doctor_lints_config_without_printing_secrets(self):
+        records = Path(self.temp.name) / "records.json"
+        records.write_text(json.dumps({"automations": [], "runs": []}), encoding="utf-8")
         cfg = self.repo / "opencode.json"
         sync_state = self.repo / "sync-state.json"
         sync_state.write_text(json.dumps({"status": "ok", "commit": "abc123def456"}), encoding="utf-8")
@@ -131,6 +133,7 @@ class DoctorAndRecoveryTests(RepoCase):
                 "--pi-settings", str(pi_settings),
                 "--plugin-mirror", str(self.repo / "no-mirror"),
                 "--sync-state", str(sync_state),
+                "--delivery-records", str(records),
             ])
         self.assertEqual(rc, 2)
         text = out.getvalue()
@@ -151,6 +154,7 @@ class DoctorAndRecoveryTests(RepoCase):
                 "--pi-settings", str(pi_settings),
                 "--plugin-mirror", str(self.repo / "no-mirror"),
                 "--sync-state", str(self.repo / "no-state.json"),
+                "--delivery-records", str(records),
                 "--acknowledged-before", "2099-01-01T00:00:01Z",
             ])
         self.assertNotEqual(rc_ack, 2)
@@ -345,12 +349,15 @@ class DoctorAndRecoveryTests(RepoCase):
         mirror.mkdir()
         sync_state = Path(self.temp.name) / "sync-state.json"
         empty = Path(self.temp.name) / "missing.json"
+        records = Path(self.temp.name) / "records.json"
+        records.write_text(json.dumps({"automations": [], "runs": []}), encoding="utf-8")
 
         # Synced OK -> exit 0
         sync_state.write_text(json.dumps({"status": "ok", "commit": head}), encoding="utf-8")
         rc_ok = preflight.doctor_main([
             "--repo", str(repo), "--plugin-mirror", str(mirror), "--sync-state", str(sync_state),
             "--opencode-config", str(empty), "--opencode-log", str(empty), "--pi-settings", str(empty),
+            "--delivery-records", str(records),
         ])
         self.assertEqual(rc_ok, 0)
 
@@ -359,6 +366,7 @@ class DoctorAndRecoveryTests(RepoCase):
         rc_drift = preflight.doctor_main([
             "--repo", str(repo), "--plugin-mirror", str(mirror), "--sync-state", str(sync_state),
             "--opencode-config", str(empty), "--opencode-log", str(empty), "--pi-settings", str(empty),
+            "--delivery-records", str(records),
         ])
         self.assertEqual(rc_drift, 2)
 
@@ -367,6 +375,7 @@ class DoctorAndRecoveryTests(RepoCase):
         rc_err = preflight.doctor_main([
             "--repo", str(repo), "--plugin-mirror", str(mirror), "--sync-state", str(sync_state),
             "--opencode-config", str(empty), "--opencode-log", str(empty), "--pi-settings", str(empty),
+            "--delivery-records", str(records),
         ])
         self.assertEqual(rc_err, 2)
 
@@ -375,8 +384,42 @@ class DoctorAndRecoveryTests(RepoCase):
         rc_corrupt = preflight.doctor_main([
             "--repo", str(repo), "--plugin-mirror", str(mirror), "--sync-state", str(sync_state),
             "--opencode-config", str(empty), "--opencode-log", str(empty), "--pi-settings", str(empty),
+            "--delivery-records", str(records),
         ])
         self.assertEqual(rc_corrupt, 2)
+
+    def test_delivery_is_not_green_when_stuck_or_unmeasured(self):
+        def run(number, status, error=None):
+            return {"automationId": "a", "createdAt": number, "status": status, "error": error}
+
+        records = {
+            "automations": [{"id": "a", "name": "daily", "enabled": True}],
+            "runs": [
+                run(1, "completed"),
+                run(2, "completed", "answered together, result not posted"),
+                run(3, "dispatch_failed", "503 queue_full"),
+                run(4, "skipped_precheck", "Precheck exited with code 1."),
+                run(5, "dispatched"),
+            ],
+            "items": [
+                {"status": "done", "closedAt": 1, "closeNote": None, "links": [{"kind": "dispatch"}]},
+                {"status": "done", "closedAt": 1, "closeNote": "pushed", "links": []},
+            ],
+        }
+        summary = preflight.summarize_delivery(records)
+        self.assertEqual((summary["runs"]["attempted"], summary["runs"]["delivered"]), (3, 1))
+        self.assertEqual(summary["stuck_automations"][0]["failed_in_a_row"], 2)
+        self.assertEqual(summary["items"]["done_without_evidence"], 1)
+
+        path = Path(self.temp.name) / "records.json"
+        path.write_text(json.dumps(records), encoding="utf-8")
+        self.assertEqual(preflight._check_delivery(path)["status"], "warn")
+        missing = preflight._check_delivery(Path(self.temp.name) / "absent.json")
+        self.assertEqual((missing["status"], missing["measured"]), ("warn", False))
+
+        records["runs"].append(run(6, "completed"))
+        path.write_text(json.dumps(records), encoding="utf-8")
+        self.assertEqual(preflight._check_delivery(path)["status"], "ok")
 
     def test_find_windows_python_shadow(self):
         import os

@@ -695,22 +695,6 @@ def quota_readings(path: Path) -> tuple[dict, dict]:
     return dict(sorted(daily.items())), {"available": True, "points": points_count, "metric": "quota percentage, not token count"}
 
 
-def bot_work(path: Path) -> tuple[dict, dict]:
-    if not path.is_file():
-        return {}, {"available": False, "rows": 0, "tokens": "missing"}
-    result = defaultdict(lambda: {"work_items": 0, "by_bot_id": {}, "tokens": "missing"})
-    connection = sqlite3.connect(f"file:{path.resolve().as_posix()}?mode=ro", uri=True)
-    try:
-        rows = connection.execute("SELECT bot_id, created_at FROM bot_work").fetchall()
-    finally:
-        connection.close()
-    for bot_id, created_at in rows:
-        day = datetime.fromtimestamp(created_at / 1000, timezone.utc).astimezone(JST).date().isoformat()
-        result[day]["work_items"] += 1
-        result[day]["by_bot_id"][bot_id] = result[day]["by_bot_id"].get(bot_id, 0) + 1
-    return dict(sorted(result.items())), {"available": True, "rows": len(rows), "tokens": "missing from schema"}
-
-
 def _span_hours_from_ms(first_ms: float | None, last_ms: float | None) -> float:
     if first_ms is None or last_ms is None or last_ms <= first_ms:
         return 0.0
@@ -1161,7 +1145,6 @@ def collect_pareto_metrics(
 def aggregate(
     codex_paths: list[Path],
     orca_path: Path,
-    bot_db: Path,
     quota_path: Path | None = None,
     claude_paths: list[Path] | None = None,
     opencode_db: Path | None = None,
@@ -1174,7 +1157,6 @@ def aggregate(
     codex, codex_missing = codex_usage(codex_paths)
     claude, claude_check = claude_usage(claude_paths or [])
     orca, orca_check = orca_usage(orca_path)
-    bots, bot_check = bot_work(bot_db)
     quota, quota_check = quota_readings(quota_path) if quota_path else ({}, {"available": False, "points": 0})
     oc_daily, oc_meta, oc_check = opencode_db_usage(opencode_db) if opencode_db else ({}, {}, {"available": False})
     oc_log = opencode_log_errors(opencode_log) if opencode_log else {"available": False, "total": 0, "buckets": {}}
@@ -1189,11 +1171,11 @@ def aggregate(
     )
     pi_public = {k: v for k, v in pi.items() if k != "sessions"}
     codex_check_public = {k: v for k, v in codex_missing.items() if k != "sessions"}
-    days = sorted(set(codex) | set(claude) | set(orca) | set(bots) | set(quota) | set(oc_daily) | set(pi_daily))
+    days = sorted(set(codex) | set(claude) | set(orca) | set(quota) | set(oc_daily) | set(pi_daily))
     return {
         "timezone": "Asia/Tokyo",
-        "method": "Codex token_count uses final cumulative usage once per session ID; Claude totals sum input, cache-read, cache-create, and output fields per unique message ID; OpenCode DB aggregates per-message tokens by JST message timestamp with cache_hit_ratio = cache_read / (input + cache_read); Pi Agent aggregates per-message JSONL tokens by JST timestamp; Orca aggregates have no run ID and are summed by row; bot-work rows contain no token usage.",
-        "unavailable_metrics": ["communication bytes", "per-bot token usage from bot-work", "token usage for providers absent from Codex, Claude, OpenCode DB, Pi Agent, and Orca usage sources"],
+        "method": "Codex token_count uses final cumulative usage once per session ID; Claude totals sum input, cache-read, cache-create, and output fields per unique message ID; OpenCode DB aggregates per-message tokens by JST message timestamp with cache_hit_ratio = cache_read / (input + cache_read); Pi Agent aggregates per-message JSONL tokens by JST timestamp; Orca aggregates have no run ID and are summed by row.",
+        "unavailable_metrics": ["communication bytes", "token usage for providers absent from Codex, Claude, OpenCode DB, Pi Agent, and Orca usage sources"],
         "daily": {
             day: {
                 "codex": codex.get(day, {"runs": 0, "tokens": "missing"}),
@@ -1201,7 +1183,6 @@ def aggregate(
                 "opencode_db": oc_daily.get(day, {"messages": 0, "tokens": "missing"}),
                 "pi": pi_daily.get(day, {"messages": 0, "tokens": "missing"}),
                 "orca": orca.get(day, {"rows": 0, "tokens": "missing"}),
-                "bot_work": bots.get(day, {"work_items": 0, "tokens": "missing"}),
                 "quota_readings": quota.get(day, {}),
             }
             for day in days
@@ -1217,7 +1198,6 @@ def aggregate(
             "claude": claude_check,
             "opencode_db": oc_check,
             "orca_total_formula": orca_check,
-            "bot_work": bot_check,
             "quota_readings": quota_check,
         },
     }
@@ -1304,9 +1284,6 @@ def compact_report(report: dict) -> dict:
                     "opencode_db_total_tokens": oc_day["total_tokens"],
                     "delta_tokens": delta,
                 })
-        bot = sources["bot_work"]
-        if bot.get("tokens") == "missing":
-            missing.append("bot-work token usage")
         quota = sources.get("quota_readings", {})
         if not quota:
             missing.append("provider quota percentage observations")
@@ -1324,7 +1301,6 @@ def compact_report(report: dict) -> dict:
             "opencode_db": oc_day,
             "pi": sources.get("pi", {"messages": 0, "tokens": "missing"}),
             "orca": {key: orca[key] for key in ("rows", "events", *METRICS, "missing_metrics", "estimated_cost_usd", "providers") if key in orca},
-            "bot_work": {"work_items": bot.get("work_items", 0), "by_bot_id": bot.get("by_bot_id", {})},
             "quota_readings": quota,
             "missing": missing,
             "anomalies": anomalies,
@@ -1484,7 +1460,6 @@ def main(argv=None) -> int:
     parser.add_argument("--wsl-root", type=Path, help="Optional WSL home root to probe for Codex/Claude sessions (never probed by default)")
     parser.add_argument("--orca-usage", type=Path, default=Path(os.environ.get("APPDATA", "~")) / "orca" / "orca-opencode-usage.json")
     parser.add_argument("--quota-readings", type=Path, default=Path(os.environ.get("APPDATA", "~")) / "orca" / "orca-usage-readings.json")
-    parser.add_argument("--bot-work-db", type=Path, default=Path(os.environ.get("APPDATA", "~")) / "orca" / "bot-work.sqlite")
     parser.add_argument("--opencode-db", type=Path, default=Path.home() / ".local" / "share" / "opencode" / "opencode.db")
     parser.add_argument("--opencode-log", type=Path, default=Path.home() / ".local" / "share" / "opencode" / "log" / "opencode.log")
     parser.add_argument("--opencode-tool-output", type=Path, default=Path.home() / ".local" / "share" / "opencode" / "tool-output")
@@ -1521,7 +1496,7 @@ def main(argv=None) -> int:
     claude_paths = [path for root in claude_roots if root.exists() for path in root.rglob("*.jsonl")]
     try:
         result = aggregate(
-            paths, args.orca_usage, args.bot_work_db, args.quota_readings, claude_paths,
+            paths, args.orca_usage, args.quota_readings, claude_paths,
             opencode_db=args.opencode_db, opencode_log=args.opencode_log,
             opencode_tool_output=args.opencode_tool_output, pi_root=args.pi_root,
             max_session_tokens=args.max_session_tokens, max_session_hours=args.max_session_hours,
@@ -1539,7 +1514,7 @@ def main(argv=None) -> int:
         print(f"usage-audit: {error}", file=sys.stderr)
         return 2
     if args.day:
-        result["daily"] = {args.day: result["daily"].get(args.day, {"codex": {"tokens": "missing"}, "opencode_db": {"tokens": "missing"}, "orca": {"tokens": "missing"}, "bot_work": {"tokens": "missing"}})}
+        result["daily"] = {args.day: result["daily"].get(args.day, {"codex": {"tokens": "missing"}, "opencode_db": {"tokens": "missing"}, "orca": {"tokens": "missing"}})}
         result["duplicate_candidates"] = {args.day: result["duplicate_candidates"][args.day]} if args.day in result["duplicate_candidates"] else {}
     if args.html:
         try:

@@ -75,6 +75,11 @@ description = "Run 0-token Kafstyler and agent-runtime hygiene check"
 raw_args = true
 run = "uv run --no-project --python 3.12 python -B skills/autocatalyze/scripts/orca-preflight.py doctor"
 
+[tasks.outcomes]
+description = "Delivered-vs-requested results from real Orca records (--days N)"
+raw_args = true
+run = "uv run --no-project --python 3.12 python -B skills/autocatalyze/scripts/orca-preflight.py outcomes"
+
 [tasks.consolidate-precheck]
 description = "0-token SHA-256 unchanged-skip precheck for memory consolidation"
 raw_args = true

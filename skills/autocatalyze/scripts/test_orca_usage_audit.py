@@ -84,24 +84,11 @@ class UsageAuditTests(unittest.TestCase):
         self.assertEqual(result["status"], "missing")
         self.assertIsNone(result.get("change_tokens"))
 
-    def test_bot_work_has_counts_but_missing_tokens(self):
-        db = self.root / "bot-work.sqlite"
-        connection = sqlite3.connect(db)
-        connection.execute("CREATE TABLE bot_work (bot_id TEXT, created_at INTEGER)")
-        connection.execute("INSERT INTO bot_work VALUES (?, ?)", ("bot-a", int(1797771600 * 1000)))
-        connection.commit()
-        connection.close()
-        daily, check = audit.bot_work(db)
-        self.assertEqual(sum(row["work_items"] for row in daily.values()), 1)
-        self.assertEqual(sum(sum(row["by_bot_id"].values()) for row in daily.values()), 1)
-        self.assertEqual(check["tokens"], "missing from schema")
-
     def test_compact_keeps_missingness_and_duplicate_anomaly_and_is_smaller(self):
         fixture = {"timezone": "Asia/Tokyo", "unavailable_metrics": ["communication bytes"], "daily": {
             "2026-12-20": {
                 "codex": {"tokens": "missing"},
                 "orca": {"rows": 2, "events": 2, "input_tokens": 5, "total_tokens": 6, "duplicate_candidates": [{"project": "project", "rows": 2, "reason": "unverified"}]},
-                "bot_work": {"work_items": 1, "tokens": "missing"},
             }
         }, "source_checks": {"codex": {"malformed_lines": 0, "sessions_without_token_count": 0}, "claude": {"malformed_lines": 0, "duplicate_event_ids": 0, "events_without_usage": 0}, "orca_total_formula": {"available": True, "rows": 2, "total_equals_input_plus_output_plus_reasoning": 1}}}
         compact = audit.compact_report(fixture)
@@ -111,7 +98,6 @@ class UsageAuditTests(unittest.TestCase):
         self.assertLess(compact_bytes, full_bytes)
         self.assertIn("communication bytes", day["missing"])
         self.assertIn("Codex token_count", day["missing"])
-        self.assertIn("bot-work token usage", day["missing"])
         self.assertIn("duplicate_candidate", [item["kind"] for item in day["anomalies"]])
         self.assertIn("orca_total_formula_mismatch", [item["kind"] for item in day["anomalies"]])
 
@@ -303,7 +289,7 @@ class UsageAuditTests(unittest.TestCase):
         report = {
             "timezone": "Asia/Tokyo",
             "unavailable_metrics": [],
-            "daily": {"2026-12-20": {"codex": {"tokens": "missing"}, "claude": {"tokens": "missing"}, "opencode_db": {"tokens": "missing"}, "pi": {"tokens": "missing"}, "orca": {"tokens": "missing"}, "bot_work": {"work_items": 0, "tokens": "missing"}, "quota_readings": {}}},
+            "daily": {"2026-12-20": {"codex": {"tokens": "missing"}, "claude": {"tokens": "missing"}, "opencode_db": {"tokens": "missing"}, "pi": {"tokens": "missing"}, "orca": {"tokens": "missing"}, "quota_readings": {}}},
             "stale_giant_sessions": flagged,
             "source_checks": {"codex": {"malformed_lines": 0, "sessions_without_token_count": 0}, "claude": {"malformed_lines": 0, "duplicate_event_ids": 0, "events_without_usage": 0}, "orca_total_formula": {"available": False, "rows": 0, "total_equals_input_plus_output_plus_reasoning": 0}},
         }
