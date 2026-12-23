@@ -860,6 +860,18 @@ def _check_delivery(path: Path | None) -> dict:
     }
 
 
+def _check_agent_hooks(home: Path) -> dict:
+    """File-state check: an installed agent without the Kafstyler mechanism is a warning."""
+    scripts = str(Path(__file__).resolve().parents[3] / "scripts")
+    if scripts not in sys.path:
+        sys.path.append(scripts)
+    from agent_hooks import Installer
+
+    rows = Installer(home, "check", cli=False).run()
+    missing = [f"{row['agent']}: {row['path']}" for row in rows if not row["ok"]]
+    return {"status": "warn" if missing else "ok", "agents": len(rows), "missing": missing}
+
+
 def outcomes_main(argv=None) -> int:
     parser = argparse.ArgumentParser(
         description="Measure delivered results from real Orca records. Exit 0 ok, 1 stuck automations, 2 unmeasured."
@@ -882,6 +894,7 @@ def doctor_main(argv=None) -> int:
     parser.add_argument("--pi-settings", type=Path, default=Path.home() / ".pi" / "agent" / "settings.json")
     parser.add_argument("--plugin-mirror", type=Path, default=Path.home() / ".gemini" / "config" / "plugins" / "kafstyler")
     parser.add_argument("--sync-state", type=Path, default=Path.home() / ".codex" / "skills" / "kafstyler" / "sync-state.json")
+    parser.add_argument("--agent-home", type=Path, default=Path.home(), help="home inspected for agent hooks")
     parser.add_argument("--since-hours", type=int, default=24)
     parser.add_argument("--delivery-records", type=Path, help="JSON snapshot instead of the live Orca CLI")
     parser.add_argument("--acknowledged-before", help="ISO-8601 watermark; log errors <= this timestamp are reported under acknowledged_errors instead of blocking")
@@ -938,6 +951,7 @@ def doctor_main(argv=None) -> int:
         "pi_settings": pi_settings_check,
         "plugin_mirror": mirror_check,
         "delivery": _check_delivery(args.delivery_records),
+        "agent_hooks": _check_agent_hooks(args.agent_home),
     }
     recovery_hints = []
     if runtime_check["python_is_windows_stub"]:

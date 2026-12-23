@@ -70,6 +70,11 @@ description = "Pass one approved work item to an available coding CLI"
 raw_args = true
 run = "uv run --no-project --python 3.12 python -B skills/autocatalyze/scripts/orca-preflight.py handoff"
 
+[tasks.agent-hooks]
+description = "Install, check, verify or uninstall Kafstyler for every installed AI agent"
+raw_args = true
+run = "uv run --no-project --python 3.12 python -B scripts/agent_hooks.py"
+
 [tasks.doctor]
 description = "Run 0-token Kafstyler and agent-runtime hygiene check"
 raw_args = true

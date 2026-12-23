@@ -1,0 +1,5 @@
+{
+  "name": "kafstyler",
+  "owner": { "name": "KAFKA2306" },
+  "plugins": [ { "name": "kafstyler", "source": "./", "description": "Kafstyler 8 skills and per-turn routing hook" } ]
+}
