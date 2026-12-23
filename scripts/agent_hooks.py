@@ -375,7 +375,9 @@ def execute(name: str, args: list[str], *, env: dict | None = None, timeout: int
     executable = shutil.which(name)
     if not executable:
         return 127, f"{name} not on PATH"
-    with tempfile.TemporaryDirectory() as work, open(Path(work) / "out", "w+b") as out:
+    # A child that outlives the CLI can keep the output file open; on Windows the temp dir then
+    # cannot be removed. The output is read before cleanup, so only the leftover temp dir is ignored.
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as work, open(Path(work) / "out", "w+b") as out:
         process = subprocess.Popen([executable, *args], cwd=work, env=env, stdin=subprocess.DEVNULL,
                                    stdout=out, stderr=subprocess.STDOUT, start_new_session=not WINDOWS)
         try:
