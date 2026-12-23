@@ -325,7 +325,7 @@ class Installer:
 
 def codex_trust(codex_home: Path, *, write: bool) -> bool:
     """Trust only our hook through Codex's own app-server API; untrusted hooks are skipped."""
-    executable = shutil.which("codex.cmd" if WINDOWS else "codex")
+    executable = shutil.which("codex")  # PATHEXT resolves codex.exe on Windows and codex.cmd shims alike
     if not executable:
         return False
     server = subprocess.Popen([executable, "app-server"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
