@@ -421,6 +421,33 @@ class DoctorAndRecoveryTests(RepoCase):
         path.write_text(json.dumps(records), encoding="utf-8")
         self.assertEqual(preflight._check_delivery(path)["status"], "ok")
 
+    def test_done_counts_as_used_only_with_a_concrete_use_line(self):
+        since = preflight.USE_REQUIRED_SINCE_MS
+        def item(number, note=None, comments=(), closed=since):
+            return {"number": number, "status": "done", "closedAt": closed, "closeNote": note, "comments": list(comments)}
+
+        items = [
+            item(1, "pushed\n使用先: KaihenFactory の日次ビルド"),
+            item(2, "pushed", ["確認した\n使用先： 毎朝の自律改善"]),
+            item(3, "使用先: 未使用"),
+            item(4, "使用先:\n次の行"),
+            item(5, "使用先: 不明", ["本文の途中の 使用先: x"]),
+            item(6, "pushed"),
+        ]
+        records = {"automations": [], "runs": [], "items": items}
+        counts = preflight.summarize_delivery(records)["items"]
+        self.assertEqual(
+            (counts["done"], counts["used"], counts["line_without_use"], counts["use_unrecorded"]), (6, 2, 3, 1)
+        )
+        path = Path(self.temp.name) / "records.json"
+        path.write_text(json.dumps(records), encoding="utf-8")
+        check = preflight._check_delivery(path)
+        self.assertEqual((check["status"], check["done_without_use"]), ("warn", [3, 4, 5, 6]))
+
+        records["items"] = items[:2] + [item(7, "old", closed=since - 1)]
+        path.write_text(json.dumps(records), encoding="utf-8")
+        self.assertEqual(preflight._check_delivery(path)["status"], "ok")
+
     def test_find_windows_python_shadow(self):
         import os
 

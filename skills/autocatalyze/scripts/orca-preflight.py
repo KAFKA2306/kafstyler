@@ -12,6 +12,7 @@ from pathlib import Path
 import re
 import shlex
 import shutil
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -713,6 +714,40 @@ def _orca_json(*args: str) -> dict:
     return json.loads(done.stdout)["result"]
 
 
+# Items closed from this moment on must say where the result was used; older ones are only unrecorded.
+USE_REQUIRED_SINCE_MS = datetime(2026, 12, 23, tzinfo=timezone(timedelta(hours=9))).timestamp() * 1000
+_USE_LINE = re.compile(r"^[ \t]*使用先[:：](.*)$", re.MULTILINE)
+
+
+def _use_state(item: dict) -> str:
+    """Classify a done Item as used, line_without_use or unrecorded from its note and comments."""
+    text = "\n".join([item.get("closeNote") or "", *item.get("comments", [])])
+    values = [value.strip() for value in _USE_LINE.findall(text)]
+    if not values:
+        return "unrecorded"
+    empty = ("", "-", "なし", "未定", "TBD")
+    concrete = any(v not in empty and not v.startswith(("未使用", "不明")) for v in values)
+    return "used" if concrete else "line_without_use"
+
+
+def _read_item_store() -> list[dict]:
+    """Read Items with their comments from Orca's local store (the CLI needs one call per Item for comments)."""
+    path = Path(os.environ.get("APPDATA", "~")).expanduser() / "orca" / "bot-items.sqlite"
+    connection = sqlite3.connect(f"file:{path.resolve().as_posix()}?mode=ro", uri=True)
+    try:
+        comments: dict[str, list[str]] = {}
+        for uid, data in connection.execute("SELECT item_uid, data FROM item_events WHERE kind = 'commented' ORDER BY id"):
+            comments.setdefault(uid, []).append(json.loads(data).get("text") or "")
+        return [
+            {"uid": uid, "number": number, "status": status, "closedAt": closed, "closeNote": note, "comments": comments.get(uid, [])}
+            for uid, number, status, closed, note in connection.execute(
+                "SELECT uid, number, status, closed_at, close_note FROM items"
+            )
+        ]
+    finally:
+        connection.close()
+
+
 def _load_delivery_records(path: Path | None, *, with_items: bool) -> dict:
     """Return real automation runs (and Items) from a snapshot file or the live Orca CLI."""
     if path is not None:
@@ -739,6 +774,11 @@ def _load_delivery_records(path: Path | None, *, with_items: bool) -> dict:
                 cursor = page.get("nextCursor")
                 if not cursor:
                     break
+        comments = {item["uid"]: item["comments"] for item in _read_item_store()}
+        for item in records["items"]:
+            item["comments"] = comments.get(item["uid"], [])
+    else:
+        records["items"] = _read_item_store()
     return records
 
 
@@ -777,6 +817,8 @@ def summarize_delivery(records: dict, *, since_ms: float = 0) -> dict:
         bool(i.get("closeNote")) or any(link.get("kind") != "dispatch" for link in i.get("links") or [])
         for i in done
     )
+    states = [_use_state(i) for i in done]
+    used = states.count("used")
     return {
         "runs": {
             "attempted": len(window),
@@ -784,7 +826,15 @@ def summarize_delivery(records: dict, *, since_ms: float = 0) -> dict:
             "delivery_rate": round(delivered / len(window), 3) if window else None,
             "failures": dict(sorted(failures.items(), key=lambda kv: -kv[1])),
         },
-        "items": {"done": len(done), "done_with_evidence": evidenced, "done_without_evidence": len(done) - evidenced},
+        "items": {
+            "done": len(done),
+            "done_with_evidence": evidenced,
+            "done_without_evidence": len(done) - evidenced,
+            "used": used,
+            "used_rate": round(used / len(done), 3) if done else None,
+            "line_without_use": states.count("line_without_use"),
+            "use_unrecorded": states.count("unrecorded"),
+        },
         "unreadable_bots": records.get("unreadable_bots", []),
         "stuck_automations": sorted(stuck, key=lambda s: -s["failed_in_a_row"]),
     }
@@ -792,11 +842,22 @@ def summarize_delivery(records: dict, *, since_ms: float = 0) -> dict:
 
 def _check_delivery(path: Path | None) -> dict:
     try:
-        summary = summarize_delivery(_load_delivery_records(path, with_items=False))
-    except (OSError, RuntimeError, KeyError, ValueError, subprocess.TimeoutExpired) as error:
+        records = _load_delivery_records(path, with_items=False)
+        summary = summarize_delivery(records)
+    except (OSError, RuntimeError, KeyError, ValueError, sqlite3.Error, subprocess.TimeoutExpired) as error:
         return {"status": "warn", "measured": False, "error": f"{type(error).__name__}: {error}"}
     stuck = summary["stuck_automations"]
-    return {"status": "warn" if stuck else "ok", "measured": True, "stuck_automations": stuck}
+    missing_use = sorted(
+        item["number"] for item in records.get("items", [])
+        if item["status"] == "done" and (item.get("closedAt") or 0) >= USE_REQUIRED_SINCE_MS and _use_state(item) != "used"
+    )
+    return {
+        "status": "warn" if stuck or missing_use else "ok",
+        "measured": True,
+        "stuck_automations": stuck,
+        "done_without_use_count": len(missing_use),
+        "done_without_use": missing_use[-20:],
+    }
 
 
 def outcomes_main(argv=None) -> int:
