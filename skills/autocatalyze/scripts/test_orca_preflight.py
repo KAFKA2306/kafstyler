@@ -378,6 +378,50 @@ class DoctorAndRecoveryTests(RepoCase):
         ])
         self.assertEqual(rc_corrupt, 2)
 
+    def test_find_windows_python_shadow(self):
+        import os
+
+        root = Path(self.temp.name) / "winpath"
+        sys32 = root / "System32"
+        real_dir = root / "RealPy"
+        sys32.mkdir(parents=True)
+        real_dir.mkdir(parents=True)
+        real_py = real_dir / "python.exe"
+        real_py.write_bytes(b"MZ")
+
+        # Negative: no extensionless python before real_py
+        clean_path = os.pathsep.join([str(sys32), str(real_dir)])
+        self.assertIsNone(preflight._find_windows_python_shadow(str(real_py), clean_path, is_windows=True))
+
+        # Positive: 0-byte extensionless python before real_py is detected
+        shadow = sys32 / "python"
+        shadow.write_bytes(b"")
+        found = preflight._find_windows_python_shadow(str(real_py), clean_path, is_windows=True)
+        self.assertEqual(found, (str(shadow), 0))
+
+        # Positive: shadow in the same directory as real_py is detected
+        same_shadow = real_dir / "python"
+        same_shadow.write_bytes(b"")
+        self.assertEqual(
+            preflight._find_windows_python_shadow(str(real_py), str(real_dir), is_windows=True),
+            (str(same_shadow), 0),
+        )
+
+        # Negative: real_py directory precedes shadow directory
+        safe_path = os.pathsep.join([str(real_dir), str(sys32)])
+        same_shadow.unlink()
+        self.assertIsNone(preflight._find_windows_python_shadow(str(real_py), safe_path, is_windows=True))
+
+        # Negative: non-Windows mode never flags extensionless python
+        self.assertIsNone(preflight._find_windows_python_shadow(str(real_py), clean_path, is_windows=False))
+
+        # Positive: non-empty extensionless python under System32 is still flagged
+        shadow.write_bytes(b"stub")
+        self.assertEqual(
+            preflight._find_windows_python_shadow(str(real_py), clean_path, is_windows=True),
+            (str(shadow), 4),
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

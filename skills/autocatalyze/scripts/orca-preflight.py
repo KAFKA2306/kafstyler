@@ -504,6 +504,29 @@ def _is_windows_stub(path_str: str | None) -> bool:
     return "\\windowsapps\\python" in lower or "\\system32\\python" in lower
 
 
+def _find_windows_python_shadow(
+    py_which: str | None,
+    path_env: str | None = None,
+    *,
+    is_windows: bool | None = None,
+) -> tuple[str, int] | None:
+    if not (os.name == "nt" if is_windows is None else is_windows):
+        return None
+    raw_path = os.environ.get("PATH", "") if path_env is None else path_env
+    py_dir = os.path.normcase(os.path.abspath(os.path.dirname(py_which))) if py_which else None
+    for entry in raw_path.split(os.pathsep):
+        if not entry:
+            continue
+        candidate = Path(entry) / "python"
+        if candidate.is_file():
+            size = candidate.stat().st_size
+            if _is_windows_stub(str(candidate)) or size == 0:
+                return str(candidate), size
+        if py_dir is not None and os.path.normcase(os.path.abspath(entry)) == py_dir:
+            break
+    return None
+
+
 def _lint_opencode_config(path: Path) -> dict:
     if not path.is_file():
         return {"status": "ok", "available": False, "path": str(path), "warnings": [], "errors": []}
@@ -704,13 +727,17 @@ def doctor_main(argv=None) -> int:
 
     py_which = shutil.which("python")
     uv_which = shutil.which("uv")
-    py_stub = _is_windows_stub(py_which)
+    py_shadow = _find_windows_python_shadow(py_which)
+    py_stub = _is_windows_stub(py_which) or py_shadow is not None
     runtime_check = {
         "status": "error" if (py_stub and not uv_which) else ("warn" if py_stub else "ok"),
         "python_on_path": py_which,
         "python_is_windows_stub": py_stub,
         "uv_available": bool(uv_which),
     }
+    if py_shadow is not None:
+        runtime_check["python_shadow"] = py_shadow[0]
+        runtime_check["python_shadow_bytes"] = py_shadow[1]
     checkout_check = _check_checkout_hygiene(args.repo.resolve(), fetch=args.fetch)
     if args.strict and checkout_check.get("dirty_files", 0) > 0:
         checkout_check["status"] = "error"
