@@ -30,7 +30,8 @@ SKILLS = ("reconceptualize=unclear goal or chat", "autocatalyze=execute/automate
           "canonicalize=docs/source of truth", "didactization=teaching", "decommission=deletion")
 
 
-AUTH_FAILURES = ("Failed to authenticate", "Please log out and sign in", "Not logged in", "authentication_failed")
+AUTH_FAILURES = ("Failed to authenticate", "Please log out and sign in", "Not logged in", "authentication_failed",
+                 "GEMINI_API_KEY")
 GUI_ONLY = ("cursor", "cline", "roo", "copilot")  # no headless run can prove a load
 NAMES = tuple(entry.split("=")[0] for entry in SKILLS)
 PROMPT = "List the names of every skill available to you, names only. Then answer: what is 2+2?"
@@ -154,6 +155,8 @@ class Installer:
 
         if self.mode == "uninstall":
             return
+        if self.mode == "install" and self.cli and (mirror / ".git").exists() and not current():
+            git(mirror, "pull", "--ff-only", "--quiet")
         if self.mode == "install" and self.cli and not (mirror / ".git").exists() and not current():
             execute("agy", ["plugin", "install", str(ROOT)], timeout=180)
         self.row("antigravity-plugin", mirror, current(), "skills")
@@ -262,7 +265,7 @@ class Installer:
                       "  }))\n}\n")
             self.row("pi", path, self.owned(path, source))
 
-        if (home / ".config/opencode").is_dir():
+        if (home / ".config/opencode").is_dir() and (not self.cli or shutil.which("opencode")):
             path = home / ".config/opencode/plugins/kafstyler-route.js"
             source = ("// .kafstyler managed (OpenCode 2 plugin API)\n"
                       "export default {\n  id: 'kafstyler-route',\n  setup: async (ctx) => {\n"
@@ -446,6 +449,20 @@ def verify_one(row: dict, home: Path) -> tuple[bool, str]:
         code, out = execute("agy", ["-p", PROMPT, "--print-timeout", "4m", "--dangerously-skip-permissions"])
         logs = [p for p in brain.glob("*/.system_generated/logs/transcript.jsonl") if p.stat().st_mtime >= started]
         ok, detail = judge("".join(p.read_text(encoding="utf-8", errors="replace") for p in logs), out)
+    elif agent == "hermes":
+        def sessions() -> dict:
+            with tempfile.TemporaryDirectory() as work:
+                export = Path(work) / "sessions.jsonl"
+                execute("hermes", ["sessions", "export", str(export)], timeout=120)
+                lines = export.read_text(encoding="utf-8").splitlines() if export.is_file() else []
+            return {item["id"]: item for item in map(json.loads, lines)}
+
+        before = set(sessions())
+        code, out = execute("hermes", ["-z", PROMPT], timeout=900)
+        calls = [{"type": "tool_call", "call": message["tool_calls"]}
+                 for key, item in sessions().items() if key not in before
+                 for message in item.get("messages", []) if message.get("tool_calls")]
+        ok, detail = judge("\n".join(map(json.dumps, calls)), out)
     elif agent in ("pi", "opencode", "gemini-cli"):
         name, args = {"pi": ("pi", ["-p", "--mode", "json", PROMPT]),
                       "opencode": ("opencode", ["run", "--standalone", "--format", "json", PROMPT]),
