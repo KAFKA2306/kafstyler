@@ -1,5 +1,7 @@
 import json
+import os
 from pathlib import Path
+import sys
 import tempfile
 import unittest
 
@@ -54,6 +56,37 @@ class AgentHooksTest(unittest.TestCase):
         self.assertFalse(agent_hooks.judge(catalog)[0])
         call = json.dumps({"type": "tool_use", "name": "Skill", "input": {"skill": "kafstyler:disprove"}})
         self.assertTrue(agent_hooks.judge(call, " ".join(agent_hooks.NAMES))[0])
+
+    def test_harness_skill_catalog_is_not_the_models_listing(self):
+        # pi echoes its system prompt (with every skill name) before the model answers.
+        catalog = json.dumps({"type": "message_start", "message": {"role": "system", "content": " ".join(agent_hooks.NAMES)}})
+        load = json.dumps({"type": "tool_execution_start", "toolName": "read",
+                           "args": {"path": "skills/adjudicate/SKILL.md"}})
+        ok, detail = agent_hooks.judge("\n".join([catalog, load]))
+        self.assertFalse(ok)
+        self.assertEqual(detail, "listed=0/8 loaded=adjudicate")
+        answer = json.dumps({"type": "message_end", "message": {"role": "assistant", "content": " ".join(agent_hooks.NAMES)}})
+        self.assertTrue(agent_hooks.judge("\n".join([catalog, load, answer]))[0])
+
+    def test_run_past_its_limit_is_reported_as_timeout(self):
+        code, _ = agent_hooks.execute(sys.executable, ["-c", "import time; time.sleep(60)"], timeout=1)
+        self.assertEqual(code, 124)
+
+    def test_codex_closing_at_startup_reports_its_stderr(self):
+        # Stand-in app-server: a script named "app-server" reads the first request, writes a reason
+        # to stderr, and exits without a reply, the way a broken codex runtime does.
+        with tempfile.TemporaryDirectory() as work:
+            Path(work, "app-server").write_text(
+                "import sys\nsys.stdin.readline()\nsys.stderr.write('node: SyntaxError boom')\nsys.exit(3)\n",
+                encoding="utf-8")
+            cwd = os.getcwd()
+            os.chdir(work)
+            try:
+                with self.assertRaises(RuntimeError) as caught:
+                    agent_hooks.codex_trust(self.home / ".codex", write=False, executable=sys.executable)
+            finally:
+                os.chdir(cwd)
+        self.assertIn("closed during initialize: node: SyntaxError boom", str(caught.exception))
 
 
 if __name__ == "__main__":

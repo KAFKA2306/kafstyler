@@ -32,6 +32,9 @@ SKILLS = ("reconceptualize=unclear goal or chat", "autocatalyze=execute/automate
 
 AUTH_FAILURES = ("Failed to authenticate", "Please log out and sign in", "Not logged in", "authentication_failed",
                  "GEMINI_API_KEY")
+RUN_LIMIT = 300   # seconds per headless agent run; a run past it is unverified, never passed
+WSL_LIMIT = 1200  # seconds per WSL user; covers that user's runs (two hermes runs fit inside it)
+HARNESS_ROLES = ("system", "developer")  # harness events echo the skill catalog, not the model's answer
 GUI_ONLY = ("cursor", "cline", "roo", "copilot")  # no headless run can prove a load
 NAMES = tuple(entry.split("=")[0] for entry in SKILLS)
 PROMPT = "List the names of every skill available to you, names only. Then answer: what is 2+2?"
@@ -323,13 +326,18 @@ class Installer:
         self.row("hermes", plugin, ok)
 
 
-def codex_trust(codex_home: Path, *, write: bool) -> bool:
+def codex_trust(codex_home: Path, *, write: bool, executable: str | None = None) -> bool:
     """Trust only our hook through Codex's own app-server API; untrusted hooks are skipped."""
-    executable = shutil.which("codex")  # PATHEXT resolves codex.exe on Windows and codex.cmd shims alike
+    executable = executable or shutil.which("codex")  # PATHEXT resolves codex.exe and codex.cmd shims alike
     if not executable:
         return False
+    with tempfile.TemporaryFile() as errors:  # stderr kept so a crash at startup says why it closed
+        return _codex_trust(executable, errors, codex_home, write=write)
+
+
+def _codex_trust(executable: str, errors, codex_home: Path, *, write: bool) -> bool:
     server = subprocess.Popen([executable, "app-server"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                              stderr=subprocess.DEVNULL, text=True, encoding="utf-8",
+                              stderr=errors, text=True, encoding="utf-8",
                               env={**os.environ, "CODEX_HOME": str(codex_home)})
     watchdog = threading.Timer(60, server.kill)
     watchdog.start()
@@ -343,7 +351,11 @@ def codex_trust(codex_home: Path, *, write: bool) -> bool:
                     if "error" in message:
                         raise RuntimeError(f"codex {method}: {message['error']}")
                     return message["result"]
-            raise RuntimeError(f"codex app-server closed during {method}")
+            server.kill()
+            server.wait()
+            errors.seek(0)
+            reason = errors.read().decode("utf-8", "replace").strip()[-300:] or "no stderr"
+            raise RuntimeError(f"codex app-server closed during {method}: {reason}")
 
         def ours() -> list[dict]:
             listed = call(2, "hooks/list", {"cwds": [str(codex_home)]})
@@ -362,6 +374,9 @@ def codex_trust(codex_home: Path, *, write: bool) -> bool:
     finally:
         watchdog.cancel()
         server.kill()
+        server.wait()
+        server.stdin.close()
+        server.stdout.close()
 
 
 def git(root: Path, *args: str) -> str:
@@ -370,8 +385,12 @@ def git(root: Path, *args: str) -> str:
     return done.stdout.strip() if done.returncode == 0 else ""
 
 
-def execute(name: str, args: list[str], *, env: dict | None = None, timeout: int = 300) -> tuple[int, str]:
-    """Run a CLI with output in a file so a lingering child cannot hang the caller."""
+def execute(name: str, args: list[str], *, env: dict | None = None, timeout: int = RUN_LIMIT) -> tuple[int, str]:
+    """Run a CLI with output in a file so a lingering child cannot hang the caller.
+
+    Exit 124 means the time limit was reached. The CLI's whole process group is killed on every
+    exit path, including an interrupted caller, so a run can never outlive its verification.
+    """
     executable = shutil.which(name)
     if not executable:
         return 127, f"{name} not on PATH"
@@ -383,12 +402,14 @@ def execute(name: str, args: list[str], *, env: dict | None = None, timeout: int
         try:
             code = process.wait(timeout)
         except subprocess.TimeoutExpired:
-            if WINDOWS:
-                subprocess.run(["taskkill", "/F", "/T", "/PID", str(process.pid)], capture_output=True)
-            else:
-                os.killpg(process.pid, 9)
-            process.wait()
             code = 124
+        finally:
+            if process.poll() is None:
+                if WINDOWS:
+                    subprocess.run(["taskkill", "/F", "/T", "/PID", str(process.pid)], capture_output=True)
+                else:
+                    os.killpg(process.pid, 9)
+                process.wait()
         out.seek(0)
         text = out.read().decode("utf-8", "replace")
     return code, text
@@ -416,6 +437,29 @@ def tool_calls(value):
             yield from tool_calls(item)
 
 
+def has_harness_role(value) -> bool:
+    if isinstance(value, dict):
+        return value.get("role") in HARNESS_ROLES or any(has_harness_role(v) for v in value.values())
+    if isinstance(value, list):
+        return any(has_harness_role(v) for v in value)
+    return False
+
+
+def answer_text(output: str) -> str:
+    """The model's own text: no harness system/developer events (they carry the skill catalog)
+    and no tool invocations (a read of skills/<name>/SKILL.md names a skill but lists nothing)."""
+    kept = []
+    for line in output.splitlines():
+        try:
+            value = json.loads(line)
+        except ValueError:  # TRUSTED: plain log lines are kept as they are
+            kept.append(line)
+            continue
+        if not has_harness_role(value) and next(tool_calls(value), None) is None:
+            kept.append(line)
+    return "\n".join(kept)
+
+
 def judge(output: str, listing: str | None = None) -> tuple[bool, str]:
     calls = []
     for line in output.splitlines():
@@ -424,7 +468,7 @@ def judge(output: str, listing: str | None = None) -> tuple[bool, str]:
         except ValueError:  # TRUSTED: CLI output mixes plain log lines with JSON events
             continue
     loaded = sorted({a or b for call in calls for a, b in LOADED.findall(call.replace("\\\\", "/"))})
-    listed = sum(name in (listing or output) for name in NAMES)
+    listed = sum(name in (listing if listing is not None else answer_text(output)) for name in NAMES)
     return bool(loaded) and listed == len(NAMES), f"listed={listed}/8 loaded={','.join(loaded) or 'none'}"
 
 
@@ -460,7 +504,7 @@ def verify_one(row: dict, home: Path) -> tuple[bool, str]:
             return {item["id"]: item for item in map(json.loads, lines)}
 
         before = set(sessions())
-        code, out = execute("hermes", ["-z", PROMPT], timeout=900)
+        code, out = execute("hermes", ["-z", PROMPT])
         calls = [{"type": "tool_call", "call": message["tool_calls"]}
                  for key, item in sessions().items() if key not in before
                  for message in item.get("messages", []) if message.get("tool_calls")]
@@ -475,7 +519,9 @@ def verify_one(row: dict, home: Path) -> tuple[bool, str]:
         return False, "no scripted headless verification for this surface"
     if any(marker in out for marker in AUTH_FAILURES) and code:
         return False, "owner login required (session expired)"
-    tail = "" if ok else f" exit={code} {out.strip()[-160:]}"
+    tail = "" if ok and code == 0 else f" exit={code} {out.strip()[-160:]}"
+    if code == 124:
+        return False, f"unverified: no finish within {RUN_LIMIT}s; {detail}{tail}"
     return ok and code == 0, detail + tail
 
 
@@ -512,11 +558,16 @@ def wsl_rows(mode: str, only: str | None = None) -> list[dict]:
             return [{"agent": "wsl", "path": "not running", "ok": False, "level": "unverified"}]
     rows = []
     for user in ("root", "kafka"):
-        done = subprocess.run(
-            ["wsl.exe", "-u", user, "--exec", "bash", "-lc",
-             f'export PATH="$HOME/.local/bin:$PATH"; python3 \'{script}\' {mode} --json'
-             + (f" --only {only}" if only else "")],
-            capture_output=True, timeout=3600)
+        try:
+            done = subprocess.run(
+                ["wsl.exe", "-u", user, "--exec", "bash", "-lc",
+                 f'export PATH="$HOME/.local/bin:$PATH"; python3 \'{script}\' {mode} --json'
+                 + (f" --only {only}" if only else "")],
+                capture_output=True, timeout=WSL_LIMIT)
+        except subprocess.TimeoutExpired:  # unverified, not a crash of the whole check
+            rows.append({"agent": "wsl", "path": f"{user}: no finish within {WSL_LIMIT}s",
+                         "ok": False, "level": "unverified"})
+            continue
         output = done.stdout.decode("utf-8", "replace").strip()
         if done.returncode not in (0, 1) or not output:
             rows.append({"agent": "wsl", "path": f"{user}: {done.stderr.decode('utf-8', 'replace')[-300:]}",
