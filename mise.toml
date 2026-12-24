@@ -1,6 +1,6 @@
 [tools]
 node = "lts"
-uv = "0.13.10"
+uv = "latest"
 
 [env]
 UV_MANAGED_PYTHON = "true"

@@ -29,7 +29,8 @@ tags:
 | `mise run check` | 0トークン統合検証（全リポジトリ`cdd-check`・`ux-journey`自己監査・全unittest） |
 | `mise run cdd-check` | ASTによるCDD・Trust-Gate静的検査（bare `except:`・silent catch・mock・未理由`time.sleep`） |
 | `mise run doctor` | ランタイム衛生・設定lint・Watermark確認（0トークン、正常0/警告1/阻害2） |
-| `mise run agent-hooks install\|check\|verify\|uninstall` | 対応先へ8スキルを配布し、ターン対応フックは本文を投入する。セッション単位・指示ファイルのみの経路は毎ターン保証に含めない。`check` は未導入・古い・実セッション未確認で非0（`--json` の `actionable=false` は持主操作のみ）。`verify` はモデルを使う |
+| `mise run agent-hooks install\|check\|verify\|uninstall` | 全AIサービスへ8スキルの導入、毎ターンの経路指示、停止ゲート（Claude Code・Codex・pi は Stop で未読込なら回答終了を拒否）、Node・uv・各CLIの自律更新（`install` が実行、`check` が動作確認。更新履歴は `~/.kafstyler/runtime-updates.jsonl`）。`check` は未導入・古い・実セッション未確認・動作しないもので非0。`verify` はモデルを使う |
+| `py -3 scripts/agent_usage.py [--days N] [--json]` | 0トークン。実セッションのログから、スキルを読んだ割合（分母はユーザー入力のあるセッション）とゲートの結果を数える。計測できないサービスは理由付きで別掲 |
 | `uv run --no-project --python 3.12 python -B skills/autocatalyze/scripts/orca-preflight.py classify-error <signal>` | 障害シグナルの上限付き回復分類 |
 | `mise run consolidate-precheck -- --input PATH --state-file FILE [--commit-state]` | 差分なし時 exit 1 でLLM起動をスキップ（変化時0/入力欠落2） |
 | `mise run local-llm-lock -- --slot SLUG [--lock-dir DIR] [--label TEXT] [--wait-ms MS] (--check \| --run -- CMD...)` | 直接GPU/llama.cpp起動専用ロック（gateway経由HTTP呼出には不使用） |

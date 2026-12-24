@@ -879,6 +879,36 @@ def _check_agent_hooks(home: Path) -> dict:
     return {"status": "warn" if missing else "ok", "agents": len(rows), "missing": missing}
 
 
+def _scripts_dir() -> str:
+    scripts = str(Path(__file__).resolve().parents[3] / "scripts")
+    if scripts not in sys.path:
+        sys.path.append(scripts)
+    return scripts
+
+
+def _check_runtimes(home: Path) -> dict:
+    """Node, uv and agent CLIs run and Node meets pi's minimum; a failing one is a warning with its reason."""
+    _scripts_dir()
+    from agent_hooks import Installer
+
+    installer = Installer(home, "check", cli=True)
+    installer.runtimes()
+    failing = [f"{row['agent']}: {row['detail']}" for row in installer.rows if not row["ok"]]
+    return {"status": "warn" if failing else "ok", "tools": len(installer.rows), "failing": failing}
+
+
+def _check_skill_usage(home: Path) -> dict:
+    """0-token: how often a session read a kafstyler skill (30 days), and gate violations in the last 24 hours."""
+    _scripts_dir()
+    from agent_usage import summarize
+
+    report = summarize(home, days=30, gate_hours=24)
+    status = "warn" if report["violations"] else "ok"
+    return {"status": status, "window_days": report["window_days"], "violations_24h": report["violations"],
+            "services": [{k: row[k] for k in ("service", "sessions", "loaded", "rate", "gated")} for row in report["services"]],
+            "gate": report["gate"], "unmeasured": [item["service"] for item in report["unmeasured"]]}
+
+
 def outcomes_main(argv=None) -> int:
     parser = argparse.ArgumentParser(
         description="Measure delivered results from real Orca records. Exit 0 ok, 1 stuck automations, 2 unmeasured."
@@ -906,6 +936,7 @@ def doctor_main(argv=None) -> int:
     parser.add_argument("--delivery-records", type=Path, help="JSON snapshot instead of the live Orca CLI")
     parser.add_argument("--acknowledged-before", help="ISO-8601 watermark; log errors <= this timestamp are reported under acknowledged_errors instead of blocking")
     parser.add_argument("--fetch", action="store_true")
+    parser.add_argument("--skip-runtimes", action="store_true", help="skip the host runtime and CLI probes (tests)")
     parser.add_argument("--strict", action="store_true", help="Treat dirty upstream checkout as blocking error (exit 2)")
     args = parser.parse_args(argv)
 
@@ -959,6 +990,8 @@ def doctor_main(argv=None) -> int:
         "plugin_mirror": mirror_check,
         "delivery": _check_delivery(args.delivery_records),
         "agent_hooks": _check_agent_hooks(args.agent_home),
+        "runtimes": {"status": "skipped"} if args.skip_runtimes else _check_runtimes(args.agent_home),
+        "skill_usage": _check_skill_usage(args.agent_home),
     }
     recovery_hints = []
     if runtime_check["python_is_windows_stub"]:

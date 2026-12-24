@@ -44,13 +44,28 @@ class AgentHooksTest(unittest.TestCase):
         self.assertTrue((self.home / ".agents/skills/disprove/SKILL.md").is_file())
         self.assertEqual(len(list(self.hooks.parent.glob("hooks.json.kafstyler-bak-*"))), 1)
 
+    def test_stop_gate_is_wired_for_claude_codex_and_pi(self):
+        (self.home / ".claude").mkdir()
+        self.run_mode("install")
+        claude = json.loads((self.home / ".claude/settings.json").read_text(encoding="utf-8"))["hooks"]
+        self.assertIn("gate.py stop --agent claude", json.dumps(claude["Stop"]))
+        self.assertIn("route.txt", json.dumps(claude["UserPromptSubmit"]))
+        codex = json.loads(self.hooks.read_text(encoding="utf-8"))["hooks"]
+        self.assertIn("gate.py stop --agent codex", json.dumps(codex["Stop"]))
+        pi = (self.home / ".pi/agent/extensions/kafstyler-route.ts").read_text(encoding="utf-8")
+        self.assertIn("agent_before_settle", pi)
+        self.assertIn("gate.py", (self.home / ".kafstyler/gate.py").read_text(encoding="utf-8"))
+        self.run_mode("uninstall")
+        self.assertNotIn("Stop", json.loads(self.hooks.read_text(encoding="utf-8"))["hooks"])
+        self.assertNotIn("Stop", json.loads((self.home / ".claude/settings.json").read_text(encoding="utf-8")).get("hooks", {}))
+
     def test_hook_payload_contains_canonical_skill_not_just_a_catalogue(self):
         self.run_mode("install")
         body = (agent_hooks.ROOT / "skills/reconceptualize/SKILL.md").read_text(encoding="utf-8")
         route = (self.home / ".kafstyler/route.txt").read_text(encoding="utf-8")
         self.assertIn(body, route)
         ext = (self.home / ".pi/agent/extensions/kafstyler-route.ts").read_text(encoding="utf-8")
-        self.assertIn(json.dumps(route.rstrip()), ext)
+        self.assertIn(json.dumps(route.rstrip(), ensure_ascii=False), ext)
 
     def test_skill_context_rejects_catalogue_only_or_missing_body(self):
         path = self.home / "skills/disprove/SKILL.md"
@@ -104,6 +119,33 @@ class AgentHooksTest(unittest.TestCase):
             finally:
                 os.chdir(cwd)
         self.assertIn("closed during initialize: node: SyntaxError boom", str(caught.exception))
+
+
+    def test_node_below_pi_minimum_is_reported(self):
+        self.assertTrue(agent_hooks.node_too_old("v22.14.0"))
+        self.assertFalse(agent_hooks.node_too_old("v22.19.0"))
+        self.assertFalse(agent_hooks.node_too_old("v26.15.1"))
+
+    def test_our_hook_keeps_its_slot_so_a_reordered_settings_file_is_not_drift(self):
+        ours = {"hooks": [{"type": "command", "command": "py -3 C:/x/.kafstyler/gate.py stop --agent claude"}]}
+        foreign = {"hooks": [{"type": "command", "command": "other"}]}
+        self.hooks.write_text(json.dumps({"hooks": {"Stop": [ours, foreign]}}), encoding="utf-8")
+        self.assertTrue(agent_hooks.Installer(self.home, "install", cli=False).merge_hook(self.hooks, "Stop", ours))
+        self.assertEqual(json.loads(self.hooks.read_text(encoding="utf-8"))["hooks"]["Stop"], [ours, foreign])
+
+    def test_a_link_into_another_checkout_is_recognised_as_ours_to_repoint(self):
+        other = self.home / "old-checkout" / "skills" / "disprove"
+        other.mkdir(parents=True)
+        link = self.home / "disprove-link"
+        if os.name == "nt":
+            import subprocess
+            subprocess.run(["cmd.exe", "/d", "/c", "mklink", "/J", str(link), str(other)], check=True, capture_output=True)
+        else:
+            os.symlink(other, link, target_is_directory=True)
+        installer = agent_hooks.Installer(self.home, "check", cli=False)
+        self.assertTrue(installer.kafstyler_link(link, "disprove"))
+        self.assertFalse(installer.kafstyler_link(link, "adjudicate"))
+        os.rmdir(link) if os.name == "nt" else os.unlink(link)
 
 
 if __name__ == "__main__":
