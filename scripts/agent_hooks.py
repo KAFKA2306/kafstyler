@@ -403,8 +403,10 @@ class Installer:
         """
         steps = []  # (label, update argv or None, probe argv, cwd)
         if shutil.which("mise"):
-            steps += [("node", ["mise", "up", "--yes", "node"], ["node", "--version"], ROOT),
-                      ("uv", ["mise", "up", "--yes", "uv"], ["uv", "--version"], ROOT)]
+            # Run from home, not the checkout: the global mise config is what every hook sees. In a checkout,
+            # the project's mise.toml pin answers instead and hides a missing global Node (WSL root had none).
+            steps += [("node", ["mise", "up", "--yes", "node"], ["node", "--version"], Path.home()),
+                      ("uv", ["mise", "up", "--yes", "uv"], ["uv", "--version"], Path.home())]
         if shutil.which("claude"):
             steps.append(("claude", ["claude", "update"], ["claude", "--version"], None))
         for name, package in NPM_CLIS.items():
@@ -417,7 +419,7 @@ class Installer:
         for label, update, probe, cwd in steps:
             before = version_of(probe[0]) if self.mode == "install" else ""
             code, output = run_tool(update, cwd=cwd) if self.mode == "install" and update else (0, "")
-            probe_code, probe_text = run_tool(probe, timeout=60)
+            probe_code, probe_text = run_tool(probe, cwd=Path.home(), timeout=60)
             after = probe_text.splitlines()[0].strip() if probe_code == 0 and probe_text else f"exit={probe_code}"
             too_old = label == "node" and probe_code == 0 and node_too_old(probe_text)
             ok = code == 0 and probe_code == 0 and not too_old
@@ -454,7 +456,7 @@ def run_tool(argv: list[str], cwd: Path | None = None, timeout: int = RUNTIME_LI
 
 
 def version_of(argv0: str) -> str:
-    code, text = run_tool([argv0, "--version"], timeout=60)
+    code, text = run_tool([argv0, "--version"], cwd=Path.home(), timeout=60)
     return text.splitlines()[0].strip() if code == 0 and text else f"exit={code}"
 
 
