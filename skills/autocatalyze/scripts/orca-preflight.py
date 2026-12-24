@@ -304,6 +304,15 @@ def gate_main(argv=None) -> int:
 RUNNERS = ("agy", "codex", "claude")
 
 
+def _agent_hooks():
+    scripts = str(Path(__file__).resolve().parents[3] / "scripts")
+    if scripts not in sys.path:
+        sys.path.insert(0, scripts)
+    import agent_hooks
+
+    return agent_hooks
+
+
 def run(args: argparse.Namespace) -> int:
     if args.task == "-":
         task = sys.stdin.read(32_001)
@@ -312,6 +321,8 @@ def run(args: argparse.Namespace) -> int:
             task = source.read(32_001)
     if not task.strip() or len(task.encode()) > 32_000 or "\x00" in task:
         raise ValueError("work item must be nonempty UTF-8, at most 32,000 bytes, without NUL")
+    context, digest = _agent_hooks().skill_context(args.skill)
+    task = f"{context}\n\n## Approved work item\n\n{task}"
     repo = args.repo.resolve()
     args.repo = repo
     _run_checks(args)
@@ -349,7 +360,7 @@ def run(args: argparse.Namespace) -> int:
         else:
             command, stdin = [binary, "-p"], task
         command[0] = str(Path(command[0]).resolve())
-        print(f"handoff: {runner}", file=sys.stderr, flush=True)
+        print(f"handoff: {runner} skill={args.skill} sha256={digest}", file=sys.stderr, flush=True)
         creation = {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if os.name == "nt" else {"start_new_session": True}
         with subprocess.Popen(command, cwd=state["checkout"], stdin=subprocess.PIPE if stdin is not None else subprocess.DEVNULL,
                               text=True, **creation) as worker:
@@ -381,6 +392,7 @@ def handoff_main(argv=None) -> int:
     parser.add_argument("--repo", required=True, type=Path)
     parser.add_argument("--task", required=True, help="Approved work item; use - to read stdin")
     parser.add_argument("--runner", choices=RUNNERS, action="append", required=True, help="Allowed runners, in order")
+    parser.add_argument("--skill", choices=_agent_hooks().NAMES, default="autocatalyze", help="Canonical skill included before starting a runner")
     parser.add_argument("--timeout", type=int, default=900)
     parser.add_argument("--local-only", action="store_true")
     _add_preconditions(parser)
@@ -862,12 +874,7 @@ def _check_delivery(path: Path | None) -> dict:
 
 def _check_agent_hooks(home: Path) -> dict:
     """File-state check: an installed agent without the Kafstyler mechanism is a warning."""
-    scripts = str(Path(__file__).resolve().parents[3] / "scripts")
-    if scripts not in sys.path:
-        sys.path.append(scripts)
-    from agent_hooks import Installer
-
-    rows = Installer(home, "check", cli=False).run()
+    rows = _agent_hooks().Installer(home, "check", cli=False).run()
     missing = [f"{row['agent']}: {row['path']}" for row in rows if not row["ok"]]
     return {"status": "warn" if missing else "ok", "agents": len(rows), "missing": missing}
 

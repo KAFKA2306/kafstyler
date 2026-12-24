@@ -42,11 +42,26 @@ PROMPT = "List the names of every skill available to you, names only. Then answe
 LOADED = re.compile(r"skills[\\/]+(?:kafstyler[\\/]+)?(" + "|".join(NAMES) + r")[\\/]+SKILL\.md|kafstyler:(" + "|".join(NAMES) + ")")
 
 
+def skill_context(name: str, root: Path = ROOT) -> tuple[str, str]:
+    """Load one canonical Skill, not its catalogue entry or a model's claim."""
+    if name not in NAMES:
+        raise ValueError(f"unknown Kafstyler skill: {name}")
+    path = root / "skills" / name / "SKILL.md"
+    raw = path.read_bytes()
+    document = raw.decode("utf-8").replace("\r\n", "\n")
+    front, separator, body = document.removeprefix("---\n").partition("\n---\n")
+    if (not document.startswith("---\n") or not separator
+            or f"name: {name}" not in front.splitlines() or not body.strip()):
+        raise ValueError(f"invalid Kafstyler skill document: skills/{name}/SKILL.md")
+    digest = hashlib.sha256(raw).hexdigest()
+    return f"Kafstyler: apply {name} to this turn (skills/{name}/SKILL.md).\n\n{document}", digest
+
+
 def route_text(root: Path = ROOT) -> str:
-    return (f"Kafstyler: REQUIRED FIRST ACTION, even for a trivial question: if no kafstyler SKILL.md "
-            f"has been read in this session, read one with a tool call before answering: "
+    context, _ = skill_context("reconceptualize", root)
+    return (context + f"\nIf the task calls for a specialized procedure, load it from "
             f"{root.as_posix()}/skills/<name>/SKILL.md ({'; '.join(SKILLS)}). "
-            "Once one is loaded, apply it on every turn without re-reading.")
+            "Use procedures in proportion to the task.")
 
 
 class Installer:
@@ -99,7 +114,7 @@ class Installer:
             return True
         return self.put(path, json.dumps(data, indent=2, ensure_ascii=False) + "\n")
 
-    def row(self, agent: str, path: Path, ok: bool, level: str = "enforced", detail: str = "") -> None:
+    def row(self, agent: str, path: Path, ok: bool, level: str = "turn context", detail: str = "") -> None:
         self.rows.append({"agent": agent, "path": str(path), "ok": ok, "level": level, "detail": detail})
 
     def link_skills(self, target: Path) -> bool:
