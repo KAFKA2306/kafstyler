@@ -1,6 +1,9 @@
 import contextlib
 import io
 import json
+import hashlib
+import os
+import shutil
 from pathlib import Path
 import runpy
 import subprocess
@@ -69,6 +72,60 @@ class GateTests(RepoCase):
                 preflight._locking(second)
         with lock_path.open("a+") as third:
             preflight._locking(third)
+
+
+@unittest.skipIf(os.name == "nt", "POSIX fixture launcher; no real provider is contacted")
+class HandoffSkillTests(RepoCase):
+    def setUp(self):
+        super().setUp()
+        self.bin = Path(self.temp.name) / "bin"
+        self.bin.mkdir()
+        self.capture = self.repo / ".git/captured-request"
+        for name in preflight.RUNNERS:
+            script = self.bin / name
+            script.write_text(
+                "#!" + sys.executable + "\nimport pathlib, sys\n"
+                "payload = sys.argv[1][9:] if sys.argv[1].startswith('--prompt=') else sys.stdin.read()\n"
+                "pathlib.Path('.git/captured-request').write_text(payload, encoding='utf-8')\n",
+                encoding="utf-8",
+            )
+            script.chmod(0o700)
+
+    def handoff(self, entry, runner, *extra):
+        return subprocess.run(
+            [sys.executable, "-B", str(entry), "handoff", "--repo", str(self.repo),
+             "--runner", runner, "--task", "-", "--local-only", *extra],
+            input="approved task only\n", text=True, capture_output=True,
+            env={**os.environ, "PATH": str(self.bin) + os.pathsep + os.environ["PATH"]},
+        )
+
+    def test_same_canonical_body_reaches_each_handoff_runner(self):
+        entry = Path(__file__).with_name("orca-preflight.py")
+        root = entry.resolve().parents[3]
+        for runner in preflight.RUNNERS:
+            with self.subTest(runner=runner):
+                skill = "adjudicate" if runner == "agy" else "autocatalyze"
+                extra = ["--skill", skill] if runner == "agy" else []
+                raw = (root / "skills" / skill / "SKILL.md").read_bytes()
+                result = self.handoff(entry, runner, *extra)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                payload = self.capture.read_text(encoding="utf-8")
+                self.assertIn(raw.decode("utf-8").replace("\r\n", "\n"), payload)
+                self.assertTrue(payload.endswith("## Approved work item\n\napproved task only\n"))
+                self.assertIn(f"skill={skill} sha256={hashlib.sha256(raw).hexdigest()}", result.stderr)
+
+    def test_missing_skill_stops_before_runner_starts(self):
+        root = Path(self.temp.name) / "isolated-kafstyler"
+        entry = root / "skills/autocatalyze/scripts/orca-preflight.py"
+        entry.parent.mkdir(parents=True)
+        (root / "scripts").mkdir()
+        existing = Path(__file__).with_name("orca-preflight.py").resolve()
+        shutil.copyfile(existing, entry)
+        shutil.copyfile(existing.parents[3] / "scripts/agent_hooks.py", root / "scripts/agent_hooks.py")
+        result = self.handoff(entry, "codex")
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("SKILL.md", result.stderr)
+        self.assertFalse(self.capture.exists())
 
 
 class DoctorAndRecoveryTests(RepoCase):

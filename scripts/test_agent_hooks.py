@@ -44,6 +44,23 @@ class AgentHooksTest(unittest.TestCase):
         self.assertTrue((self.home / ".agents/skills/disprove/SKILL.md").is_file())
         self.assertEqual(len(list(self.hooks.parent.glob("hooks.json.kafstyler-bak-*"))), 1)
 
+    def test_hook_payload_contains_canonical_skill_not_just_a_catalogue(self):
+        self.run_mode("install")
+        body = (agent_hooks.ROOT / "skills/reconceptualize/SKILL.md").read_text(encoding="utf-8")
+        route = (self.home / ".kafstyler/route.txt").read_text(encoding="utf-8")
+        self.assertIn(body, route)
+        ext = (self.home / ".pi/agent/extensions/kafstyler-route.ts").read_text(encoding="utf-8")
+        self.assertIn(json.dumps(route.rstrip()), ext)
+
+    def test_skill_context_rejects_catalogue_only_or_missing_body(self):
+        path = self.home / "skills/disprove/SKILL.md"
+        path.parent.mkdir(parents=True)
+        with self.assertRaises(FileNotFoundError):
+            agent_hooks.skill_context("disprove", self.home)
+        path.write_text("---\nname: disprove\n---\n", encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "invalid Kafstyler skill document"):
+            agent_hooks.skill_context("disprove", self.home)
+
     def test_uninstall_removes_only_ours(self):
         self.run_mode("install")
         self.run_mode("uninstall")
