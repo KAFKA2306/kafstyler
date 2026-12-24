@@ -1,10 +1,5 @@
 {
   "name": "kafstyler",
-  "description": "判断原理と再利用可能な実行契約に基づく8スキルと、毎ターンの経路指示フック",
-  "repository": "https://github.com/KAFKA2306/kafstyler",
-  "hooks": {
-    "UserPromptSubmit": [
-      { "hooks": [ { "type": "command", "command": "cat \"${CLAUDE_PLUGIN_ROOT}/.claude-plugin/route.txt\"", "timeout": 10 } ] }
-    ]
-  }
+  "description": "判断原理と再利用可能な実行契約に基づく8スキル。毎ターンの経路指示と停止ゲートは scripts/agent_hooks.py が各プロファイルの settings.json に入れる",
+  "repository": "https://github.com/KAFKA2306/kafstyler"
 }

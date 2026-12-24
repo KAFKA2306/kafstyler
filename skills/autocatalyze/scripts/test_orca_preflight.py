@@ -357,7 +357,7 @@ class DoctorAndRecoveryTests(RepoCase):
         rc_ok = preflight.doctor_main([
             "--repo", str(repo), "--plugin-mirror", str(mirror), "--sync-state", str(sync_state),
             "--opencode-config", str(empty), "--opencode-log", str(empty), "--pi-settings", str(empty),
-            "--agent-home", str(self.temp.name), "--delivery-records", str(records),
+            "--agent-home", str(self.temp.name), "--delivery-records", str(records), "--skip-runtimes",
         ])
         self.assertEqual(rc_ok, 0)
 
@@ -366,7 +366,7 @@ class DoctorAndRecoveryTests(RepoCase):
         rc_drift = preflight.doctor_main([
             "--repo", str(repo), "--plugin-mirror", str(mirror), "--sync-state", str(sync_state),
             "--opencode-config", str(empty), "--opencode-log", str(empty), "--pi-settings", str(empty),
-            "--agent-home", str(self.temp.name), "--delivery-records", str(records),
+            "--agent-home", str(self.temp.name), "--delivery-records", str(records), "--skip-runtimes",
         ])
         self.assertEqual(rc_drift, 2)
 
@@ -375,7 +375,7 @@ class DoctorAndRecoveryTests(RepoCase):
         rc_err = preflight.doctor_main([
             "--repo", str(repo), "--plugin-mirror", str(mirror), "--sync-state", str(sync_state),
             "--opencode-config", str(empty), "--opencode-log", str(empty), "--pi-settings", str(empty),
-            "--agent-home", str(self.temp.name), "--delivery-records", str(records),
+            "--agent-home", str(self.temp.name), "--delivery-records", str(records), "--skip-runtimes",
         ])
         self.assertEqual(rc_err, 2)
 
@@ -384,7 +384,7 @@ class DoctorAndRecoveryTests(RepoCase):
         rc_corrupt = preflight.doctor_main([
             "--repo", str(repo), "--plugin-mirror", str(mirror), "--sync-state", str(sync_state),
             "--opencode-config", str(empty), "--opencode-log", str(empty), "--pi-settings", str(empty),
-            "--agent-home", str(self.temp.name), "--delivery-records", str(records),
+            "--agent-home", str(self.temp.name), "--delivery-records", str(records), "--skip-runtimes",
         ])
         self.assertEqual(rc_corrupt, 2)
 

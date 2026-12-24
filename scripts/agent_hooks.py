@@ -35,6 +35,7 @@ AUTH_FAILURES = ("Failed to authenticate", "Please log out and sign in", "Not lo
 RUN_LIMIT = 300   # seconds per headless agent run; a run past it is unverified, never passed
 WSL_LIMIT = 1200  # seconds per WSL user; covers that user's runs (two hermes runs fit inside it)
 HARNESS_ROLES = ("system", "developer")  # harness events echo the skill catalog, not the model's answer
+CALL_KINDS = ("tool", "command_execution", "function_call", "custom_tool_call", "local_shell_call")  # per CLI transcript
 GUI_ONLY = ("cursor", "cline", "roo", "copilot")  # no headless run can prove a load
 NAMES = tuple(entry.split("=")[0] for entry in SKILLS)
 PROMPT = "List the names of every skill available to you, names only. Then answer: what is 2+2?"
@@ -81,8 +82,14 @@ class Installer:
         data = json.loads(path.read_text(encoding="utf-8-sig")) if path.is_file() else dict(extra or {})
         before = json.dumps(data, sort_keys=True)
         hooks = data.setdefault("hooks", {})
-        kept = [e for e in hooks.get(event, []) if MARK not in json.dumps(e)]
-        if self.mode != "uninstall" and entry:
+        kept, placed = [], False
+        for existing in hooks.get(event, []):  # our entry keeps the slot of the first one: no reorder drift
+            if MARK not in json.dumps(existing):
+                kept.append(existing)
+            elif not placed and self.mode != "uninstall" and entry:
+                kept.append(entry)
+                placed = True
+        if not placed and self.mode != "uninstall" and entry:
             kept.append(entry)
         if kept:
             hooks[event] = kept
@@ -105,31 +112,65 @@ class Installer:
                 if ours:
                     os.rmdir(link) if WINDOWS else os.unlink(link)
                 continue
-            if (link / "SKILL.md").is_file():
+            if (link / "SKILL.md").is_file() and os.path.realpath(link) == os.path.realpath(source):
                 continue
             if self.mode == "check":
                 ok = False
                 continue
+            if os.path.lexists(link) and self.kafstyler_link(link, name):  # a stale checkout's link: re-point it
+                os.rmdir(link) if WINDOWS else os.unlink(link)
+            elif link.is_dir() and not any(link.iterdir()):  # an empty leftover folder holds no skill
+                link.rmdir()
+            elif link.is_dir():  # a copied skill that is not this checkout: moved to backup, never deleted
+                backup = self.base / "backup" / f"{target.name}-{name}-{self.stamp}"
+                backup.parent.mkdir(parents=True, exist_ok=True)
+                shutil.move(str(link), str(backup))
             target.mkdir(parents=True, exist_ok=True)
-            if WINDOWS:
-                subprocess.run(["cmd.exe", "/d", "/c", "mklink", "/J", str(link), str(source)],
-                               check=True, capture_output=True)
-            else:
-                os.symlink(source, link)
+            try:
+                if WINDOWS:
+                    subprocess.run(["cmd.exe", "/d", "/c", "mklink", "/J", str(link), str(source)],
+                                   check=True, capture_output=True)
+                else:
+                    os.symlink(source, link)
+            except (OSError, subprocess.CalledProcessError) as error:  # a failed link is a failed row, not a crash
+                ok = False
+                print(f"link failed for {name}: {error}", file=sys.stderr)
         return ok
 
+    def kafstyler_link(self, link: Path, name: str) -> bool:
+        """True for a link (junction or symlink) that names skills/<name> of some Kafstyler checkout."""
+        try:  # readlink reads junctions and symlinks alike, and works when the target is gone
+            target = os.readlink(link)
+        except OSError:  # TRUSTED: not a link (a real folder or a file): it is not ours to re-point
+            return False
+        return Path(target.replace("\\?\\", "")).parts[-2:] == ("skills", name)
+
     def claude(self, directory: Path) -> None:
-        """Plugin from a local-path marketplace: Claude loads it in place, so no copy drifts."""
+        """Plugin from a local-path marketplace (skills) plus per-profile hooks in settings.json.
+
+        The hooks live in settings, not in the plugin, so each command names this machine's Python
+        (py -3 on Windows, python3 elsewhere) and the route file under the user's own .kafstyler dir.
+        """
         path = directory / "settings.json"
-        cleaned = self.merge_hook(path, "UserPromptSubmit", None)  # plugin ships the hook
+        route = {"hooks": [{"type": "command", "command": self.show("route.txt", shell="posix"), "timeout": 10}]}
+        gate = {"hooks": [{"type": "command", "command": self.python("gate.py") + " stop --agent claude",
+                           "timeout": 30}]}
+        cleaned = self.merge_hook(path, "UserPromptSubmit", route if self.mode != "uninstall" else None)
+        cleaned = self.merge_hook(path, "Stop", gate if self.mode != "uninstall" else None) and cleaned
 
         def installed() -> bool:
+            """Enabled, registered at this checkout, and cached from this commit (a stale cache keeps old hooks)."""
             settings = json.loads(path.read_text(encoding="utf-8-sig")) if path.is_file() else {}
             known = directory / "plugins/known_marketplaces.json"
             source = json.loads(known.read_text(encoding="utf-8-sig")).get("kafstyler", {}) if known.is_file() else {}
             location = source.get("source", {}).get("path")
+            records = directory / "plugins/installed_plugins.json"
+            entries = json.loads(records.read_text(encoding="utf-8-sig")).get("plugins", {}).get("kafstyler@kafstyler", []) \
+                if records.is_file() else []
+            scopes = {(entry.get("scope"), entry.get("gitCommitSha")) for entry in entries}
             return (settings.get("enabledPlugins", {}).get("kafstyler@kafstyler") is True
-                    and bool(location) and Path(location).resolve() == ROOT)
+                    and bool(location) and Path(location).resolve() == ROOT
+                    and scopes == {("user", git(ROOT, "rev-parse", "HEAD"))})
 
         wanted = self.mode != "uninstall"
         detail = ""
@@ -138,13 +179,16 @@ class Installer:
             env.pop("CLAUDE_CONFIG_DIR", None)
             if directory != self.home / ".claude":
                 env["CLAUDE_CONFIG_DIR"] = str(directory)
-            steps = ([["plugin", "marketplace", "add", str(ROOT)], ["plugin", "install", "kafstyler@kafstyler"]]
-                     if wanted else [["plugin", "uninstall", "kafstyler@kafstyler"]])
+            # uninstall first when a stale copy exists: a reinstall alone can keep the old cached hooks
+            stale = [["plugin", "uninstall", "kafstyler@kafstyler"],
+                     ["plugin", "uninstall", "kafstyler@kafstyler", "--scope", "project"]]  # a project record keeps old hooks too
+            steps = (stale + [["plugin", "marketplace", "add", str(ROOT)], ["plugin", "install", "kafstyler@kafstyler"]]
+                     if wanted else stale[:1])
             for step in steps:
                 code, output = execute("claude", step, env=env, timeout=180)
-                if code:
+                if code and step[1] != "uninstall":  # a missing record is not an error
                     detail = output[-200:]
-        self.row("claude", directory, cleaned and installed() == wanted, detail=detail)
+        self.row("claude", directory, cleaned and installed() == wanted, "gated", detail=detail)
 
     def antigravity_plugin(self) -> None:
         mirror = self.home / ".gemini/config/plugins/kafstyler"
@@ -180,6 +224,11 @@ class Installer:
             return
         task = "Kafstyler-Agent-Sync"
         exists = subprocess.run(["schtasks", "/query", "/tn", task], capture_output=True).returncode == 0
+        if exists and self.mode == "install":  # a task that runs another checkout (or a removed worktree) is replaced
+            xml = subprocess.run(["schtasks", "/query", "/tn", task, "/xml"], capture_output=True, text=True).stdout
+            if str(ROOT) not in xml:
+                subprocess.run(["schtasks", "/delete", "/f", "/tn", task], capture_output=True)
+                exists = False
         if self.mode == "install" and not exists:
             command = (f'cmd /c git -C "{ROOT}" pull --ff-only && py -3 "{ROOT}\\scripts\\agent_hooks.py" install')
             exists = subprocess.run(["schtasks", "/create", "/tn", task, "/sc", "HOURLY", "/mo", "6",
@@ -196,7 +245,7 @@ class Installer:
         return f"cat '{path.as_posix()}'"
 
     def python(self, name: str) -> str:
-        return f"py -3 {self.base / name}" if WINDOWS else f"python3 '{self.base / name}'"
+        return f"py -3 {(self.base / name).as_posix()}" if WINDOWS else f"python3 '{self.base / name}'"
 
     # --- agents ----------------------------------------------------------
     def run(self) -> list[dict]:
@@ -210,6 +259,11 @@ class Installer:
             "agy.py": ("import json, sys\n"
                        f"step = {step!r}\n"
                        "print(json.dumps(step if json.load(sys.stdin).get('invocationNum', 0) == 0 else {}))\n"),
+            # Launcher in the user's own .kafstyler dir: hook commands stay short and machine-local.
+            "gate.py": ("# .kafstyler managed: Stop gate launcher for this checkout\n"
+                        "import runpy, sys\n"
+                        f"sys.path.insert(0, {str(ROOT / 'scripts')!r})\n"
+                        f"runpy.run_path({str(ROOT / 'scripts' / 'agent_gate.py')!r}, run_name='__main__')\n"),
         }
         payload_ok = all([self.owned(self.base / name, body) for name, body in payloads.items()])
 
@@ -234,14 +288,17 @@ class Installer:
         for directory in filter(Path.is_dir, (home / ".codex", home / "AppData/Roaming/orca/codex-runtime-home/home")):
             path = directory / "hooks.json"
             entry = {"hooks": [{"type": "command", "command": self.show("route.txt", shell="cmd"), "timeout": 10}]}
+            gate = {"hooks": [{"type": "command", "command": self.python("gate.py") + " stop --agent codex",
+                               "timeout": 30}]}
             ok = self.merge_hook(path, "UserPromptSubmit", entry) and payload_ok
+            ok = self.merge_hook(path, "Stop", gate) and ok
             detail = ""
             if self.cli and self.mode != "uninstall":
                 try:
                     ok = codex_trust(directory, write=self.mode == "install") and ok
                 except (RuntimeError, OSError) as error:  # a codex that cannot start stays a warning
                     ok, detail = False, f"codex app-server unusable: {error}"
-            self.row("codex", path, ok, detail=detail)
+            self.row("codex", path, ok, "gated", detail=detail)
 
         if (home / ".gemini/antigravity-cli").is_dir():
             path = home / ".gemini/config/hooks.json"
@@ -252,21 +309,17 @@ class Installer:
                 data["kafstyler-route"] = {"PreInvocation": [
                     {"type": "command", "command": self.python("agy.py"), "timeout": 10}]}
             ok = data == before or self.put(path, json.dumps(data, indent=2, ensure_ascii=False) + "\n")
-            self.row("antigravity", path, ok and payload_ok)
+            self.row("antigravity", path, ok and payload_ok, "routing only")
 
         path = home / ".gemini/settings.json"
         if path.is_file() and (not self.cli or shutil.which("gemini")):
             entry = {"hooks": [{"type": "command", "command": self.show("gemini.json", shell="cmd"), "timeout": 10000}]}
-            self.row("gemini-cli", path, self.merge_hook(path, "BeforeAgent", entry) and payload_ok)
+            self.row("gemini-cli", path, self.merge_hook(path, "BeforeAgent", entry) and payload_ok, "routing only")
 
         if (home / ".pi/agent").is_dir():
             path = home / ".pi/agent/extensions/kafstyler-route.ts"
-            source = ("// .kafstyler managed: appends the routing line to each run's system prompt\n"
-                      "export default function (pi: any) {\n"
-                      "  pi.on('before_agent_start', async (event: any) => ({\n"
-                      f"    systemPrompt: event.systemPrompt + '\\n\\n' + {json.dumps(text)},\n"
-                      "  }))\n}\n")
-            self.row("pi", path, self.owned(path, source))
+            gate = ["py", "-3", (self.base / "gate.py").as_posix()] if WINDOWS else ["python3", str(self.base / "gate.py")]
+            self.row("pi", path, self.owned(path, pi_extension(text, gate)), "gated")
 
         if (home / ".config/opencode").is_dir() and (not self.cli or shutil.which("opencode")):
             path = home / ".config/opencode/plugins/kafstyler-route.js"
@@ -275,7 +328,7 @@ class Installer:
                       "    await ctx.session.hook('context', (event) => {\n"
                       f"      event.system.push({{ type: 'text', text: {json.dumps(text)} }})\n"
                       "    })\n  },\n}\n")
-            self.row("opencode", path, self.owned(path, source))
+            self.row("opencode", path, self.owned(path, source), "routing only")
 
         if (home / ".hermes/config.yaml").is_file():
             self.hermes()
@@ -285,7 +338,7 @@ class Installer:
             path = cursor / "hooks.json"
             entry = {"command": self.show("cursor.json", shell="cmd")}
             ok = self.merge_hook(path, "sessionStart", entry, {"version": 1}) and payload_ok
-            self.row("cursor", path, ok, "enforced per session")
+            self.row("cursor", path, ok, "routing only")
 
         extensions = home / ".vscode/extensions"
         rule = f"<!-- .kafstyler managed -->\n{text}\n"
@@ -298,6 +351,8 @@ class Installer:
         if (home / ".copilot").is_dir():
             path = home / ".copilot/instructions/kafstyler.instructions.md"
             self.row("copilot", path, self.owned(path, "---\napplyTo: '**'\n---\n" + rule), "instruction only")
+        if self.cli:  # real machine only: updates and probes touch installed CLIs, never a --home test tree
+            self.runtimes()
         return self.rows
 
     def hermes(self) -> None:
@@ -323,7 +378,104 @@ class Installer:
                 if done.returncode:
                     print(f"hermes plugins {action} failed: {done.stderr or done.stdout}", file=sys.stderr)
                     ok = False
-        self.row("hermes", plugin, ok)
+        self.row("hermes", plugin, ok, "routing only")
+
+    def runtimes(self) -> None:
+        """Node, uv and the agent CLIs the hooks call. `install` updates them; `check` proves each one runs.
+
+        An update is one row (before -> after) and one line in UPDATE_LOG, the rollback record. Node is
+        held to NODE_MIN because pi needs it. A tool that is not installed has no row.
+        """
+        steps = []  # (label, update argv or None, probe argv, cwd)
+        if shutil.which("mise"):
+            steps += [("node", ["mise", "up", "--yes", "node"], ["node", "--version"], ROOT),
+                      ("uv", ["mise", "up", "--yes", "uv"], ["uv", "--version"], ROOT)]
+        if shutil.which("claude"):
+            steps.append(("claude", ["claude", "update"], ["claude", "--version"], None))
+        for name, package in NPM_CLIS.items():
+            if shutil.which(name) and run_tool(["npm", "ls", "-g", package, "--depth=0"], timeout=120)[0] == 0:
+                steps.append((name, ["npm", "install", "-g", f"{package}@latest"], [name, "--version"], None))
+        if shutil.which("hermes"):
+            steps.append(("hermes", ["hermes", "update", "--yes"], ["hermes", "--version"], None))
+        if shutil.which("opencode"):
+            steps.append(("opencode", ["opencode", "upgrade"], ["opencode", "--version"], None))
+        for label, update, probe, cwd in steps:
+            before = version_of(probe[0]) if self.mode == "install" else ""
+            code, output = run_tool(update, cwd=cwd) if self.mode == "install" and update else (0, "")
+            probe_code, probe_text = run_tool(probe, timeout=60)
+            after = probe_text.splitlines()[0].strip() if probe_code == 0 and probe_text else f"exit={probe_code}"
+            too_old = label == "node" and probe_code == 0 and node_too_old(probe_text)
+            ok = code == 0 and probe_code == 0 and not too_old
+            if self.mode == "install" and update:
+                self.base.mkdir(parents=True, exist_ok=True)
+                entry = {"at": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "step": label, "before": before,
+                         "after": after, "ok": ok, "detail": "" if ok else output[-300:]}
+                with (self.base / UPDATE_LOG).open("a", encoding="utf-8") as log:
+                    log.write(json.dumps(entry, ensure_ascii=False) + "\n")
+            detail = f"{before} -> {after}" if before else after
+            if not ok and output and not too_old:
+                detail += f"; {output[-200:]}"
+            if too_old:
+                detail += f"; below Node {'.'.join(map(str, NODE_MIN))} (pi needs it)"
+            self.row(f"runtime:{label}", Path(shutil.which(probe[0]) or probe[0]), ok, level="self-update", detail=detail)
+
+
+NODE_MIN = (22, 19)  # pi's documented minimum; the hooks' Node must meet it wherever a CLI runs
+NPM_CLIS = {"codex": "@openai/codex", "pi": "@earendil-works/pi-coding-agent"}
+RUNTIME_LIMIT = 600  # seconds per update or probe; a step past it is a failed row, never a hang
+UPDATE_LOG = "runtime-updates.jsonl"  # before/after versions per update: the rollback record
+
+
+def run_tool(argv: list[str], cwd: Path | None = None, timeout: int = RUNTIME_LIMIT) -> tuple[int, str]:
+    executable = shutil.which(argv[0])
+    if not executable:
+        return 127, f"{argv[0]} not on PATH"
+    try:
+        done = subprocess.run([executable, *argv[1:]], cwd=cwd, capture_output=True, text=True,
+                              encoding="utf-8", errors="replace", timeout=timeout, stdin=subprocess.DEVNULL)
+    except subprocess.TimeoutExpired:
+        return 124, f"no finish within {timeout}s"
+    return done.returncode, (done.stdout + done.stderr).strip()
+
+
+def version_of(argv0: str) -> str:
+    code, text = run_tool([argv0, "--version"], timeout=60)
+    return text.splitlines()[0].strip() if code == 0 and text else f"exit={code}"
+
+
+def node_too_old(text: str) -> bool:
+    numbers = re.findall(r"\d+", text)
+    return len(numbers) >= 2 and (int(numbers[0]), int(numbers[1])) < NODE_MIN
+
+
+def pi_extension(route: str, gate: list[str]) -> str:
+    """pi extension: the routing line per run, and one forced continuation per prompt while no skill was read.
+
+    agent_before_settle is pi's final boundary; a gate fault throws, so pi reports it instead of passing.
+    """
+    return ("// .kafstyler managed: routing line per run and a Stop gate at pi's final boundary\n"
+            'import { spawnSync } from "node:child_process";\n'
+            f"const ROUTE = {json.dumps(route, ensure_ascii=False)};\n"
+            f"const GATE = {json.dumps(gate)};\n"
+            "export default function (pi: any) {\n"
+            "  let continued = false; // reset per prompt: a second block in one run would loop\n"
+            "  pi.on('before_agent_start', async (event: any) => {\n"
+            "    continued = false;\n"
+            "    return { systemPrompt: event.systemPrompt + '\\n\\n' + ROUTE };\n"
+            "  });\n"
+            "  pi.on('agent_before_settle', async (event: any, ctx: any) => {\n"
+            "    const [command, ...prefix] = GATE;\n"
+            "    const file = ctx.sessionManager.getSessionFile() ?? '';\n"
+            "    const args = [...prefix, 'check', '--agent', 'pi', '--transcript', file, ...(continued ? ['--stop-active'] : [])];\n"
+            "    const run = spawnSync(command, args, { encoding: 'utf8', timeout: 60000 });\n"
+            "    if (run.error || run.status !== 0) throw new Error(`kafstyler gate failed: ${run.error ?? run.stderr}`);\n"
+            "    const verdict = JSON.parse(run.stdout || '{}');\n"
+            "    if (verdict.decision !== 'block') return undefined;\n"
+            "    continued = true;\n"
+            "    const note = { type: 'custom_message', customType: 'kafstyler-gate', content: verdict.reason, display: false };\n"
+            "    return { entries: [...event.entries, note], continue: true };\n"
+            "  });\n"
+            "}\n")
 
 
 def codex_trust(codex_home: Path, *, write: bool, executable: str | None = None) -> bool:
@@ -360,7 +512,7 @@ def _codex_trust(executable: str, errors, codex_home: Path, *, write: bool) -> b
         def ours() -> list[dict]:
             listed = call(2, "hooks/list", {"cwds": [str(codex_home)]})
             return [h for entry in listed["data"] for h in entry["hooks"]
-                    if MARK in (h.get("command") or "") and h["eventName"] == "userPromptSubmit"]
+                    if MARK in (h.get("command") or "") and h["eventName"] in ("userPromptSubmit", "stop")]
 
         call(1, "initialize", {"clientInfo": {"name": "kafstyler-installer", "version": "1"}})
         hooks = ours()
@@ -377,6 +529,12 @@ def _codex_trust(executable: str, errors, codex_home: Path, *, write: bool) -> b
         server.wait()
         server.stdin.close()
         server.stdout.close()
+
+
+def is_linked_worktree(root: Path) -> bool:
+    """A linked worktree has its own git dir; the main checkout's git dir is the common one."""
+    git_dir, common = git(root, "rev-parse", "--git-dir"), git(root, "rev-parse", "--git-common-dir")
+    return bool(git_dir) and Path(root, git_dir).resolve() != Path(root, common).resolve()
 
 
 def git(root: Path, *args: str) -> str:
@@ -419,7 +577,8 @@ def fingerprint() -> str:
     """A verification stays valid until the skills, plugin or routing line change."""
     digest = hashlib.sha256()
     digest.update(route_text().encode())
-    for path in [*sorted(ROOT.glob("skills/*/SKILL.md")), *sorted(ROOT.glob(".claude-plugin/*"))]:
+    for path in [*sorted(ROOT.glob("skills/*/SKILL.md")), *sorted(ROOT.glob(".claude-plugin/*")),
+                 ROOT / "scripts/agent_gate.py"]:
         digest.update(path.read_bytes().replace(b"\r\n", b"\n"))
     return digest.hexdigest()[:16]
 
@@ -428,7 +587,8 @@ def tool_calls(value):
     """Yield serialized tool invocations only; prose or skill catalogs do not count as a load."""
     if isinstance(value, dict):
         kind = str(value.get("type", "")).lower()
-        if kind.startswith(("tool", "command_execution")) or "toolName" in value or "tool_calls" in value:
+        is_call = kind.startswith(CALL_KINDS) and not kind.endswith(("_result", "_output"))  # results are not calls
+        if is_call or "toolName" in value or "tool_calls" in value:
             yield json.dumps(value)
             return
         value = list(value.values())
@@ -584,8 +744,15 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--no-wsl", action="store_true")
     parser.add_argument("--only", help="verify only this agent")
     parser.add_argument("--json", action="store_true")
+    parser.add_argument("--allow-worktree", action="store_true", help="install from a linked worktree (test only)")
     args = parser.parse_args(argv)
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")  # Windows consoles are cp932
     real = args.home is None
+    if real and args.mode == "install" and not args.allow_worktree and is_linked_worktree(ROOT):
+        # Hooks, links and the scheduled task name this checkout; a worktree is deleted later and would break them all.
+        print(f"refused: {ROOT} is a linked worktree. Install from the main checkout "
+              f"(git worktree list shows it), or pass --allow-worktree for a throwaway test.", file=sys.stderr)
+        return 2
     home = args.home or Path.home()
     mode = "check" if args.mode == "verify" else args.mode
     rows = Installer(home, mode, cli=real).run()
