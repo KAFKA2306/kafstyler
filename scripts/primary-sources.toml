@@ -27,6 +27,45 @@
 "OpenClaw" = "https://github.com/openclaw/openclaw/releases.atom"
 "freee" = "https://developers.freee.co.jp/rss"
 "LayerX" = "https://tech.layerx.co.jp/rss"
+"Llama.cpp" = "https://github.com/ggml-org/llama.cpp/releases.atom"
+"vllm" = "https://github.com/vllm-project/vllm/releases.atom"
+"sglang" = "https://github.com/sgl-project/sglang/releases.atom"
+"ollama" = "https://github.com/ollama/ollama/releases.atom"
+"arxiv_cs_lg" = "https://rss.arxiv.org/rss/cs.LG"
+"arxiv_cs_cl" = "https://rss.arxiv.org/rss/cs.CL"
+"vrchat_official" = "https://ask.vrchat.com/c/official/31.rss"
+"vrchat_status" = "https://status.vrchat.com/history.rss"
+"unity_lts" = "https://unity.com/releases/editor/lts-releases.xml"
+"unity_blog" = "https://unity.com/blog/rss"
+"blender_code" = "https://code.blender.org/feed/"
+"modular_avatar" = "https://github.com/bdunderscore/modular-avatar/releases.atom"
+"ndmf" = "https://github.com/bdunderscore/ndmf/releases.atom"
+"lilToon" = "https://github.com/lilxyzw/lilToon/releases.atom"
+"eugeneyan" = "https://eugeneyan.com/rss"
+"trailofbits" = "https://blog.trailofbits.com/feed"
+"github_security_blog" = "https://github.blog/security/feed"
+"uv" = "https://github.com/astral-sh/uv/releases.atom"
+"duckdb" = "https://github.com/duckdb/duckdb/releases.atom"
+"dbt_core" = "https://github.com/dbt-labs/dbt-core/releases.atom"
+"publickey_ja" = "https://www.publickey1.jp/atom.xml"
+"arxiv_cs_se" = "https://rss.arxiv.org/rss/cs.SE"
+"deepmind_blog" = "https://deepmind.google/blog/rss.xml"
+"metr_feed" = "https://metr.org/feed.xml"
+"quanta_mag" = "https://www.quantamagazine.org/feed"
+"works_in_progress" = "https://www.worksinprogress.news/feed"
+"arxiv_condmat" = "https://rss.arxiv.org/rss/cond-mat.mtrl-sci"
+"arxiv_cs_ai" = "https://rss.arxiv.org/rss/cs.AI"
+"doe_rss" = "https://www.energy.gov/rss/listings.xml"
+"gevernova_rss" = "https://www.gevernova.com/news/rss.xml"
+"nvidia_rel" = "https://nvidianews.nvidia.com/releases.xml"
+"skhynix_rss" = "https://news.skhynix.com/feed"
+"amd_ir" = "https://ir.amd.com/rss/news-releases.xml"
+"synopsys_rss" = "https://news.synopsys.com/index.php?s=20295&pagetemplate=rss"
+"epoch_ai" = "https://epochai.substack.com/feed"
+"semianalysis" = "https://newsletter.semianalysis.com/feed"
+"utilitydive" = "https://www.utilitydive.com/feeds/news"
+"dcd_rss" = "https://www.datacenterdynamics.com/en/rss"
+"ieee_robotics" = "https://spectrum.ieee.org/feeds/topic/robotics.rss"
 
 [github]
 "Orca" = "https://api.github.com/repos/stablyai/orca/releases"
@@ -44,7 +83,7 @@
 "GitHub Engineering" = { url = "https://blog.github.com/engineering/", prefix = "/engineering/" }
 "LangChain" = { url = "https://www.langchain.com/blog", prefix = "/blog/" }
 "Google SRE" = { url = "https://sre.google/", prefix = "/resources/practices-and-processes/" }
-"AWS Builders’ Library" = { url = "https://builder.aws.com/learn/topics/builders-library", prefix = "/content/" }
+"AWS Builders' Library" = { url = "https://builder.aws.com/learn/topics/builders-library", prefix = "/content/" }
 
 "Google Testing" = { url = "https://testing.googleblog.com/", prefix = "/", path_regex = '^/[0-9]{4}/[0-9]{2}/[^/]+[.]html$' }
 
