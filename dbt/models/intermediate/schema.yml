@@ -1,0 +1,16 @@
+version: 2
+
+models:
+  - name: int_gate_events_daily
+    description: "Daily gate event counts by agent and outcome"
+    columns:
+      - name: event_date
+        tests: [not_null]
+      - name: agent
+        tests: [not_null]
+      - name: outcome
+        tests: [not_null]
+      - name: event_count
+        tests: [not_null]
+      - name: unique_sessions
+        tests: [not_null]

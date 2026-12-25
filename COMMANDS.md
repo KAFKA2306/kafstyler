@@ -7,7 +7,17 @@ tags:
 
 # 実行契約
 
-認可済みの既知コマンドは直ちに実行する。共通タスクはKafstylerの配置先で `mise run TASK ARGS`。未知のタスクだけ `mise tasks`、引数は `mise run TASK --help`。既存CLI・公式Skill・`mise` を再利用し、不足する契約だけ下表の参照先を読む。ホスト設定・秘密・費用認可は利用先に置き、不足時は停止する。
+認可済みの既知コマンドは直ちに実行する。共通タスクはKafstylerの配置先で `mise run TASK ARGS`。未知のタスクだけ `mise tasks`、引数は `mise run TASK --help`。
+
+## 迷ったらこのコマンドだけ（0トークン・再現保証）
+
+| 場面 | コマンド | 終了コードの意味 | 次の行動 |
+| --- | --- | --- | --- |
+| 作業開始前（ブランチ・ランタイム・リンク） | `mise run hygiene-preflight` | `0`正常 / `1`要修正 | 指摘項目を直して作業開始 |
+| 変更後の統合検証 | `mise run check` | `0`全通過 / `1`失敗 / `2`設定不備 | 失敗箇所を直して再実行 |
+| 運用データの集計・テスト（dbt） | `mise run dbt-build` | `0`全モデル・テスト通過 | `dbt/target/kafstyler.duckdb` を利用 |
+| 不要ファイルの安全な退避 | `mise run hygiene-quarantine -- --dest DIR [--dry-run] FILE...` | `0`SHA一致確認済み / `2`欠損・不一致 | `manifest.json` を確認 |
+| Vault・散乱データの棚卸し | `mise run hygiene-vault-audit -- --root PATH` | `0`一覧出力 / `2`パス不存在 | dbt未整備・肥大Vaultを特定 |
 
 ## CIのランナー選び
 
@@ -44,5 +54,6 @@ tags:
 | `mise run handoff --repo PATH --task - --runner ...` | 排他・origin照合・検証付き単発CLI引き渡し |
 | `mise run pc-opt-sample` / `pc-opt-check` / `pc-opt-summarize` | PCメモリ・電力の読み取り専用計測・候補判定・0トークン集計 |
 | `mise run model-select --policy PATH` | モデル候補のパレート選定（[select-models.mjs](skills/adjudicate/scripts/select-models.mjs)） |
-| `mise run okf-scan PATH` / `vault-query` / `vault-correct` | OKF v0.3 / Knowledge Compiler 検索・修正 |
+| `mise run dbt-build` | Kafstylerのdbt-duckdbモデルを `staging → intermediate → marts` でビルド・テスト（[dbt/README.md](dbt/README.md)） |
+| `mise run okf-scan PATH` | OKF v0.3 バンドルのJSON検索 |
 | `mise run comfy-submit` / `comfy-history` / `comfy-output` / `tripo-task` | ComfyUIローカル実行・Tripo v3タスク照会 |

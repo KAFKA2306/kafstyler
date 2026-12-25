@@ -1,0 +1,26 @@
+version: 2
+
+models:
+  - name: mart_agent_gate_summary
+    description: "Agent x day stop-gate summary with pass/blocked/unloaded counts and pass rate"
+    columns:
+      - name: event_date
+        tests: [not_null]
+      - name: agent
+        tests: [not_null]
+      - name: total_events
+        tests: [not_null]
+      - name: pass_rate_pct
+        tests: [not_null]
+
+  - name: mart_runtime_health
+    description: "Latest update status per CLI tool"
+    columns:
+      - name: tool_name
+        tests:
+          - not_null
+          - unique
+      - name: last_updated_at
+        tests: [not_null]
+      - name: is_ok
+        tests: [not_null]

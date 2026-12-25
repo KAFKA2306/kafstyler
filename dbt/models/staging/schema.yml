@@ -1,0 +1,30 @@
+version: 2
+
+models:
+  - name: stg_kafstyler__gate_events
+    description: "Normalized Kafstyler stop-gate telemetry events from ~/.kafstyler/gate.jsonl"
+    columns:
+      - name: event_at
+        tests: [not_null]
+      - name: event_date
+        tests: [not_null]
+      - name: agent
+        tests: [not_null]
+      - name: session_id
+        tests: [not_null]
+      - name: outcome
+        tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ['pass', 'blocked', 'unloaded', 'fault']
+
+  - name: stg_kafstyler__runtime_updates
+    description: "Normalized Kafstyler CLI runtime update log from ~/.kafstyler/runtime-updates.jsonl"
+    columns:
+      - name: updated_at
+        tests: [not_null]
+      - name: tool_name
+        tests: [not_null]
+      - name: is_ok
+        tests: [not_null]

@@ -1,0 +1,8 @@
+kafstyler:
+  target: dev
+  outputs:
+    dev:
+      type: duckdb
+      path: dbt/target/kafstyler.duckdb
+      schema: main
+      threads: 2

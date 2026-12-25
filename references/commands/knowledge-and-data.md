@@ -13,21 +13,9 @@ tags:
 
 CLI検索では、採用版の上流checkoutを `OKF_ROOT` に指定し、Python 3.12とPyYAML 6.0.2はmiseタスク内でuvが管理する。初回導入時だけ上流を利用環境の外部資材ディレクトリへ取得し、`git -C "$OKF_ROOT" checkout --detach 527e81aff55992be21507e97004286789126f88c` で採用版を指定する。Kafstyler本体のブランチは変更しない。例：`mise run okf-scan ./vault --grep "topic"`。出力はJSON。入力はbundle rootと検索条件。
 
-**Knowledge Compiler 1.3.1**：[採用版README](https://github.com/GoogleCloudPlatform/knowledge-compiler/blob/52e0f4bd2a01f2dec55c380d9ed4b42d38ace7fe/README.md) · [CLI安定性契約](https://github.com/GoogleCloudPlatform/knowledge-compiler/blob/52e0f4bd2a01f2dec55c380d9ed4b42d38ace7fe/STABILITY.md)。実行にはmiseが管理するuvとPython 3.12を使い、上流の採用コミットをmise.tomlに固定する。通常のmiseタスクには別途インストール不要。
+**Knowledge Compiler**：上流の[README](https://github.com/GoogleCloudPlatform/knowledge-compiler/blob/52e0f4bd2a01f2dec55c380d9ed4b42d38ace7fe/README.md)と[CLI安定性契約](https://github.com/GoogleCloudPlatform/knowledge-compiler/blob/52e0f4bd2a01f2dec55c380d9ed4b42d38ace7fe/STABILITY.md)を正本とする。Kafstyler本体には7個の `vault-*` ラッパーやbash保守スクリプトを重複保持しない。必要な案件だけ `uv tool run --python 3.12 --from "knowledge-compiler[extract] @ git+https://github.com/GoogleCloudPlatform/knowledge-compiler.git@52e0f4bd2a01f2dec55c380d9ed4b42d38ace7fe" <vault-init|vault-extract|vault-query|vault-correct|vault-graph>` を直接呼ぶ。
 
-| 操作 | 共通タスク |
-| --- | --- |
-| 単体CLIの明示導入 | `mise run vault-install` |
-| 保管庫の初期化 | `mise run vault-init --target ./vault` |
-| 原資料の取り込み | `mise run vault-extract ./source.pdf --vault ./vault` |
-| 知識検索 | `mise run vault-query "topic" --vault ./vault --json` |
-| 既知の誤情報を修正 | `mise run vault-correct "正しい記述" --stale "旧記述" --target "NOTE" --vault-path ./vault --apply --json` |
-| グラフ表示 | `mise run vault-graph ./vault` |
-| 既存の取り込み・修復・コミット | `OBSIDIAN_VAULT_PATH=/path/to/vault mise run vault-maintain` |
-
-`vault-correct` は `--apply` がない場合は書き込まない。修正対象と新旧の記述が特定され、書き込みが認可された場合だけ実行する。上流が保持する歴史資料を改変しない。
-
-保守の環境変数・排他・Git/非Gitモードは[既存スクリプト](../../skills/canonicalize/scripts/vault-maintenance.sh)を正本とする。保守タスクは書き込みを伴うため閲覧用途では使わない。
+**Kafstyler dbt層**：自身の運用テレメトリ（`gate.jsonl`・`runtime-updates.jsonl`）は [dbt/](../../dbt/README.md) に置き、`mise run dbt-build` で `staging → intermediate → marts` をビルド・テストする。
 
 その他の形式・意味の契約：[JSON Schema 2020-12](https://json-schema.org/draft/2020-12)（構造） · [W3C PROV-O](https://www.w3.org/TR/prov-o/)（来歴） · [DCAT 3](https://www.w3.org/TR/vocab-dcat-3/)（カタログ） · [SKOS](https://www.w3.org/TR/skos-reference/)（概念） · [dbt Sources](https://docs.getdbt.com/docs/build/sources)（データ依存） · [Obsidian Properties](https://obsidian.md/help/properties)（保管庫の属性）。案件の採用形式だけを使う。
 
