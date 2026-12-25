@@ -48,10 +48,15 @@ class AgentHooksTest(unittest.TestCase):
         (self.home / ".claude").mkdir()
         self.run_mode("install")
         claude = json.loads((self.home / ".claude/settings.json").read_text(encoding="utf-8"))["hooks"]
-        self.assertIn("gate.py stop --agent claude", json.dumps(claude["Stop"]))
         self.assertIn("route.txt", json.dumps(claude["UserPromptSubmit"]))
         codex = json.loads(self.hooks.read_text(encoding="utf-8"))["hooks"]
-        self.assertIn("gate.py stop --agent codex", json.dumps(codex["Stop"]))
+        gate = (self.home / ".kafstyler/gate.py").as_posix()
+        for agent, config in (("claude", claude), ("codex", codex)):
+            with self.subTest(agent=agent):
+                command = config["Stop"][0]["hooks"][0]["command"]
+                launcher, action, flag, target = command.rsplit(" ", 3)
+                self.assertEqual((action, flag, target), ("stop", "--agent", agent))
+                self.assertTrue(launcher.endswith((f" {gate}", f" '{gate}'")), command)
         pi = (self.home / ".pi/agent/extensions/kafstyler-route.ts").read_text(encoding="utf-8")
         self.assertIn("agent_before_settle", pi)
         self.assertIn("gate.py", (self.home / ".kafstyler/gate.py").read_text(encoding="utf-8"))
