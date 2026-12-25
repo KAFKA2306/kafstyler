@@ -803,23 +803,62 @@ class SummarizeTests(TempDirCase):
         self.assertIn("text", report)
         self.assertIn("leaky", report["text"])
 
-    def test_summarize_cli_exit_0_and_empty_state(self):
+    def test_summarize_cli_status_matches_exit_code(self):
         state = self.tmp / "state" / "telemetry"
         state.mkdir(parents=True)
         now = datetime.now().astimezone()
         sample = snapshot(mode="idle", ts=now.isoformat(timespec="milliseconds"), processes=[proc_entry("steam", 1, ws_mb=50.0)])
-        (state / f"{now.strftime('%Y%m%d')}.jsonl").write_text(json.dumps(sample) + "\nnot json\n", encoding="utf-8")
+        log = state / f"{now.strftime('%Y%m%d')}.jsonl"
+        log.write_text(json.dumps(sample) + "\n", encoding="utf-8")
         code, out, err = self.run_cli("summarize", "--state-dir", str(self.tmp / "state"), "--days", "2")
-        self.assertEqual(code, 0)
+        self.assertEqual((code, json.loads(out)["status"]), (0, "ok"))
+        log.write_text(json.dumps(sample) + "\nnot json\n", encoding="utf-8")
+        code, out, err = self.run_cli("summarize", "--state-dir", str(self.tmp / "state"), "--days", "2")
+        self.assertEqual(code, 2)
         report = json.loads(out)
+        self.assertEqual(report["status"], "error")
         self.assertEqual(report["samples"], 1)
         self.assertEqual(report["corrupt_lines"], 1)
         self.assertIn("PCテレメトリ", report["text"])
         code, out, err = self.run_cli("summarize", "--state-dir", str(self.tmp / "missing"), "--days", "7")
-        self.assertEqual(code, 0)
+        self.assertEqual(code, 1)
         empty = json.loads(out)
+        self.assertEqual(empty["status"], "warn")
         self.assertEqual(empty["samples"], 0)
         self.assertEqual(empty["leak_candidates"], [])
+
+    def test_unmeasured_values_are_warn_not_ok(self):
+        now = datetime.now().astimezone()
+        sample = snapshot(mode="idle", ts=now.isoformat(timespec="milliseconds"),
+                          used_mb=None, cpu_percent=None, processes=[proc_entry("steam", 1, ws_mb=None, pws_mb=1.0)])
+        check = pc.evaluate_check(pc.load_config(), sample)
+        self.assertEqual(check["budgets"]["exceeded"], [])
+        self.assertEqual(
+            [(item["budget"], item["status"]) for item in check["budgets"]["unmeasured"]],
+            [("idle_ram_target_mb", "warn"), ("idle_cpu_pct_target", "warn")],
+        )
+        vr = pc.evaluate_check(pc.load_config(), snapshot(mode="vr", available_mb=None))
+        self.assertEqual([item["budget"] for item in vr["budgets"]["unmeasured"]], ["vr_extra_free_target_mb"])
+        telemetry = self.tmp / "state" / "telemetry"
+        telemetry.mkdir(parents=True)
+        (telemetry / f"{now.strftime('%Y%m%d')}.jsonl").write_text(json.dumps(sample) + "\n", encoding="utf-8")
+        code, out, err = self.run_cli("summarize", "--state-dir", str(self.tmp / "state"), "--days", "2")
+        report = json.loads(out)
+        self.assertEqual((code, report["status"]), (1, "warn"))
+        self.assertEqual(report["unmeasured_budgets"],
+                         {"leak_mb_per_24h": 1, "idle_ram_target_mb": 1, "idle_cpu_pct_target": 1})
+
+    def test_summarize_budget_exceeded_exit_1_and_bad_config_exit_2(self):
+        now = datetime.now().astimezone()
+        telemetry = self.tmp / "state" / "telemetry"
+        telemetry.mkdir(parents=True)
+        sample = snapshot(ts=now.isoformat(timespec="milliseconds"), used_mb=9000.0)
+        (telemetry / f"{now.strftime('%Y%m%d')}.jsonl").write_text(json.dumps(sample) + "\n", encoding="utf-8")
+        code, out, err = self.run_cli("summarize", "--state-dir", str(self.tmp / "state"), "--days", "2")
+        self.assertEqual((code, json.loads(out)["status"]), (1, "warn"))
+        bad = self.write_json("bad.json", {"allowlist": "steam"})
+        code, out, err = self.run_cli("summarize", "--config", str(bad), "--state-dir", str(self.tmp / "state"))
+        self.assertEqual((code, json.loads(out)["status"]), (2, "error"))
 
     def test_summarize_ignores_old_files_outside_days(self):
         now = datetime.now().astimezone()

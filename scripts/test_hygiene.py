@@ -24,6 +24,10 @@ def _init_git_repo(repo: Path) -> None:
     subprocess.run(["git", "-C", str(repo), "commit", "-m", "init"], check=True, capture_output=True)
 
 
+def _set_origin_main(repo: Path) -> None:
+    subprocess.run(["git", "-C", str(repo), "update-ref", "refs/remotes/origin/main", "HEAD"], check=True, capture_output=True)
+
+
 class HygieneTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -95,6 +99,7 @@ class HygieneTests(unittest.TestCase):
     def test_quarantine_git_bundle_and_ledger(self):
         repo = self.base / "sample-repo"
         _init_git_repo(repo)
+        _set_origin_main(repo)
         (repo / "README.md").write_text("hello dirty\n", encoding="utf-8")
         dest = self.base / "q-git"
         ledger = dest / "LEDGER.md"
@@ -110,6 +115,24 @@ class HygieneTests(unittest.TestCase):
         ledger_text = ledger.read_text(encoding="utf-8")
         self.assertIn("| 対象 | サイズ | 退避先 | SHA-256 | 根拠 |", ledger_text)
         self.assertIn("sample-repo", ledger_text)
+
+    def test_quarantine_refuses_repo_not_in_origin_main(self):
+        ahead = self.base / "ahead-repo"
+        _init_git_repo(ahead)
+        _set_origin_main(ahead)
+        subprocess.run(["git", "-C", str(ahead), "commit", "--allow-empty", "-m", "local only"], check=True, capture_output=True)
+        no_origin = self.base / "no-origin-repo"
+        _init_git_repo(no_origin)
+        first = self.base / "first.txt"
+        first.write_text("keep\n", encoding="utf-8")
+        dest = self.base / "q-refuse"
+        for repo in (ahead, no_origin):
+            for flags in (["--git-bundle"], []):
+                rc = hygiene.main(["quarantine", "--dest", str(dest), *flags, str(first), str(repo)])
+                self.assertEqual(rc, 2)
+                self.assertTrue(repo.is_dir())
+                self.assertTrue(first.is_file())
+                self.assertFalse(dest.exists())
 
     def test_quarantine_missing_file_fails_loudly(self):
         rc = hygiene.main(["quarantine", "--dest", str(self.base / "q"), str(self.base / "nope.txt")])

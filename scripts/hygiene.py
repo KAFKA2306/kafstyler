@@ -5,6 +5,7 @@ Subcommands:
   preflight [--repo PATH] [--owner-targets PATH] [--fail-on-dirty-upstream PATH]
                                   Git status, real runtime + Orca CLI check, .agents/skills copy check, broken links
   quarantine --dest DIR [--dry-run] [--git-bundle] [--ledger PATH] TARGET...
+                                  Repos whose HEAD is not in origin/main are refused (exit 2)
                                   Move files/repos with pre/post SHA-256, optional git bundle+patch, manifest.json & LEDGER.md
   vault-audit --root PATH [--top N] [--min-mb M]
                                   Fast os.scandir read-only vault/dir inventory (skips symlinks/junctions) and .duckdb check
@@ -248,6 +249,23 @@ def cmd_quarantine(args: argparse.Namespace) -> int:
     dest = Path(args.dest).resolve()
     entries: list[dict[str, object]] = []
     ledger_rows: list[tuple[str, str, str, str, str]] = []
+    # Check every repo before the first move so a refusal never leaves a partial quarantine.
+    for raw in args.files:
+        src = Path(raw).resolve()
+        if not (src.is_dir() and (src / ".git").exists()):
+            continue
+        merged = subprocess.run(
+            ["git", "-C", str(src), "merge-base", "--is-ancestor", "HEAD", "origin/main"],
+            capture_output=True, text=True, check=False,
+        )
+        if merged.returncode != 0:
+            reason = (
+                "HEAD is not contained in origin/main"
+                if merged.returncode == 1
+                else f"cannot verify against origin/main (rc={merged.returncode}): {merged.stderr.strip()}"
+            )
+            print(f"ERROR: refusing to quarantine {src}: {reason}; nothing was moved", file=sys.stderr)
+            return 2
     for raw in args.files:
         src = Path(raw).resolve()
         is_git_repo = src.is_dir() and (src / ".git").exists()

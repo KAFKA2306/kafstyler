@@ -6,6 +6,7 @@ check: 読み取り専用で安全に終了できる候補だけを判定する�
 apply: 明示時のみバックアップを先に作り、許可リスト対象へ通常終了を要求する。
 rollback: manifestを検証し、手動再起動候補を返す（v1は設定変更なし）。
 summarize: telemetry JSONLを0トークンで集計する。
+    終了コードはstatusと一致（0=ok 予算内、1=warn 超過か欠測、2=error 破損行・読取不能などの失敗）。
 """
 from __future__ import annotations
 
@@ -670,6 +671,21 @@ def evaluate_budgets(config: dict[str, Any], sample: dict[str, Any]) -> list[dic
     return exceeded
 
 
+def find_unmeasured_budgets(config: dict[str, Any], sample: dict[str, Any]) -> list[dict[str, Any]]:
+    """測定値が欠けて判定できない予算を返す。欠測は予算内とみなさない。"""
+    mode = sample.get("mode") or determine_mode([], config)
+    system = sample.get("system") or {}
+    required = {
+        "idle": (("idle_ram_target_mb", "used_mb"), ("idle_cpu_pct_target", "cpu_percent")),
+        "vr": (("vr_extra_free_target_mb", "available_mb"),),
+    }
+    return [
+        {"budget": budget, "status": "warn", "mode": mode}
+        for budget, field in required.get(mode, ())
+        if system.get(field) is None
+    ]
+
+
 def evaluate_check(
     config: dict[str, Any],
     first: dict[str, Any] | None,
@@ -767,7 +783,7 @@ def evaluate_check(
     return {
         "mode": mode,
         "memory": memory,
-        "budgets": {**budgets_targets, "exceeded": exceeded},
+        "budgets": {**budgets_targets, "exceeded": exceeded, "unmeasured": find_unmeasured_budgets(config, current)},
         "eligible": eligible,
         "skipped": skipped,
         "noop": noop,
@@ -1220,6 +1236,7 @@ def summarize_telemetry(
         "ppid_missing_samples": 0,
         "collector_overhead_missing": 0,
     }
+    unmeasured_budgets: dict[str, int] = {}
     for ts, sample in samples:
         mode = sample.get("mode") if sample.get("mode") in ("idle", "vr", "work") else "idle"
         samples_by_mode[mode] = samples_by_mode.get(mode, 0) + 1
@@ -1255,7 +1272,10 @@ def summarize_telemetry(
             key = normalize_name(proc.get("name"))
             if not key:
                 continue
-            ws = proc.get("ws_mb") if isinstance(proc.get("ws_mb"), (int, float)) else 0.0
+            if not isinstance(proc.get("ws_mb"), (int, float)):
+                unmeasured_budgets["leak_mb_per_24h"] = unmeasured_budgets.get("leak_mb_per_24h", 0) + 1
+                continue
+            ws = proc["ws_mb"]
             pws = proc.get("private_ws_mb") if isinstance(proc.get("private_ws_mb"), (int, float)) else 0.0
             bucket = per_name.setdefault(key, [0.0, 0.0])
             bucket[0] += float(ws)
@@ -1265,6 +1285,9 @@ def summarize_telemetry(
         for key, (ws_sum, pws_sum) in per_name.items():
             process_points.setdefault(key, []).append((ts, ws_sum, pws_sum))
 
+        for item in find_unmeasured_budgets(config, sample):
+            name = item["budget"]
+            unmeasured_budgets[name] = unmeasured_budgets.get(name, 0) + 1
         exceeded = evaluate_budgets(config, sample)
         if exceeded:
             day = str(sample.get("ts") or ts.date().isoformat())[:10]
@@ -1328,7 +1351,15 @@ def summarize_telemetry(
             "cpu_percent_max": _round(max(cpu_values) if cpu_values else None),
         }
 
+    if corrupt_lines or unreadable_files:
+        status = "error"
+    elif not samples or daily or leak_candidates or unmeasured_budgets:
+        status = "warn"
+    else:
+        status = "ok"
+
     report: dict[str, Any] = {
+        "status": status,
         "days": days,
         "samples": len(samples),
         "samples_by_mode": samples_by_mode,
@@ -1343,6 +1374,7 @@ def summarize_telemetry(
         "daily_budget_exceeded": dict(sorted(daily.items())),
         "budgets": dict(config.get("budgets", {})),
         "unavailable": unavailable,
+        "unmeasured_budgets": unmeasured_budgets,
     }
     lines = [f"PCテレメトリ: サンプル {len(samples)}件（直近{days}日、破損行 {corrupt_lines} を除外）"]
     lines.append("モード別: " + ", ".join(
@@ -1366,6 +1398,10 @@ def summarize_telemetry(
     lines.append(
         "取得不能: " + ", ".join(f"{key}={value}" for key, value in unavailable.items())
     )
+    lines.append(
+        "欠測の予算: " + (", ".join(f"{key}={value}" for key, value in unmeasured_budgets.items()) or "なし")
+    )
+    lines.append(f"判定: {status}（読取不能ファイル {unreadable_files}）")
     report["text"] = "\n".join(lines)
     return report
 
@@ -1513,11 +1549,13 @@ def main(argv: list[str] | None = None) -> int:
             state_dir = args.state_dir or default_state_dir()
             report = summarize_telemetry(state_dir, args.days, config)
             print(json.dumps(report, ensure_ascii=False, indent=2))
-            return 0
+            return {"ok": 0, "warn": 1, "error": 2}[report["status"]]
     except CollectorError as exc:
         print(f"エラー: {exc}", file=sys.stderr)
         return 2
     except (ValueError, OSError, json.JSONDecodeError) as exc:
+        if command == "summarize":
+            print(json.dumps({"status": "error", "error": str(exc)}, ensure_ascii=False))
         print(f"エラー: {exc}", file=sys.stderr)
         return 2
     return 2
