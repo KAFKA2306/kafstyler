@@ -39,7 +39,7 @@ tags:
 | 秘密情報 | [SOPS](https://getsops.io/docs/) · [mise連携](https://mise.jdx.dev/environments/secrets/sops.html) · [Gitleaks](https://github.com/gitleaks/gitleaks)。秘密をログや会話に出さない。独立した検査ジョブは追加しない |
 | 実行資材 | [agrの設計思想](https://zenn.dev/kafka2306/articles/9f9997babac335) · [公式Agent Skills配布仕様](https://agentskills.io/specification)。既存資材から選び、個別のインストール手順を複製しない |
 
-PCのメモリ・電力計測は `mise run pc-opt-sample`（読み取り専用サンプル追記）・`mise run pc-opt-check`（安全な候補判定、差分なしはexit 1）・`mise run pc-opt-summarize -- --days 7`（0トークン集計）を使い、明示時のみ `uv run --no-project --python 3.12 scripts/pc_optimize.py apply` / `rollback --backup-dir DIR` を実行する。
+PCのメモリ・電力計測は `mise run pc-opt-sample`（読み取り専用サンプル追記）・`mise run pc-opt-check`（安全な候補判定、差分なしはexit 1）・`mise run pc-opt-summarize -- --days 7`（0トークン集計。0=予算内、1=超過か欠測、2=破損行・読取不能などのエラー）を使い、明示時のみ `uv run --no-project --python 3.12 scripts/pc_optimize.py apply` / `rollback --backup-dir DIR` を実行する。
 
 ランタイム衛生・回復分類・差分スキップは `mise run doctor`（0トークン、正常0/警告1/阻害2。有効な自動化が2回連続で結果未達、または実行記録を読めない場合は警告）・`mise run outcomes -- [--days N]`（Orcaの実行記録とItemから到達率・失敗原因・証拠のない完了と、完了メモかコメントに `使用先: <実際に使った場所>` の行がある完了（使用済み）を数える。2026-12-23以降の完了で使用先がなければ `doctor` は警告する。改善の前後比較はこの数値を使う）・`uv run --no-project --python 3.12 python -B skills/autocatalyze/scripts/orca-preflight.py classify-error <signal>`（上限付き回復方針）・`mise run consolidate-precheck -- --input PATH --state-file FILE [--commit-state]`（不変時exit 1でLLMスキップ、変化時exit 0、入力欠落exit 2）・`mise run usage-audit -- --day YYYY-MM-DD --compact [--html PATH] [--max-session-tokens N] [--max-session-hours H]`（OpenCode DB/log/`tool-output`/Codex/Pi読み取り専用集計＋長大・長期セッション検出、`--wsl-root` 明示時のみWSL探索）を使う。`mise run skills-export` は既定で共通文書を同梱せず正本リンクへ書き換え（`--include-common-docs` / `--offline` で同梱）、dirty checkoutはexit 2で拒否する（`--allow-dirty` で解除）。
 `mise run local-llm-lock -- --slot SLUG [--lock-dir DIR] [--label TEXT] [--wait-ms MS] (--check | --run -- CMD...)` は直接GPU/llama.cppを起動する処理（検証・評価・性能計測・モデル取得）専用であり、gatewayでFIFO直列化済みのHTTP呼び出し元（pi/bots/automations）には絶対に使わない。
@@ -54,7 +54,7 @@ PCのメモリ・電力計測は `mise run pc-opt-sample`（読み取り専用�
    mise run hygiene-vault-audit -- --root PATH --top 10 --min-mb 50
    mise run hygiene-quarantine -- --dest DEST --git-bundle --ledger DEST/LEDGER.md TARGET...
    ```
-   `0`=検証済み退避 / `2`=bundle・verify・SHA不一致または対象欠損（移動前停止）。
+   `0`=検証済み退避 / `2`=bundle・verify・SHA不一致、対象欠損、またはgitリポジトリのHEADが `origin/main` に含まれない・確認できない（移動前停止。解除フラグなし）。
 2. **誤った「異常なし」防止（3値終了コード + Orca CLI 解決）**
    走査系は `0`=行動対象あり / `1`=差分なし正常 / `2`=走査失敗 `scan_failed` を守る。Windows で GUI の `Orca.exe`（rc=3罠）を拾わないよう `resolve_orca_cli()`（`ORCA_CLI_COMMAND` → `orca.cmd` 同居 `orca.exe` → `%LOCALAPPDATA%\Programs\orca\resources\bin\orca.exe`）を使う。
 3. **DuckDB 安全ビルド（単一 `uv py312` + アトミック入替）**
