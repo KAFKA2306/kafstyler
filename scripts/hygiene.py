@@ -23,6 +23,7 @@ import json
 import os
 from pathlib import Path
 import re
+import runpy
 import shutil
 import stat
 import subprocess
@@ -30,10 +31,10 @@ import sys
 
 LINK_RE = re.compile(r"\]\(([^)#\s]+)(?:#[^)\s]*)?\)")
 DATA_EXTS = {".csv", ".json", ".jsonl", ".sqlite", ".sqlite3", ".db", ".parquet"}
-STUB_MARKERS = ("windowsapps", "system32\\python", "system32/python")
 SKIP_DIRS = {".git", "node_modules", "target", ".venv"}
 REPARSE_POINT_ATTR = getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x0400)
 DBT_DUCKDB_REQUIREMENT = "dbt-duckdb==1.12.0"
+PREFLIGHT_PATH = Path(__file__).resolve().parents[1] / "skills" / "autocatalyze" / "scripts" / "orca-preflight.py"
 
 
 def is_link_or_junction(path: Path) -> bool:
@@ -135,13 +136,6 @@ def sha256_file(path: Path) -> str:
     return h.hexdigest()
 
 
-def is_stub_binary(path_str: str | None) -> bool:
-    if not path_str:
-        return False
-    low = path_str.lower()
-    return any(m in low for m in STUB_MARKERS)
-
-
 def find_broken_links(repo: Path) -> list[str]:
     broken: list[str] = []
     for doc_name in ("AGENTS.md", "COMMANDS.md", "README.md", "MISSION.md"):
@@ -208,7 +202,7 @@ def cmd_preflight(args: argparse.Namespace) -> int:
     python_which = shutil.which("python")
     uv_which = shutil.which("uv")
     dbt_which = shutil.which("dbt")
-    py_stub = is_stub_binary(python_which)
+    py_stub = runpy.run_path(str(PREFLIGHT_PATH))["_is_windows_stub"](python_which)
     orca_cli, orca_issues = resolve_orca_cli()
 
     if branch != "main":

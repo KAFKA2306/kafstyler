@@ -34,10 +34,25 @@ class HygieneTests(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
         self.base = Path(self.tmp.name)
 
-    def test_stub_detection(self):
-        self.assertTrue(hygiene.is_stub_binary(r"C:\Users\u\AppData\Local\Microsoft\WindowsApps\python.exe"))
-        self.assertTrue(hygiene.is_stub_binary(r"C:\Windows\System32\python.exe"))
-        self.assertFalse(hygiene.is_stub_binary(r"C:\Users\u\AppData\Roaming\uv\python\python.exe"))
+    def test_preflight_flags_windows_stub_python_on_path(self):
+        repo = self.base / "stub-repo"
+        _init_git_repo(repo)
+        stub_dir = self.base / "WindowsApps"
+        stub_dir.mkdir()
+        stub = stub_dir / ("python.exe" if os.name == "nt" else "python")
+        stub.write_bytes(b"MZ")
+        stub.chmod(0o755)
+        original_path = os.environ["PATH"]
+        self.addCleanup(os.environ.__setitem__, "PATH", original_path)
+        os.environ["PATH"] = str(stub_dir) + os.pathsep + original_path
+
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            rc = hygiene.main(["preflight", "--repo", str(repo)])
+        report = json.loads(buf.getvalue())
+        self.assertEqual(rc, 1)
+        self.assertTrue(report["runtime"]["python_is_stub"])
+        self.assertTrue(any("Windows stub" in i for i in report["issues"]))
 
     def test_resolve_orca_cli_explicit_gui_and_missing(self):
         gui_dir = self.base / "orca"

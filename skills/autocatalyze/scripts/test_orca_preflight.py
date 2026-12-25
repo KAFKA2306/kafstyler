@@ -505,6 +505,13 @@ class DoctorAndRecoveryTests(RepoCase):
         path.write_text(json.dumps(records), encoding="utf-8")
         self.assertEqual(preflight._check_delivery(path)["status"], "ok")
 
+    def test_windows_stub_detection(self):
+        self.assertTrue(preflight._is_windows_stub(r"C:\Users\u\AppData\Local\Microsoft\WindowsApps\python.exe"))
+        self.assertTrue(preflight._is_windows_stub(r"C:\Windows\System32\python.exe"))
+        self.assertTrue(preflight._is_windows_stub("C:/Windows/System32/python.exe"))
+        self.assertFalse(preflight._is_windows_stub(r"C:\Users\u\AppData\Roaming\uv\python\python.exe"))
+        self.assertFalse(preflight._is_windows_stub(None))
+
     def test_find_windows_python_shadow(self):
         import os
 
