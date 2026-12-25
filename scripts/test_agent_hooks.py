@@ -1,11 +1,36 @@
 import json
 import os
 from pathlib import Path
+import re
+import shlex
 import sys
 import tempfile
 import unittest
 
 import agent_hooks
+
+
+def argv_of(command: str) -> list[str]:
+    """The words the shell hands to the program. POSIX quoting applies off Windows; on Windows the generator never quotes, so whitespace words are the argv."""
+    if agent_hooks.WINDOWS:
+        return [word.strip("\"'") for word in shlex.split(command, posix=False)]
+    return shlex.split(command)
+
+
+def gate_call_matches(argv: list[str], tail: list[str]) -> bool:
+    """True when a word ending in gate.py is directly followed by `tail`, in that order, e.g. stop --agent claude."""
+    return any(word.endswith("gate.py") and argv[index + 1:index + 1 + len(tail)] == tail
+               for index, word in enumerate(argv))
+
+
+def stop_argvs(entries: list) -> list[list[str]]:
+    """The argv of every command hook in a Stop block: {"hooks": [{"type": "command", "command": ...}]}."""
+    return [argv_of(hook["command"]) for entry in entries for hook in entry.get("hooks", []) if "command" in hook]
+
+
+def assert_gate_call(test: unittest.TestCase, argvs: list[list[str]], tail: list[str]) -> None:
+    if not any(gate_call_matches(argv, tail) for argv in argvs):
+        test.fail(f"expected a gate.py call followed by {' '.join(tail)}; argv seen: {argvs!r}")
 
 
 class AgentHooksTest(unittest.TestCase):
@@ -48,21 +73,27 @@ class AgentHooksTest(unittest.TestCase):
         (self.home / ".claude").mkdir()
         self.run_mode("install")
         claude = json.loads((self.home / ".claude/settings.json").read_text(encoding="utf-8"))["hooks"]
+        assert_gate_call(self, stop_argvs(claude["Stop"]), ["stop", "--agent", "claude"])
         self.assertIn("route.txt", json.dumps(claude["UserPromptSubmit"]))
         codex = json.loads(self.hooks.read_text(encoding="utf-8"))["hooks"]
-        gate = (self.home / ".kafstyler/gate.py").as_posix()
-        for agent, config in (("claude", claude), ("codex", codex)):
-            with self.subTest(agent=agent):
-                command = config["Stop"][0]["hooks"][0]["command"]
-                launcher, action, flag, target = command.rsplit(" ", 3)
-                self.assertEqual((action, flag, target), ("stop", "--agent", agent))
-                self.assertTrue(launcher.endswith((f" {gate}", f" '{gate}'")), command)
+        assert_gate_call(self, stop_argvs(codex["Stop"]), ["stop", "--agent", "codex"])
         pi = (self.home / ".pi/agent/extensions/kafstyler-route.ts").read_text(encoding="utf-8")
         self.assertIn("agent_before_settle", pi)
+        # pi has no stop command: agent_before_settle runs GATE with `check --agent pi` appended (see pi_extension).
+        gate = json.loads(re.search(r"^const GATE = (.+);$", pi, re.MULTILINE).group(1))
+        assert_gate_call(self, [gate + ["check", "--agent", "pi"]], ["check", "--agent", "pi"])
         self.assertIn("gate.py", (self.home / ".kafstyler/gate.py").read_text(encoding="utf-8"))
         self.run_mode("uninstall")
         self.assertNotIn("Stop", json.loads(self.hooks.read_text(encoding="utf-8"))["hooks"])
         self.assertNotIn("Stop", json.loads((self.home / ".claude/settings.json").read_text(encoding="utf-8")).get("hooks", {}))
+
+    def test_gate_call_matcher_checks_argv_order_and_agent(self):
+        tail = ["stop", "--agent", "claude"]
+        self.assertTrue(gate_call_matches(["python3", "/tmp/a b/.kafstyler/gate.py", *tail], tail))
+        self.assertFalse(gate_call_matches(["python3", "/x/gate.py", "stop", "--agent", "codex"], tail))
+        self.assertFalse(gate_call_matches(["python3", "/x/gate.py", "--agent", "claude", "stop"], tail))
+        self.assertFalse(gate_call_matches(["python3", "/x/gate.py.bak", *tail], tail))
+        self.assertFalse(gate_call_matches(["python3", "'/x/gate.py'", *tail], tail))
 
     def test_hook_payload_contains_canonical_skill_not_just_a_catalogue(self):
         self.run_mode("install")
