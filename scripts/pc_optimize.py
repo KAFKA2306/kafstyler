@@ -1562,4 +1562,17 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
+    import traceback
+
+    def exit_uncaught(exc_type, exc, tb) -> None:
+        # Python's default exit 1 means noop/no_effect for check/apply and warn for summarize.
+        if issubclass(exc_type, (KeyboardInterrupt, SystemExit)):
+            sys.__excepthook__(exc_type, exc, tb)
+            return
+        traceback.print_exception(exc_type, exc, tb)
+        sys.stdout.flush()
+        sys.stderr.flush()
+        os._exit(2)
+
+    sys.excepthook = exit_uncaught
     raise SystemExit(main())

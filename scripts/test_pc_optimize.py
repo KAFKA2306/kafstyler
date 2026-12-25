@@ -2,7 +2,10 @@ from contextlib import redirect_stderr, redirect_stdout
 from datetime import datetime, timedelta
 import io
 import json
+import os
 from pathlib import Path
+import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -869,6 +872,37 @@ class SummarizeTests(TempDirCase):
         (telemetry / f"{old_ts.strftime('%Y%m%d')}.jsonl").write_text(json.dumps(old_sample) + "\n", encoding="utf-8")
         report = pc.summarize_telemetry(self.tmp / "state", 3, pc.load_config(), now=now)
         self.assertEqual(report["samples"], 0)
+
+
+class UncaughtExceptionExitTests(TempDirCase):
+    """入口の excepthook は子プロセスでだけ効くため、実際に起動して確かめる。"""
+
+    def run_script(self, *argv):
+        isolated = {key: str(self.tmp) for key in ("HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "TEMP", "TMP")}
+        return subprocess.run(
+            [sys.executable, "-B", pc.__file__, *argv],
+            capture_output=True, encoding="utf-8", env={**os.environ, **isolated}, timeout=60, check=False,
+        )
+
+    def assert_crash_exit_2(self, proc, exc_name):
+        self.assertEqual(proc.returncode, 2, proc.stderr)
+        self.assertIn("Traceback", proc.stderr)
+        self.assertIn(exc_name, proc.stderr)
+        self.assertEqual(proc.stdout, "")
+
+    def test_check_uncaught_type_error_is_not_noop_exit_1(self):
+        snap = self.write_json("snap.json", {"processes": 5})
+        proc = self.run_script("check", "--from-snapshot", str(snap))
+        self.assert_crash_exit_2(proc, "TypeError")
+
+    def test_summarize_uncaught_attribute_error_is_not_warn_exit_1(self):
+        telemetry = self.tmp / "state" / "telemetry"
+        telemetry.mkdir(parents=True)
+        now = datetime.now().astimezone()
+        sample = {"ts": now.isoformat(timespec="milliseconds"), "mode": "idle", "system": "broken"}
+        (telemetry / f"{now.strftime('%Y%m%d')}.jsonl").write_text(json.dumps(sample) + "\n", encoding="utf-8")
+        proc = self.run_script("summarize", "--state-dir", str(self.tmp / "state"), "--days", "2")
+        self.assert_crash_exit_2(proc, "AttributeError")
 
 
 if __name__ == "__main__":
