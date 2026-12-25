@@ -347,6 +347,13 @@ def format_precheck(changes):
     return "\n".join(lines)
 
 
+def format_failures(errors):
+    label = "failure" if len(errors) == 1 else "failures"
+    lines = [f"# Primary Source Failures ({len(errors)} {label})", ""]
+    lines.extend(f"- [{err['source']}] {err['reason']}" for err in errors)
+    return "\n".join(lines)
+
+
 def pending(state):
     with closing(sqlite3.connect(state)) as db:
         if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='links'").fetchone():
@@ -374,7 +381,9 @@ def main(argv=None):
     parser.add_argument(
         "--precheck",
         action="store_true",
-        help="Orca --precheck mode: exit 0 with new items on stdout, exit 1 on 0 new items, exit 2 if all sources fail",
+        help=("Orca --precheck mode, failures listed on stdout: exit 0 on new items (even with failures), "
+              "exit 1 on no new items and no failures, exit 2 on failures without new items or if all sources fail; "
+              "with --monitor-only: exit 2 on any failure, else exit 1"),
     )
     args = parser.parse_args(argv)
     if args.monitor_only and args.on_candidate:
@@ -399,14 +408,14 @@ def main(argv=None):
                   monitor_only=args.monitor_only)
     all_failed = not result["sources"] or all(s == "error" for s in result["sources"].values())
     if args.precheck:
-        for err in result["errors"]:
-            print(f"error: {err['source']}: {err['reason']}", file=sys.stderr)
-        if args.monitor_only:
-            return 2 if all_failed else 1
-        if result["new"]:
+        deliverable = bool(result["new"]) and not args.monitor_only
+        if deliverable:
             print(format_precheck(result["new"]))
+        if result["errors"]:
+            print(format_failures(result["errors"]))
+        if deliverable:
             return 0
-        return 2 if all_failed else 1
+        return 2 if result["errors"] or all_failed else 1
     print(json.dumps(result, ensure_ascii=False))
     return 1 if all_failed else 0
 

@@ -157,8 +157,55 @@ class Poll(unittest.TestCase):
         self.assertIn(f"- [one] {NEW}", out)
         self.fixtures = {FEED: URLError("offline")}
         rc, out, err = run_cli()
-        self.assertEqual((rc, out), (2, ""))
-        self.assertIn("one", err)
+        self.assertEqual((rc, err), (2, ""))
+        self.assertIn("- [one] <urlopen error offline>", out)
+
+    def run_two_sources(self, *flags):
+        src = self.db.with_name("sources.toml")
+        src.write_text(f'[feed]\none = "{FEED}"\ntwo = "{FEED_2}"\n', encoding="utf-8")
+        out, err = io.StringIO(), io.StringIO()
+        with redirect_stdout(out), redirect_stderr(err):
+            rc = watch.main(["--sources", str(src), "--state", str(self.db), *flags])
+        self.assertEqual(err.getvalue(), "")
+        return rc, out.getvalue()
+
+    def seed_two_sources(self):
+        self.fixtures = {FEED: rss(OLD), FEED_2: rss(OLD)}
+        self.cycle()
+
+    def test_precheck_partial_failure_with_new_items_keeps_both(self):
+        self.seed_two_sources()
+        self.fixtures = {FEED: URLError("offline"), FEED_2: rss(NEW, OLD)}
+        rc, out = self.run_two_sources("--precheck")
+        self.assertEqual(rc, 0)
+        self.assertIn(f"- [two] {NEW}", out)
+        self.assertIn("- [one] <urlopen error offline>", out)
+
+    def test_precheck_partial_failure_without_new_items_returns_two(self):
+        self.seed_two_sources()
+        self.fixtures = {FEED: URLError("offline"), FEED_2: rss(OLD)}
+        rc, out = self.run_two_sources("--precheck")
+        self.assertEqual(rc, 2)
+        self.assertIn("- [one] <urlopen error offline>", out)
+        self.assertNotIn("Updates", out)
+
+    def test_monitor_only_precheck_partial_failure_returns_two_and_retains_new(self):
+        self.seed_two_sources()
+        self.fixtures = {FEED: URLError("offline"), FEED_2: rss(NEW, OLD)}
+        rc, out = self.run_two_sources("--monitor-only", "--precheck")
+        self.assertEqual(rc, 2)
+        self.assertIn("- [one] <urlopen error offline>", out)
+        self.assertNotIn(NEW, out)
+        self.assertEqual(watch.pending(self.db), [{"source": "two", "url": NEW}])
+
+    def test_json_mode_reports_partial_failure_without_failing_the_run(self):
+        self.seed_two_sources()
+        rc, out = self.run_two_sources()
+        self.assertEqual((rc, json.loads(out)["errors"]), (0, []))
+        self.fixtures = {FEED: URLError("offline"), FEED_2: rss(OLD)}
+        rc, out = self.run_two_sources()
+        self.assertEqual(rc, 0)
+        self.assertEqual([e["source"] for e in json.loads(out)["errors"]], ["one"])
 
     def test_monitor_only_precheck_skips_agent_for_changes_and_no_changes(self):
         src = self.db.with_name("sources.toml")
