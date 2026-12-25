@@ -11,6 +11,7 @@ Subcommands:
                                   Fast os.scandir read-only vault/dir inventory (skips symlinks/junctions) and .duckdb check
   dbt-build [--project-dir DIR] [--profiles-dir DIR] [--target-db PATH]
                                   Atomic DuckDB dbt build via temp DB + os.replace on exit 0
+                                  Refused (exit 2) outside a linked worktree
 """
 
 from __future__ import annotations
@@ -32,6 +33,7 @@ DATA_EXTS = {".csv", ".json", ".jsonl", ".sqlite", ".sqlite3", ".db", ".parquet"
 STUB_MARKERS = ("windowsapps", "system32\\python", "system32/python")
 SKIP_DIRS = {".git", "node_modules", "target", ".venv"}
 REPARSE_POINT_ATTR = getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x0400)
+DBT_DUCKDB_REQUIREMENT = "dbt-duckdb==1.12.0"
 
 
 def is_link_or_junction(path: Path) -> bool:
@@ -446,10 +448,33 @@ def cmd_vault_audit(args: argparse.Namespace) -> int:
     return 0
 
 
+def dbt_build_refusal(project_dir: Path) -> str | None:
+    """Return why dbt must not run for this project directory, or None inside a linked worktree."""
+    res = subprocess.run(
+        ["git", "-C", str(project_dir), "rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir"],
+        capture_output=True, text=True, encoding="utf-8", check=False,
+    )
+    if res.returncode != 0:
+        return f"cannot tell whether {project_dir} is in a linked worktree (git rev-parse rc={res.returncode}): {res.stderr.strip()}"
+    git_dir, common_dir = res.stdout.splitlines()
+    if Path(git_dir).resolve() != Path(common_dir).resolve():
+        return None
+    return (
+        f"{project_dir} is in the main checkout, not a linked worktree. "
+        "A build writes target/, logs/ and the DuckDB file into the checkout, and the main checkout is shared. "
+        "Run it in a worktree: git fetch origin; git worktree add --detach <DIR> origin/main; "
+        "cd <DIR>; mise trust; mise run dbt-build"
+    )
+
+
 def cmd_dbt_build(args: argparse.Namespace) -> int:
     project_dir = Path(args.project_dir).resolve()
     profiles_dir = Path(args.profiles_dir).resolve()
     target_db = Path(args.target_db).resolve()
+    refusal = dbt_build_refusal(project_dir)
+    if refusal is not None:
+        print(f"ERROR: dbt-build refused: {refusal}", file=sys.stderr)
+        return 2
     target_db.parent.mkdir(parents=True, exist_ok=True)
     tmp_db = target_db.parent / f".{target_db.stem}.tmp.duckdb"
     if tmp_db.exists():
@@ -457,7 +482,7 @@ def cmd_dbt_build(args: argparse.Namespace) -> int:
     env = dict(os.environ)
     env["KAFSTYLER_DUCKDB_PATH"] = str(tmp_db)
     cmd = [
-        "uv", "run", "--no-project", "--python", "3.12", "--with", "dbt-duckdb",
+        "uv", "run", "--no-project", "--python", "3.12", "--with", DBT_DUCKDB_REQUIREMENT,
         "dbt", "build", "--project-dir", str(project_dir), "--profiles-dir", str(profiles_dir),
     ]
     res = subprocess.run(cmd, env=env, check=False)

@@ -15,7 +15,7 @@ tags:
 | --- | --- | --- | --- |
 | 作業開始前（ブランチ・ランタイム・リンク） | `mise run hygiene-preflight` | `0`正常 / `1`要修正 | 指摘項目を直して作業開始 |
 | 変更後の統合検証 | `mise run check` | `0`全通過 / `1`失敗 / `2`設定不備 | 失敗箇所を直して再実行 |
-| 運用データの集計・テスト（dbt） | `mise run dbt-build` | `0`全モデル・テスト通過 | `dbt/target/kafstyler.duckdb` を利用 |
+| 運用データの集計・テスト（dbt） | `mise run dbt-build` | `0`全モデル・テスト通過 / `2`main checkoutでは実行拒否 | linked worktreeで実行し `dbt/target/kafstyler.duckdb` を利用 |
 | 不要ファイルの安全な退避 | `mise run hygiene-quarantine -- --dest DIR [--dry-run] FILE...` | `0`SHA一致確認済み / `2`欠損・不一致 | `manifest.json` を確認 |
 | Vault・散乱データの棚卸し | `mise run hygiene-vault-audit -- --root PATH` | `0`一覧出力 / `2`パス不存在 | dbt未整備・肥大Vaultを特定 |
 | Helium実績パターン（退避・3値終了・atomic dbt） | [dev-and-ops.md](references/commands/dev-and-ops.md#helium-実績パターンclaude-再現0トークン) | パターン別 `0/1/2` | コピペ手順をそのまま実行 |

@@ -6,7 +6,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 
 MODULE = Path(__file__).with_name("hygiene.py")
 spec = importlib.util.spec_from_file_location("hygiene", MODULE)
@@ -163,6 +163,28 @@ class HygieneTests(unittest.TestCase):
     def test_vault_audit_missing_root_fails_loudly(self):
         rc = hygiene.main(["vault-audit", "--root", str(self.base / "missing")])
         self.assertEqual(rc, 2)
+
+    def test_dbt_build_refused_in_main_checkout_and_allowed_in_linked_worktree(self):
+        main = self.base / "main-checkout"
+        _init_git_repo(main)
+        (main / "dbt").mkdir()
+        (main / "dbt" / "dbt_project.yml").write_text("name: demo\n", encoding="utf-8")
+        subprocess.run(["git", "-C", str(main), "add", "dbt"], check=True, capture_output=True)
+        subprocess.run(["git", "-C", str(main), "commit", "-m", "dbt"], check=True, capture_output=True)
+        linked = self.base / "linked-worktree"
+        subprocess.run(["git", "-C", str(main), "worktree", "add", "--detach", str(linked)], check=True, capture_output=True)
+
+        self.assertIsNone(hygiene.dbt_build_refusal(linked / "dbt"))
+        err = io.StringIO()
+        with redirect_stderr(err):
+            rc = hygiene.main([
+                "dbt-build", "--project-dir", str(main / "dbt"), "--profiles-dir", str(main / "dbt"),
+                "--target-db", str(main / "dbt" / "target" / "demo.duckdb"),
+            ])
+        self.assertEqual(rc, 2)
+        self.assertIn("main checkout", err.getvalue())
+        self.assertIn("git worktree add", err.getvalue())
+        self.assertFalse((main / "dbt" / "target").exists())
 
     def test_preflight_owner_targets_and_dirty_upstream(self):
         repo = self.base / "owned-repo"
