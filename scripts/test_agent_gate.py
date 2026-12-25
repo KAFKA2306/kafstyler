@@ -102,6 +102,34 @@ class GateTest(unittest.TestCase):
         verdict = json.loads(out.getvalue())
         self.assertEqual((verdict["outcome"], verdict["decision"]), ("blocked", "block"))
 
+    def check(self, mode: str, *prompts: str, transcript: Path | None = None) -> str:
+        path = transcript or self.transcript(*(json.dumps(
+            {"type": "message", "message": {"role": "user", "content": [{"type": "text", "text": text}]}})
+            for text in prompts))
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+            agent_gate.main(["check", "--agent", "pi", "--transcript", str(path), "--mode", mode])
+        return json.loads(out.getvalue())["decision"]
+
+    def test_print_and_json_modes_skip_without_a_ledger_line_even_without_a_session(self):
+        for mode in ("print", "json"):
+            self.assertEqual(self.check(mode, "Reply with exactly PONG"), "allow")
+            self.assertEqual(self.check(mode, transcript=Path("")), "allow")  # --no-session
+        self.assertFalse(self.ledger.exists())
+
+    def test_interactive_modes_still_block(self):
+        automation = agent_gate.AUTOMATION_LINE + "\n\ndo the job"
+        self.assertEqual(self.check("tui", "PONG"), "block")
+        self.assertEqual(self.check("tui", automation), "block")
+        self.assertEqual(self.check("rpc", "PONG"), "block")
+        self.assertEqual(self.check("rpc", "why does it say " + agent_gate.AUTOMATION_LINE), "block")
+        self.assertEqual(self.check("rpc", automation, "a person follows up"), "block")
+        self.assertEqual(self.ledger_outcomes(), ["blocked"] * 5)
+
+    def test_orca_automation_run_in_rpc_mode_skips(self):
+        self.assertEqual(self.check("rpc", "hello", agent_gate.AUTOMATION_LINE + "\n\ndo the job"), "allow")
+        self.assertFalse(self.ledger.exists())
+
 
 if __name__ == "__main__":
     unittest.main()

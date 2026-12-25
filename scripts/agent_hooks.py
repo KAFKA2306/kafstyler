@@ -483,7 +483,7 @@ def pi_extension(route: str, gate: list[str]) -> str:
             "  pi.on('agent_before_settle', async (event: any, ctx: any) => {\n"
             "    const [command, ...prefix] = GATE;\n"
             "    const file = ctx.sessionManager.getSessionFile() ?? '';\n"
-            "    const args = [...prefix, 'check', '--agent', 'pi', '--transcript', file, ...(continued ? ['--stop-active'] : [])];\n"
+            "    const args = [...prefix, 'check', '--agent', 'pi', '--transcript', file, ...(continued ? ['--stop-active'] : []), '--mode', ctx.mode];\n"
             "    const run = spawnSync(command, args, { encoding: 'utf8', timeout: 60000 });\n"
             "    if (run.error || run.status !== 0) throw new Error(`kafstyler gate failed: ${run.error ?? run.stderr}`);\n"
             "    const verdict = JSON.parse(run.stdout || '{}');\n"

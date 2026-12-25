@@ -1,13 +1,18 @@
 """Stop gate: a turn cannot end until a Kafstyler skill was read in its session.
 
     agent_gate.py stop --agent claude|codex       Stop hook, hook JSON on stdin
-    agent_gate.py check --agent NAME --transcript FILE [--stop-active]   pi extension and tests
+    agent_gate.py check --agent NAME --transcript FILE [--stop-active] [--mode MODE]   pi extension and tests
 
 Decisions per stop: pass (a skill was read, nothing printed), blocked (the stop is refused once,
 with the reason fed back to the model), unloaded (still no skill after the forced continuation:
 allowed so the loop ends, recorded), fault (the gate could not read its input: refused once with
 the error text when it is the first stop, otherwise exit 1 so the error shows). Every decision is
 appended to ~/.kafstyler/gate.jsonl, the ledger `agent_usage.py` reads.
+
+Runs nobody is talking to are not gated and not recorded (decision `skip`), because the forced
+continuation replaces the requested output: pi's print and json modes, and an Orca automation run.
+Orca drives pi in rpc mode for both people and automations, so the latter is told apart by the line
+Orca puts in the message it sends for an automation run.
 
 Stdlib only. Loads are counted from tool calls in the transcript only; a hook file or an
 instruction line is not a load.
@@ -48,6 +53,35 @@ def loaded_skills(text: str) -> set[str]:
     return found
 
 
+UNATTENDED_MODES = ("print", "json")  # pi's ctx.mode for `pi -p`, with and without `--mode json`
+AUTOMATION_LINE = "[Orca sent this automation run. No person sent a new message.]"
+
+
+def last_user_text(text: str) -> str:
+    """The newest user message of a pi session transcript."""
+    found = ""
+    for line in text.splitlines():
+        try:
+            value = json.loads(line)
+        except ValueError:  # TRUSTED: transcript lines that are not JSON carry no message
+            continue
+        message = value.get("message") if isinstance(value, dict) else None
+        if isinstance(message, dict) and message.get("role") == "user":
+            content = message.get("content")
+            found = content if isinstance(content, str) else "\n".join(
+                block.get("text", "") for block in content or [] if block.get("type") == "text")
+    return found
+
+
+def unattended(mode: str | None, transcript: Path | None) -> bool:
+    """True when no person reads this run; any other or unknown mode stays gated."""
+    if mode in UNATTENDED_MODES:
+        return True
+    if mode != "rpc" or transcript is None or not transcript.is_file():
+        return False
+    return AUTOMATION_LINE in last_user_text(transcript.read_text(encoding="utf-8", errors="replace")).splitlines()
+
+
 def decide(transcript: Path | None, stop_active: bool) -> tuple[str, list[str]]:
     if transcript is None or not transcript.is_file():
         raise FileNotFoundError(f"transcript not readable: {transcript}")
@@ -74,6 +108,7 @@ def main(argv: list[str] | None = None, stdin=None) -> int:
     check.add_argument("--agent", required=True)
     check.add_argument("--transcript", type=Path, required=True)
     check.add_argument("--stop-active", action="store_true")
+    check.add_argument("--mode", dest="run_mode", help="pi ctx.mode: tui, rpc, json or print")
     args = parser.parse_args(argv)
 
     if args.mode == "stop":
@@ -83,6 +118,9 @@ def main(argv: list[str] | None = None, stdin=None) -> int:
         session, active = str(payload.get("session_id", "?")), bool(payload.get("stop_hook_active"))
     else:
         agent, transcript, session, active = args.agent, args.transcript, "-", args.stop_active
+        if unattended(args.run_mode, transcript):
+            print(json.dumps({"outcome": "skip", "decision": "allow"}))
+            return 0
 
     try:
         outcome, loaded = decide(transcript, active)
