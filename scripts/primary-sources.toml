@@ -47,12 +47,9 @@
 "uv" = "https://github.com/astral-sh/uv/releases.atom"
 "duckdb" = "https://github.com/duckdb/duckdb/releases.atom"
 "dbt_core" = "https://github.com/dbt-labs/dbt-core/releases.atom"
-"publickey_ja" = "https://www.publickey1.jp/atom.xml"
 "arxiv_cs_se" = "https://rss.arxiv.org/rss/cs.SE"
 "deepmind_blog" = "https://deepmind.google/blog/rss.xml"
 "metr_feed" = "https://metr.org/feed.xml"
-"quanta_mag" = "https://www.quantamagazine.org/feed"
-"works_in_progress" = "https://www.worksinprogress.news/feed"
 "arxiv_condmat" = "https://rss.arxiv.org/rss/cond-mat.mtrl-sci"
 "arxiv_cs_ai" = "https://rss.arxiv.org/rss/cs.AI"
 "doe_rss" = "https://www.energy.gov/rss/listings.xml"
@@ -62,10 +59,6 @@
 "amd_ir" = "https://ir.amd.com/rss/news-releases.xml"
 "synopsys_rss" = "https://news.synopsys.com/index.php?s=20295&pagetemplate=rss"
 "epoch_ai" = "https://epochai.substack.com/feed"
-"semianalysis" = "https://newsletter.semianalysis.com/feed"
-"utilitydive" = "https://www.utilitydive.com/feeds/news"
-"dcd_rss" = "https://www.datacenterdynamics.com/en/rss"
-"ieee_robotics" = "https://spectrum.ieee.org/feeds/topic/robotics.rss"
 
 [github]
 "Orca" = "https://api.github.com/repos/stablyai/orca/releases"
