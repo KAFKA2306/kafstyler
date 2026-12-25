@@ -15,7 +15,14 @@ CLI検索では、採用版の上流checkoutを `OKF_ROOT` に指定し、Python
 
 **Knowledge Compiler**：上流の[README](https://github.com/GoogleCloudPlatform/knowledge-compiler/blob/52e0f4bd2a01f2dec55c380d9ed4b42d38ace7fe/README.md)と[CLI安定性契約](https://github.com/GoogleCloudPlatform/knowledge-compiler/blob/52e0f4bd2a01f2dec55c380d9ed4b42d38ace7fe/STABILITY.md)を正本とする。Kafstyler本体には7個の `vault-*` ラッパーやbash保守スクリプトを重複保持しない。必要な案件だけ `uv tool run --python 3.12 --from "knowledge-compiler[extract] @ git+https://github.com/GoogleCloudPlatform/knowledge-compiler.git@52e0f4bd2a01f2dec55c380d9ed4b42d38ace7fe" <vault-init|vault-extract|vault-query|vault-correct|vault-graph>` を直接呼ぶ。
 
-**Kafstyler dbt層**：自身の運用テレメトリ（`gate.jsonl`・`runtime-updates.jsonl`）は [dbt/](../../dbt/README.md) に置き、`mise run dbt-build` で `staging → intermediate → marts` をビルド・テストする。
+**正本 dbt 一覧**：
+
+| 領域 | 正本パス / プロジェクト | DuckDB・層構成 | 実行入口 |
+| --- | --- | --- | --- |
+| ニュース統合（`essential-news`） | `M:\obsidian\essential-news\dbt`（`essential_news`） | `M:\obsidian\essential-news\dbt\target\essential_news.duckdb`（`staging`=view、`intermediate`=view、`marts`=table） | `scripts\essential_news.py run --precheck`（10件の自動実行が参照） |
+| Kafstyler 運用テレメトリ | [dbt/](../../dbt/README.md) | `dbt/target/kafstyler.duckdb`（`gate.jsonl`・`runtime-updates.jsonl` → `staging → intermediate → marts`） | `mise run dbt-build` |
+
+退役済み・退役中（正本ではない）：`puff_essence_news` / `M:\obsidian\essence-news`（`puff` が退役済み、`puff-2\state\backups\2026-12-25\decommission` に退避、`M:\obsidian\essence-news` は不在）、`bot\skills\essence-news`（`data\news.duckdb`）/ `M:\obsidian\aschenbrenner`（オーナー承認 `e5504`、`bot:aschenbrenner` へ引き継ぎ済み）。
 
 その他の形式・意味の契約：[JSON Schema 2020-12](https://json-schema.org/draft/2020-12)（構造） · [W3C PROV-O](https://www.w3.org/TR/prov-o/)（来歴） · [DCAT 3](https://www.w3.org/TR/vocab-dcat-3/)（カタログ） · [SKOS](https://www.w3.org/TR/skos-reference/)（概念） · [dbt Sources](https://docs.getdbt.com/docs/build/sources)（データ依存） · [Obsidian Properties](https://obsidian.md/help/properties)（保管庫の属性）。案件の採用形式だけを使う。
 
