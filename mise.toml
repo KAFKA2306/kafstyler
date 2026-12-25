@@ -153,8 +153,13 @@ description = "Validate or scaffold a domain-agnostic transfer kit (validate KIT
 raw_args = true
 run = "uv run --no-project --python 3.12 scripts/transfer_kit.py"
 
+[tasks.agent-usage]
+description = "0-token skill-read ratio and gate outcome summary from real session logs"
+raw_args = true
+run = "uv run --no-project --python 3.12 python -B scripts/agent_usage.py"
+
 [tasks.ux-journey]
-description = "Validate or scaffold a customer journey, user story, placement, delegation & zero-hassle UX manifest (v2)"
+description = "Validate or scaffold a customer journey, user story, placement, delegation & zero-hassle UX manifest (v3)"
 raw_args = true
 run = "uv run --no-project --python 3.12 scripts/ux_journey_check.py"
 
