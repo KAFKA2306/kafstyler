@@ -25,7 +25,7 @@ tags:
 
 ### モデルと実行担当の動的割当
 
-[計算資源の3層配分](../agents-details.md#計算資源の3層配分と停止契約)と[原典](../bibles/agent-design.md#資源制約と動的な仕事の配分)に従い、実行ID・能力・品質・利用枠・費用・期限・進捗から最小の担当と実行順を選ぶ。
+[計算資源の配分原則](../../MISSION.md#組織エントロピーを反転する四原則)と[原典](../bibles/agent-design.md#資源制約と動的な仕事の配分)に従い、実行ID・能力・品質・利用枠・費用・期限・進捗から最小の担当と実行順を選ぶ。
 
 | 状況 | 割当・切替 |
 | --- | --- |
@@ -120,4 +120,4 @@ orca orchestration send --type worker_done --subject "完了" --body "成果・�
 
 Kafstylerのローカル補助は用途を分ける。`mise run orca-preflight --repo PATH` はmain・単一worktree・clean checkoutを確認するが、複数ホストの排他はしない。`mise run gate` は決定的な事前・事後条件、`mise run handoff` はOrcaのTask/Dispatch/mailを使わない単発CLI実行を担う。Orca内で追跡・通信・再試行が必要な作業にはOrchestrationを使う。これらの補助は単一書き手規則を強制する唯一の仕組みとは扱わない。
 
-Bot HomeはItemの作成・状態・担当変更に使う。現行CLIが示す確かな構文がない操作はUIを使い、コマンドを推測しない。Orcaの標準worktree・PR挙動は[Kafstylerのmain一本規則](../agents-details.md#gitの作業状態)を優先し、No Worktrees等の拡張を排他の代わりにしない。
+Bot HomeはItemの作成・状態・担当変更に使う。現行CLIが示す確かな構文がない操作はUIを使い、コマンドを推測しない。Orcaの標準worktree・PR挙動は[Kafstylerのmain一本規則](../../AGENTS.md#日常の不変条件)を優先し、No Worktrees等の拡張を排他の代わりにしない。

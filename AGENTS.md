@@ -7,7 +7,7 @@ tags:
 
 # Kafstylerの作業規約
 
-目的は [MISSION](MISSION.md#人間のための体験設計)。詳細は [作業規約の詳細](references/agents-details.md)。本文書には毎ターン守る最小の約束だけを置く。
+目的は [MISSION](MISSION.md#人間のための体験設計)。操作は [COMMANDS](COMMANDS.md)、出力の詳細は [人間向け出力の共通契約](references/commands/publish-and-analysis.md#人間向け出力の共通契約)。本文書には毎ターン守る最小の約束だけを置く。
 
 ## 自律でやり切る範囲
 
@@ -44,6 +44,6 @@ tags:
 | [MISSION.md](MISSION.md) | 使命・体験設計・成功の6条件・8 Skills |
 | [COMMANDS.md](COMMANDS.md) | 実行契約・CIランナー・検証済みCLI |
 | [BIBLES.md](BIBLES.md) | 原典台帳・採否の境界・分野別索引 |
-| [references/agents-details.md](references/agents-details.md) | 全条項・改善方針・文書構成の詳細 |
+| [skills/decommission/SKILL.md](skills/decommission/SKILL.md) | 廃止と統合・改善の方針 |
 | [references/commands/](references/commands/agents-and-orchestration.md) | 知識・Orca・開発運用・制作公開の契約 |
 | [references/bibles/](references/bibles/kafka-originals.md) | 8分野の原典リスト |
