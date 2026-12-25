@@ -3,11 +3,10 @@
     agent_usage.py [--days N] [--home DIR] [--no-wsl] [--json]
 
 Per environment (this machine, and each WSL user of the default distro) and service:
-  answers  turns (one user prompt) that the model answered, prompt inside the window
+  answers  turns (one user input) that the model answered, input inside the window
   loads    skills read in those turns, counted once per turn and skill
-  rate     answers whose own turn read a skill / answers
-  covered  answers whose session had read a skill by then / answers (what the Stop gate enforces)
-A read is what agent_gate counts (agent_gate.note_loads). Services whose log shape is not read here
+  rate     answers whose own turn read a skill / answers (what the Stop gate enforces)
+A turn and a read are what agent_gate counts (is_user_input, note_loads). Services whose log shape is not read here
 are listed under unmeasured, a source that cannot be read is listed as unreadable (exit 1); neither
 is ever counted as zero.
 
@@ -50,23 +49,6 @@ UNMEASURED = {
 GATED = ("claude", "codex", "pi")  # services with a Stop gate
 WSL_USERS = ("root", "kafka")
 WSL_LIMIT = 600  # seconds per WSL user
-INJECTED = ("<local-command", "[Request interrupted")  # Claude user lines that ask for no answer
-
-
-def is_prompt(value: dict, agent: str) -> bool:
-    """A real user prompt, not a tool result, harness injection or the assistant's own turn."""
-    if agent == "claude":
-        if value.get("type") != "user" or any(value.get(k) for k in ("isMeta", "isSidechain", "isCompactSummary")):
-            return False
-        content = (value.get("message") or {}).get("content")
-        if isinstance(content, list):
-            content = "\n".join(b.get("text", "") for b in content if isinstance(b, dict) and b.get("type") == "text")
-        return isinstance(content, str) and bool(content.strip()) and not content.startswith(INJECTED)
-    if agent == "codex":
-        return value.get("type") == "event_msg" and (value.get("payload") or {}).get("type") == "task_started"
-    if agent == "pi":
-        return value.get("type") == "message" and (value.get("message") or {}).get("role") == "user"
-    return False
 
 
 def is_answer(value: dict, agent: str) -> bool:
@@ -88,23 +70,17 @@ def when(stamp: str) -> float:
 
 
 def session_turns(path: Path, agent: str) -> list[dict]:
-    """One dict per user prompt: time, answered, skills read in the turn, and read by the session so far.
+    """One dict per user input: time, answered, and the skills read in the turn.
 
     Streamed line by line (logs can be huge).
     """
     turns: list[dict] = []
     loads: dict = {}
-    seen = False
     mtime = path.stat().st_mtime
 
     def close() -> None:
-        nonlocal seen
         if turns:
             turns[-1]["skills"] = set().union(*loads.values()) if loads else set()
-            seen = seen or bool(turns[-1]["skills"])
-            turns[-1]["covered"] = seen
-        else:
-            seen = seen or bool(loads)  # a skill invoked by the line before the first counted prompt
 
     with path.open(encoding="utf-8", errors="replace") as lines:
         for line in lines:
@@ -114,7 +90,7 @@ def session_turns(path: Path, agent: str) -> list[dict]:
                 continue
             if not isinstance(value, dict):
                 continue
-            if is_prompt(value, agent):
+            if agent_gate.is_user_input(value):
                 close()
                 loads = {}
                 stamp = value.get("timestamp")
@@ -150,7 +126,7 @@ def service_row(service: str, roots: list[Path], pattern: str, cutoff: float, un
                     files[path.name] = path
         except OSError as error:  # FAULT: reported as unreadable and exit 1, never counted as zero
             unreadable.append(f"{root}: {type(error).__name__}: {error}")
-    answers = loads = called = covered = 0
+    answers = loads = called = 0
     for path in files.values():
         if path.stat().st_mtime < cutoff:
             continue
@@ -164,10 +140,8 @@ def service_row(service: str, roots: list[Path], pattern: str, cutoff: float, un
                 answers += 1
                 loads += len(turn["skills"])
                 called += bool(turn["skills"])
-                covered += turn["covered"]
     return {"service": service, "files": len(files), "answers": answers, "loads": loads, "called": called,
-            "rate": round(called / answers, 3) if answers else None, "covered": covered,
-            "covered_rate": round(covered / answers, 3) if answers else None, "gated": service in GATED}
+            "rate": round(called / answers, 3) if answers else None, "gated": service in GATED}
 
 
 def rule_matches(rule: dict, entry: dict, at: float) -> bool:
@@ -265,13 +239,11 @@ def percent(value: float | None) -> str:
 
 def render(report: dict) -> list[str]:
     lines = [f"window: last {report['window_days']:g} days",
-             f"{'env':10} {'service':7} {'answers':>7} {'loads':>6} {'called':>6} {'rate':>6} "
-             f"{'covered':>7} {'cov.rate':>8}  files"]
+             f"{'env':10} {'service':7} {'answers':>7} {'loads':>6} {'called':>6} {'rate':>6}  files"]
     for env in report["environments"]:
         for row in env.get("services", []):
             lines.append(f"{env['env']:10} {row['service']:7} {row['answers']:7} {row['loads']:6} "
-                         f"{row['called']:6} {percent(row['rate']):>6} {row['covered']:7} "
-                         f"{percent(row['covered_rate']):>8}  {row['files'] or 'no log'}")
+                         f"{row['called']:6} {percent(row['rate']):>6}  {row['files'] or 'no log'}")
         for agent, gate in env.get("gate", {}).items():
             lines.append(f"{env['env']:10} gate {agent}: {gate['counts']} "
                          f"read at stop {gate['counts'].get('pass', 0)}/{gate['decisions']} "

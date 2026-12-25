@@ -934,7 +934,7 @@ def _check_skill_usage(home: Path) -> dict:
 
     report = summarize(home, days=30, gate_hours=24)
     status = "warn" if report["violations"] or report["unreadable"] else "ok"
-    keys = ("service", "answers", "called", "rate", "covered_rate", "gated")
+    keys = ("service", "answers", "called", "rate", "gated")
     return {"status": status, "window_days": 30, "violations_24h": report["violations"],
             "services": [{k: row[k] for k in keys} for row in report["services"]],
             "gate": report["gate"], "excluded": report["excluded"], "unreadable": report["unreadable"],

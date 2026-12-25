@@ -1,4 +1,4 @@
-"""Stop gate: a turn cannot end until a Kafstyler skill was read in its session.
+"""Stop gate: a turn cannot end until a Kafstyler skill was read in that turn.
 
     agent_gate.py stop --agent claude|codex       Stop hook, hook JSON on stdin
     agent_gate.py check --agent NAME --transcript FILE [--stop-active] [--mode MODE]   pi extension and tests
@@ -14,6 +14,10 @@ Runs nobody is talking to are not gated and not recorded (decision `skip`), beca
 continuation replaces the requested output: pi's print and json modes, and an Orca automation run.
 Orca drives pi in rpc mode for both people and automations, so the latter is told apart by the line
 Orca puts in the message it sends for an automation run.
+
+A turn starts at the latest user input (is_user_input): a message from whoever drives the session.
+Tool results, hook feedback, compaction summaries and background-task notices are not one, so a read
+before them still counts, and a read before the latest user input never does.
 
 Stdlib only. A load is a successful read of skills/<name>/SKILL.md (read tool, or a shell command
 that prints the file), the Skill tool, or a skill the user invoked as a slash command. A hook file,
@@ -38,7 +42,8 @@ LEDGER = Path.home() / agent_hooks.MARK / "gate.jsonl"
 def reason() -> str:
     """The text the model reads when a stop is refused: a concrete file to read, not only a tool name."""
     names = ", ".join(entry.split("=")[0] for entry in agent_hooks.SKILLS)
-    return ("Kafstyler gate: this session has not read a kafstyler skill, so the answer cannot end yet. "
+    return ("Kafstyler gate: no kafstyler skill was read since the latest user message, so the answer cannot "
+            "end yet. A read from an earlier turn does not count. "
             f"Read one now with a file read or shell command, for example: cat {(agent_hooks.ROOT / 'skills').as_posix()}"
             f"/<name>/SKILL.md, where <name> is one of {names}. Then finish the answer.")
 
@@ -104,18 +109,64 @@ def note_loads(value, loads: dict) -> None:
 
 # A transcript line without one of these can neither be a read nor report a failed one; it is not parsed.
 READ_MARKS = ("SKILL.md", "kafstyler:", "is_error", "isError")
+INPUT_MARKS = ('"user"', "task_started", "queued_command")  # without one of these a line is no user input
+# Claude user lines the harness writes itself: local commands, task notices, interrupts
+HARNESS_TEXT = ("<local-command", "<command-name>", "<task-notification", "[Request interrupted")
+CODEX_CONTEXT = ("<", "# AGENTS.md")  # Codex injects context and hook feedback as user messages
+
+
+def text_of(content) -> str:
+    if isinstance(content, str):
+        return content
+    return "\n".join(block.get("text", "") for block in content or []
+                     if isinstance(block, dict) and block.get("type") in ("text", "input_text"))
+
+
+def is_user_input(value: dict) -> bool:
+    """True for the transcript entry that starts a turn (Claude, Codex and pi shapes do not overlap)."""
+    kind = value.get("type")
+    if kind == "event_msg":  # Codex: a new turn
+        return (value.get("payload") or {}).get("type") == "task_started"
+    if kind == "response_item":  # Codex: a message typed while a turn is running
+        payload = value.get("payload") or {}
+        return (payload.get("type") == "message" and payload.get("role") == "user"
+                and not text_of(payload.get("content")).startswith(CODEX_CONTEXT))
+    if kind == "attachment":  # Claude: a message typed while a turn is running
+        queued = value.get("attachment") or {}
+        return queued.get("type") == "queued_command" and queued.get("commandMode") == "prompt"
+    if kind == "message":  # pi
+        return (value.get("message") or {}).get("role") == "user"
+    if kind != "user" or any(value.get(key) for key in ("isMeta", "isSidechain", "isCompactSummary")):
+        return False
+    if (value.get("origin") or {}).get("kind") == "task-notification":
+        return False
+    content = (value.get("message") or {}).get("content")
+    blocks = [block.get("type") for block in content if isinstance(block, dict)] if isinstance(content, list) else []
+    if "tool_result" in blocks:
+        return False
+    text = text_of(content)
+    return "image" in blocks or bool(text.strip()) and not text.startswith(HARNESS_TEXT)
 
 
 def loaded_skills(text: str) -> set[str]:
-    """Skill names a JSONL transcript shows as read."""
-    loads: dict = {}
-    for line in text.splitlines():
-        if not any(mark in line for mark in READ_MARKS):
+    """Skill names a JSONL transcript shows as read since the latest user input."""
+    turn = []  # newest first, back to and including the user input
+    for line in reversed(text.split("\n")):  # not splitlines: JSON strings may hold U+2028
+        if not any(mark in line for mark in (*READ_MARKS, *INPUT_MARKS)):
             continue
         try:
             value = json.loads(line)
         except ValueError:  # TRUSTED: transcript lines that are not JSON carry no tool call
             continue
+        if not isinstance(value, dict):
+            continue
+        turn.append(value)
+        if is_user_input(value):
+            break
+    else:
+        raise ValueError("no user input found in the transcript, so the current turn cannot be told apart")
+    loads: dict = {}
+    for value in reversed(turn):
         note_loads(value, loads)
     return set().union(*loads.values()) if loads else set()
 

@@ -473,7 +473,7 @@ def node_too_old(text: str) -> bool:
 
 
 def pi_extension(route: str, gate: list[str]) -> str:
-    """pi extension: the routing line per run, and up to MAX_REFUSALS forced continuations while no skill was read.
+    """pi extension: the routing line per run, and up to MAX_REFUSALS forced continuations while the turn read no skill.
 
     agent_before_settle is pi's final boundary; a gate fault throws, so pi reports it instead of passing.
     """

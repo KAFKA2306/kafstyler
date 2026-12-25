@@ -17,6 +17,19 @@ def claude_line(role: str, *blocks) -> str:
     return json.dumps({"type": role, "message": {"role": role, "content": list(blocks)}})
 
 
+PROMPT = claude_line("user", {"type": "text", "text": "hi"})
+
+
+def claude_read(call_id: str = "r1") -> str:
+    return claude_line("assistant", {"type": "tool_use", "id": call_id, "name": "Read",
+                                     "input": {"file_path": "skills/disprove/SKILL.md"}})
+
+
+def loaded(*lines: str) -> set[str]:
+    """Skills read in the turn that `lines`, after one user prompt, make up."""
+    return agent_gate.loaded_skills("\n".join([PROMPT, *lines]))
+
+
 class GateTest(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
@@ -46,14 +59,14 @@ class GateTest(unittest.TestCase):
     def test_skill_tool_call_and_read_of_skill_file_count_as_loads(self):
         skill = call("Skill", {"skill": "kafstyler:disprove"})
         read = call("Read", {"file_path": "C:\\Users\\x\\upstream\\melusine\\skills\\adjudicate\\SKILL.md"})
-        self.assertEqual(agent_gate.loaded_skills(claude_line("assistant", json.loads(skill))), {"disprove"})
-        self.assertEqual(agent_gate.loaded_skills(claude_line("assistant", json.loads(read))), {"adjudicate"})
+        self.assertEqual(loaded(claude_line("assistant", json.loads(skill))), {"disprove"})
+        self.assertEqual(loaded(claude_line("assistant", json.loads(read))), {"adjudicate"})
 
     def test_prose_catalog_and_tool_results_never_count(self):
         prose = claude_line("assistant", {"type": "text", "text": "kafstyler:disprove skills/disprove/SKILL.md"})
         result = claude_line("user", {"type": "tool_result", "content": "skills/disprove/SKILL.md body"})
         system = json.dumps({"type": "system", "message": {"role": "system", "content": "kafstyler:autocatalyze"}})
-        self.assertEqual(agent_gate.loaded_skills("\n".join([prose, result, system])), set())
+        self.assertEqual(loaded(prose, result, system), set())
 
     def test_codex_function_call_counts_but_its_message_does_not(self):
         codex_call = json.dumps({"type": "response_item", "payload": {
@@ -62,10 +75,10 @@ class GateTest(unittest.TestCase):
         codex_msg = json.dumps({"type": "response_item", "payload": {
             "type": "message", "role": "user", "content": [{"type": "input_text",
                                                              "text": "skills/decommission/SKILL.md"}]}})
-        self.assertEqual(agent_gate.loaded_skills("\n".join([codex_msg, codex_call])), {"canonicalize"})
+        self.assertEqual(loaded(codex_msg, codex_call), {"canonicalize"})
 
     def loads(self, *calls: dict) -> set[str]:
-        return agent_gate.loaded_skills("\n".join(claude_line("assistant", c) for c in calls))
+        return loaded(*(claude_line("assistant", c) for c in calls))
 
     def test_every_real_way_of_reading_a_skill_counts(self):  # no false block
         path = "C:\\Users\\x\\upstream\\skills\\disprove\\SKILL.md"
@@ -82,7 +95,7 @@ class GateTest(unittest.TestCase):
                 self.assertEqual(self.loads({"type": "tool_use", "name": name, "input": args}), {"disprove"})
         local = json.dumps({"type": "response_item", "payload": {"type": "local_shell_call", "action": {
             "type": "exec", "command": ["bash", "-lc", "cat /x/skills/disprove/SKILL.md"]}}})
-        self.assertEqual(agent_gate.loaded_skills(local), {"disprove"})
+        self.assertEqual(loaded(local), {"disprove"})
         slash = json.dumps({"type": "user", "message": {"role": "user", "content":
             "<command-message>kafstyler:disprove</command-message>\n<command-name>/kafstyler:disprove</command-name>"}})
         self.assertEqual(agent_gate.loaded_skills(slash), {"disprove"})
@@ -107,7 +120,7 @@ class GateTest(unittest.TestCase):
     def test_a_tool_result_quoting_the_path_is_not_a_read(self):  # pi results carry toolName
         result = json.dumps({"type": "message", "message": {"role": "toolResult", "toolCallId": "1", "toolName": "read",
                              "content": [{"type": "text", "text": "cat skills/disprove/SKILL.md"}]}})
-        self.assertEqual(agent_gate.loaded_skills(result), set())
+        self.assertEqual(loaded(result), set())
 
     def test_a_failed_read_is_not_a_read(self):
         claude = [claude_line("assistant", {"type": "tool_use", "id": "t1", "name": "Read",
@@ -119,8 +132,62 @@ class GateTest(unittest.TestCase):
               json.dumps({"type": "message", "message": {"role": "toolResult", "toolCallId": "c1", "toolName": "bash",
                                                          "isError": True, "content": []}})]
         for lines in (claude, pi):
-            self.assertEqual(agent_gate.loaded_skills(lines[0]), {"disprove"})
-            self.assertEqual(agent_gate.loaded_skills("\n".join(lines)), set())
+            self.assertEqual(loaded(lines[0]), {"disprove"})
+            self.assertEqual(loaded(*lines), set())
+
+    def test_a_read_from_an_earlier_turn_does_not_count(self):
+        user = lambda content, **extra: json.dumps({"type": "user", "message": {"role": "user", "content": content}, **extra})
+        pi_user = json.dumps({"type": "message", "message": {"role": "user", "content": "q"}})
+        codex_start = json.dumps({"type": "event_msg", "payload": {"type": "task_started"}})
+        codex_typed = json.dumps({"type": "response_item", "payload": {
+            "type": "message", "role": "user", "content": [{"type": "input_text", "text": "and also this"}]}})
+        queued = json.dumps({"type": "attachment", "attachment": {
+            "type": "queued_command", "commandMode": "prompt", "prompt": [{"type": "text", "text": "also"}]}})
+        for name, start in (("typed", user("next")), ("sdk blocks", PROMPT), ("image only", user([{"type": "image"}])),
+                            ("queued", queued), ("pi", pi_user), ("codex turn", codex_start),
+                            ("codex typed", codex_typed), ("U+2028", user("a\u2028b").replace("\\u2028", "\u2028")),
+                            ("skill command", user("<command-message>init</command-message>"))):
+            with self.subTest(name=name):
+                self.assertEqual(loaded(claude_read(), start), set())
+                self.assertEqual(loaded(claude_read(), start, claude_read("r2")), {"disprove"})
+        slash = user("<command-message>kafstyler:adjudicate</command-message>")
+        self.assertEqual(loaded(claude_read(), slash), {"adjudicate"})
+        self.assertEqual(loaded(slash, user("next")), set())
+
+    def test_harness_lines_do_not_start_a_turn(self):  # no false block
+        user = lambda content, **extra: json.dumps({"type": "user", "message": {"role": "user", "content": content}, **extra})
+        codex = lambda text: json.dumps({"type": "response_item", "payload": {
+            "type": "message", "role": "user", "content": [{"type": "input_text", "text": text}]}})
+        for name, line in (
+                ("tool result", user([{"type": "tool_result", "tool_use_id": "r1", "content": "body"}])),
+                ("hook feedback", user("Stop hook feedback: read a skill", isMeta=True)),
+                ("skill body", user([{"type": "text", "text": "Base directory for this skill"}], isMeta=True)),
+                ("compaction", user("summary", isCompactSummary=True)),
+                ("subagent", user("do it", isSidechain=True)),
+                ("task notice", user("<task-notification>x", origin={"kind": "task-notification"})),
+                ("local command", user("<command-name>/model</command-name>")),
+                ("local output", user("<local-command-stdout>ok</local-command-stdout>")),
+                ("interrupt", user([{"type": "text", "text": "[Request interrupted by user]"}])),
+                ("queued notice", json.dumps({"type": "attachment", "attachment": {
+                    "type": "queued_command", "commandMode": "task-notification", "prompt": "x"}})),
+                ("pi gate note", json.dumps({"type": "custom_message", "customType": "kafstyler-gate", "content": "x"})),
+                ("codex hook", codex("<hook_prompt>read a skill</hook_prompt>")),
+                ("codex context", codex("# AGENTS.md instructions"))):
+            with self.subTest(name=name):
+                self.assertEqual(loaded(claude_read(), line), {"disprove"})
+
+    def test_the_second_turn_is_blocked_until_it_reads(self):
+        stop = lambda path: self.stop({"transcript_path": str(path), "session_id": "s5", "stop_hook_active": False})[1]
+        self.assertEqual(stop(self.transcript(PROMPT, claude_read())), [])
+        self.assertEqual(stop(self.transcript(PROMPT, claude_read(), PROMPT))[0]["decision"], "block")
+        self.assertEqual(stop(self.transcript(PROMPT, claude_read(), PROMPT, claude_read("r2"))), [])
+        self.assertEqual(self.ledger_outcomes(), ["pass", "blocked", "pass"])
+
+    def test_a_transcript_without_any_user_input_is_a_fault(self):
+        path = self.transcript(claude_read())
+        _, out = self.stop({"transcript_path": str(path), "session_id": "s6", "stop_hook_active": False})
+        self.assertIn("no user input found", out[0]["reason"])
+        self.assertEqual(self.ledger_outcomes(), ["fault"])
 
     def test_first_stop_without_a_load_is_blocked_with_the_reason(self):
         path = self.transcript(claude_line("user", {"type": "text", "text": "hi"}))
@@ -151,7 +218,7 @@ class GateTest(unittest.TestCase):
         self.assertEqual(json.loads(out.getvalue())["outcome"], "unloaded")
 
     def test_stop_after_a_load_passes_silently(self):
-        path = self.transcript(claude_line("assistant", json.loads(call("Skill", {"skill": "kafstyler:autocatalyze"}))))
+        path = self.transcript(PROMPT, claude_line("assistant", json.loads(call("Skill", {"skill": "kafstyler:autocatalyze"}))))
         code, out = self.stop({"transcript_path": str(path), "session_id": "s2", "stop_hook_active": False})
         self.assertEqual((code, out), (0, []))
         self.assertEqual(self.ledger_outcomes(), ["pass"])
@@ -159,8 +226,7 @@ class GateTest(unittest.TestCase):
     def test_a_transcript_past_the_windows_path_limit_is_still_read(self):
         deep = self.dir / ("a" * 120) / ("b" * 120) / "session.jsonl"
         agent_gate.agent_hooks.long_path(deep.parent).mkdir(parents=True)
-        agent_gate.agent_hooks.long_path(deep).write_text(
-            claude_line("assistant", json.loads(call("Skill", {"skill": "kafstyler:disprove"}))), encoding="utf-8")
+        agent_gate.agent_hooks.long_path(deep).write_text(PROMPT + "\n" + claude_read(), encoding="utf-8")
         try:
             code, out = self.stop({"transcript_path": str(deep), "session_id": "s4", "stop_hook_active": False})
             self.assertEqual((code, out), (0, []))

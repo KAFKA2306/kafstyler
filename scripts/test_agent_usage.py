@@ -44,9 +44,9 @@ class UsageTest(unittest.TestCase):
 
     def counts(self, service: str) -> tuple:
         row = self.rate(service)
-        return tuple(row[key] for key in ("answers", "loads", "called", "covered"))
+        return tuple(row[key] for key in ("answers", "loads", "called"))
 
-    def test_claude_counts_answers_loads_and_session_coverage(self):
+    def test_claude_counts_answers_and_loads_per_turn(self):
         write(self.home / ".claude/projects/p/s1.jsonl",
               claude_prompt("hi"), claude_skill("disprove"), claude_answer(),
               claude_prompt("again"), claude_answer(),
@@ -59,16 +59,15 @@ class UsageTest(unittest.TestCase):
         write(self.home / ".claude/projects/p/subagents/a.jsonl", claude_prompt("sub"), claude_answer())
         write(self.home / ".claude/projects/p/s4.jsonl", claude_prompt("hi"),
               {**claude_answer("Failed to authenticate"), "isApiErrorMessage": True})  # not the model's answer
-        self.assertEqual(self.counts("claude"), (3, 1, 1, 2))
+        self.assertEqual(self.counts("claude"), (3, 1, 1))
         self.assertEqual(self.rate("claude")["rate"], 0.333)
-        self.assertEqual(self.rate("claude")["covered_rate"], 0.667)
 
     def test_claude_account_homes_are_read_and_a_copied_session_counts_once(self):
         lines = (claude_prompt("hi"), claude_answer())
         write(self.home / ".claude/projects/p/s1.jsonl", *lines)
         write(self.home / "AppData/Roaming/orca/claude-profiles/a/home/projects/p/s1.jsonl", *lines)
         write(self.home / "AppData/Roaming/orca/claude-profiles/a/home/projects/p/s2.jsonl", *lines)
-        self.assertEqual(self.counts("claude"), (2, 0, 0, 0))
+        self.assertEqual(self.counts("claude"), (2, 0, 0))
 
     def test_codex_turns_and_function_call_loads(self):
         turn = {"type": "event_msg", "payload": {"type": "task_started"}}
@@ -77,7 +76,7 @@ class UsageTest(unittest.TestCase):
         answer = {"type": "response_item", "payload": {"type": "message", "role": "assistant", "content": []}}
         write(self.home / ".codex/sessions/2026/01/rollout-a.jsonl", turn, call, answer)
         write(self.home / ".codex/sessions/2026/01/rollout-b.jsonl", turn, answer)
-        self.assertEqual(self.counts("codex"), (2, 1, 1, 1))
+        self.assertEqual(self.counts("codex"), (2, 1, 1))
 
     def test_pi_turns_count_user_messages(self):
         user = {"type": "message", "message": {"role": "user", "content": "q"}}
@@ -85,14 +84,14 @@ class UsageTest(unittest.TestCase):
             {"type": "toolCall", "name": "read", "arguments": {"path": "skills/adjudicate/SKILL.md"}},
             {"type": "text", "text": "ok"}]}}
         write(self.home / ".pi/agent/sessions/d/x.jsonl", user, read)
-        self.assertEqual(self.counts("pi"), (1, 1, 1, 1))
+        self.assertEqual(self.counts("pi"), (1, 1, 1))
 
     def test_prompts_before_the_window_are_not_answers(self):
         old = {**claude_prompt("old"), "timestamp": "2000-01-01T00:00:00Z"}
         write(self.home / ".claude/projects/p/s1.jsonl", old, claude_skill("disprove"), claude_answer(),
               {**claude_prompt("new"), "timestamp": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(NOW))},
               claude_answer())
-        self.assertEqual(self.counts("claude"), (1, 0, 0, 1))
+        self.assertEqual(self.counts("claude"), (1, 0, 0))
 
     def test_no_answers_means_no_rate_not_zero(self):
         self.assertIsNone(self.rate("claude")["rate"])
