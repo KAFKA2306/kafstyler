@@ -3,6 +3,6 @@ kafstyler:
   outputs:
     dev:
       type: duckdb
-      path: dbt/target/kafstyler.duckdb
+      path: "{{ env_var('KAFSTYLER_DUCKDB_PATH', 'dbt/target/kafstyler.duckdb') }}"
       schema: main
       threads: 2

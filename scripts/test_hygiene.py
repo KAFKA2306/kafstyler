@@ -1,13 +1,27 @@
 import importlib.util
+import io
 import json
+import os
 from pathlib import Path
+import subprocess
 import tempfile
 import unittest
+from contextlib import redirect_stdout
 
 MODULE = Path(__file__).with_name("hygiene.py")
 spec = importlib.util.spec_from_file_location("hygiene", MODULE)
 hygiene = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(hygiene)
+
+
+def _init_git_repo(repo: Path) -> None:
+    repo.mkdir(parents=True, exist_ok=True)
+    subprocess.run(["git", "-C", str(repo), "init", "-b", "main"], check=True, capture_output=True)
+    subprocess.run(["git", "-C", str(repo), "config", "user.email", "test@example.com"], check=True, capture_output=True)
+    subprocess.run(["git", "-C", str(repo), "config", "user.name", "Test"], check=True, capture_output=True)
+    (repo / "README.md").write_text("hello\n", encoding="utf-8")
+    subprocess.run(["git", "-C", str(repo), "add", "README.md"], check=True, capture_output=True)
+    subprocess.run(["git", "-C", str(repo), "commit", "-m", "init"], check=True, capture_output=True)
 
 
 class HygieneTests(unittest.TestCase):
@@ -20,6 +34,34 @@ class HygieneTests(unittest.TestCase):
         self.assertTrue(hygiene.is_stub_binary(r"C:\Users\u\AppData\Local\Microsoft\WindowsApps\python.exe"))
         self.assertTrue(hygiene.is_stub_binary(r"C:\Windows\System32\python.exe"))
         self.assertFalse(hygiene.is_stub_binary(r"C:\Users\u\AppData\Roaming\uv\python\python.exe"))
+
+    def test_resolve_orca_cli_explicit_gui_and_missing(self):
+        gui_dir = self.base / "orca"
+        gui_dir.mkdir()
+        gui_exe = gui_dir / "Orca.exe"
+        gui_exe.write_bytes(b"fake")
+        resolved, issues = hygiene.resolve_orca_cli({"ORCA_CLI_COMMAND": str(gui_exe), "PATH": "", "LOCALAPPDATA": ""})
+        self.assertIsNone(resolved)
+        self.assertTrue(any("GUI" in i for i in issues))
+
+        bin_dir = self.base / "orca" / "resources" / "bin"
+        bin_dir.mkdir(parents=True)
+        cli_exe = bin_dir / "orca.exe"
+        cli_exe.write_bytes(b"fake")
+        resolved, issues = hygiene.resolve_orca_cli({"ORCA_CLI_COMMAND": str(cli_exe), "PATH": "", "LOCALAPPDATA": ""})
+        self.assertEqual(resolved, str(cli_exe))
+        self.assertEqual(issues, [])
+
+        resolved, issues = hygiene.resolve_orca_cli({"ORCA_CLI_COMMAND": "", "PATH": "", "LOCALAPPDATA": ""})
+        self.assertIsNone(resolved)
+        self.assertTrue(any("not found" in i for i in issues))
+
+    def test_skill_copy_detection(self):
+        repo = self.base / "skills_repo"
+        (repo / ".agents" / "skills" / "copied-skill").mkdir(parents=True)
+        copies = hygiene.find_skill_copies(repo)
+        self.assertEqual(len(copies), 1)
+        self.assertTrue(copies[0].endswith("copied-skill"))
 
     def test_broken_link_detection(self):
         repo = self.base / "repo"
@@ -50,22 +92,75 @@ class HygieneTests(unittest.TestCase):
         self.assertGreater(entry["size_bytes"], 0)
         self.assertIsNotNone(entry["mtime"])
 
+    def test_quarantine_git_bundle_and_ledger(self):
+        repo = self.base / "sample-repo"
+        _init_git_repo(repo)
+        (repo / "README.md").write_text("hello dirty\n", encoding="utf-8")
+        dest = self.base / "q-git"
+        ledger = dest / "LEDGER.md"
+        rc = hygiene.main(["quarantine", "--dest", str(dest), "--git-bundle", "--ledger", str(ledger), str(repo)])
+        self.assertEqual(rc, 0)
+        self.assertFalse(repo.exists())
+        self.assertTrue((dest / "sample-repo.bundle").is_file())
+        self.assertTrue((dest / "sample-repo.patch").is_file())
+        manifest = json.loads((dest / "manifest.json").read_text(encoding="utf-8"))
+        entry = manifest["entries"][0]
+        self.assertTrue(entry["verified"])
+        self.assertIn("bundle_sha256", entry)
+        ledger_text = ledger.read_text(encoding="utf-8")
+        self.assertIn("| 対象 | サイズ | 退避先 | SHA-256 | 根拠 |", ledger_text)
+        self.assertIn("sample-repo", ledger_text)
+
     def test_quarantine_missing_file_fails_loudly(self):
         rc = hygiene.main(["quarantine", "--dest", str(self.base / "q"), str(self.base / "nope.txt")])
         self.assertEqual(rc, 2)
 
-    def test_vault_audit_reports_vault_and_loose_data(self):
+    def test_vault_audit_reports_vault_duckdb_top_and_min_mb(self):
         root = self.base / "obsidian"
         v1 = root / "my-vault"
         (v1 / "dbt").mkdir(parents=True)
         (v1 / "dbt" / "dbt_project.yml").write_text("name: demo\n", encoding="utf-8")
+        (v1 / "data.duckdb").write_bytes(b"0" * 1024)
         (root / "loose.csv").write_text("a,b\n1,2\n", encoding="utf-8")
-        rc = hygiene.main(["vault-audit", "--root", str(root)])
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            rc = hygiene.main(["vault-audit", "--root", str(root), "--top", "1"])
         self.assertEqual(rc, 0)
+        data = json.loads(buf.getvalue())
+        self.assertEqual(len(data["vaults"]), 1)
+        self.assertEqual(len(data["duckdb_files"]), 1)
+        self.assertEqual(data["loose_data_files"], ["loose.csv"])
+
+        buf_min = io.StringIO()
+        with redirect_stdout(buf_min):
+            rc_min = hygiene.main(["vault-audit", "--root", str(root), "--min-mb", "10.0"])
+        self.assertEqual(rc_min, 0)
+        self.assertEqual(json.loads(buf_min.getvalue())["vaults"], [])
 
     def test_vault_audit_missing_root_fails_loudly(self):
         rc = hygiene.main(["vault-audit", "--root", str(self.base / "missing")])
         self.assertEqual(rc, 2)
+
+    def test_preflight_owner_targets_and_dirty_upstream(self):
+        repo = self.base / "owned-repo"
+        upstream = self.base / "upstream-repo"
+        _init_git_repo(repo)
+        _init_git_repo(upstream)
+        owner_file = self.base / "owners.json"
+        owner_file.write_text(json.dumps([str(self.base / "other-repo")]), encoding="utf-8")
+
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            rc_skip = hygiene.main(["preflight", "--repo", str(repo), "--owner-targets", str(owner_file)])
+        self.assertEqual(rc_skip, 0)
+        self.assertTrue(json.loads(buf.getvalue())["skipped"])
+
+        (upstream / "README.md").write_text("dirty\n", encoding="utf-8")
+        buf2 = io.StringIO()
+        with redirect_stdout(buf2):
+            rc_dirty = hygiene.main(["preflight", "--repo", str(repo), "--fail-on-dirty-upstream", str(upstream)])
+        self.assertEqual(rc_dirty, 1)
+        self.assertTrue(any("dirty upstream" in i for i in json.loads(buf2.getvalue())["issues"]))
 
 
 if __name__ == "__main__":

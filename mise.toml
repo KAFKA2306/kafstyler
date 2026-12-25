@@ -22,8 +22,9 @@ raw_args = true
 run = 'uv run --no-project --python 3.12 --with PyYAML==6.0.2 "${OKF_ROOT:?Set OKF_ROOT to the adopted OKF checkout}/skills/okf-consume/scripts/scan.py" --json'
 
 [tasks.dbt-build]
-description = "Build and test Kafstyler dbt-duckdb models (staging -> intermediate -> marts)"
-run = "uv run --no-project --python 3.12 --with dbt-duckdb dbt build --project-dir dbt --profiles-dir dbt"
+description = "Build and test Kafstyler dbt-duckdb models atomically (temp DB -> os.replace on exit 0)"
+raw_args = true
+run = "uv run --no-project --python 3.12 python -B scripts/hygiene.py dbt-build"
 
 [tasks.hygiene-preflight]
 description = "0-token preflight: git branch/dirty, real Python/uv/dbt runtime (flags stubs), broken links"

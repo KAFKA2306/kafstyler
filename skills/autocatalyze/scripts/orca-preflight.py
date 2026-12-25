@@ -713,11 +713,41 @@ def _check_plugin_mirror(mirror_dir: Path, sync_state: Path | None) -> dict:
     return result
 
 
+def _resolve_orca_cli() -> str:
+    """Resolve Orca CLI deterministically, never matching Windows desktop GUI Orca.exe."""
+    explicit = os.environ.get("ORCA_CLI_COMMAND", "").strip()
+    if explicit:
+        p = Path(explicit)
+        if not p.is_file():
+            raise RuntimeError(f"ORCA_CLI_COMMAND not found: {explicit}")
+        return str(p)
+    path_env = os.environ.get("PATH", "")
+    for raw_dir in path_env.split(os.pathsep):
+        if not raw_dir:
+            continue
+        d = Path(raw_dir)
+        exe = d / "orca.exe"
+        cmd = d / "orca.cmd"
+        if exe.is_file() and cmd.is_file():
+            return str(exe)
+    local_appdata = os.environ.get("LOCALAPPDATA", "")
+    if local_appdata:
+        candidate = Path(local_appdata) / "Programs" / "orca" / "resources" / "bin" / "orca.exe"
+        if candidate.is_file():
+            return str(candidate)
+    which_orca = shutil.which("orca", path=path_env) if path_env else None
+    if which_orca:
+        wp = Path(which_orca)
+        parts = [part.lower() for part in wp.parts]
+        if wp.name.lower() == "orca.exe" and not ("bin" in parts and "resources" in parts) and not (wp.parent / "orca.cmd").is_file():
+            raise RuntimeError(f"PATH matched desktop GUI Orca.exe (not CLI): {which_orca}")
+        return str(wp)
+    raise RuntimeError("orca CLI not found (set ORCA_CLI_COMMAND or install Orca CLI)")
+
+
 def _orca_json(*args: str) -> dict:
     """Run a read-only Orca CLI query and return its result, failing loudly."""
-    executable = shutil.which("orca")
-    if not executable:
-        raise RuntimeError("orca CLI not found on PATH")
+    executable = _resolve_orca_cli()
     done = subprocess.run(
         [executable, *args, "--json"], capture_output=True, encoding="utf-8", timeout=60, check=False,
     )

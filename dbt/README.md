@@ -17,7 +17,9 @@ Kafstyler自身の運用テレメトリ（`~/.kafstyler/gate.jsonl`・`~/.kafsty
 mise run dbt-build
 ```
 
-環境変数 `KAFSTYLER_GATE_LOG`・`KAFSTYLER_RUNTIME_UPDATES_LOG` で入力パスを差し替え可能。
+単一ランタイム pin（`uv run --no-project --python 3.12 --with dbt-duckdb`）で実行し、DuckDB の v69/v68 版違いクラッシュを防ぐ。ビルドは一時 DB（`dbt/target/.kafstyler.tmp.duckdb`）へ書き込み、`dbt build` が終了コード `0` のときのみ `os.replace()` で `dbt/target/kafstyler.duckdb` をアトミックに入れ替える。失敗時は一時 DB を削除し、直前の正常 DB をそのまま残す。
+
+環境変数 `KAFSTYLER_GATE_LOG`・`KAFSTYLER_RUNTIME_UPDATES_LOG` で入力パス、`KAFSTYLER_DUCKDB_PATH` で出力 DuckDB パスを差し替え可能。
 
 ## 今後 dbt へ移行する Python 集計
 

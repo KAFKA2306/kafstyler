@@ -18,6 +18,7 @@ tags:
 | 運用データの集計・テスト（dbt） | `mise run dbt-build` | `0`全モデル・テスト通過 | `dbt/target/kafstyler.duckdb` を利用 |
 | 不要ファイルの安全な退避 | `mise run hygiene-quarantine -- --dest DIR [--dry-run] FILE...` | `0`SHA一致確認済み / `2`欠損・不一致 | `manifest.json` を確認 |
 | Vault・散乱データの棚卸し | `mise run hygiene-vault-audit -- --root PATH` | `0`一覧出力 / `2`パス不存在 | dbt未整備・肥大Vaultを特定 |
+| Helium実績パターン（退避・3値終了・atomic dbt） | [dev-and-ops.md](references/commands/dev-and-ops.md#helium-実績パターンclaude-再現0トークン) | パターン別 `0/1/2` | コピペ手順をそのまま実行 |
 
 ## CIのランナー選び
 

@@ -46,3 +46,33 @@ PCのメモリ・電力計測は `mise run pc-opt-sample`（読み取り専用�
 `mise run trim-output -- [--input PATH] [--max-lines N] [--max-bytes N] [--head N] [--tail N] [--max-errors N] [--save-dir DIR]` は0トークンで過大出力を先頭・中間エラー（重複除去・行番号付き）・末尾へ圧縮し、上限内はそのまま出力する。
 
 転用キットは `mise run transfer-kit -- scaffold TARGET --kit SLUG --domain DOMAIN --title TITLE` で雛形を作り、`mise run transfer-kit -- validate KIT_DIR` で `transfer-kit.json` の来歴・機械ゲート（ケースは `kind` が `positive`/`negative`/`error` で、それぞれ `machine_gate.exit_codes` の `pass`/`fail`/`error` 終了コードを `expect_exit` に指定。既定は0/1/2）・人間確認ブリーフ・既存手順の変更/廃止を検証する。`--execute` を付けると機械ゲートを同梱フィクスチャに対して実行して期待終了コードと出力を確認する。契約の正本は [transfer_kit.py](../../scripts/transfer_kit.py)。
+
+## Helium 実績パターン（Claude 再現・0トークン）
+
+1. **退避・容量削減（bundle + verify + LEDGER）**
+   ```sh
+   mise run hygiene-vault-audit -- --root PATH --top 10 --min-mb 50
+   mise run hygiene-quarantine -- --dest DEST --git-bundle --ledger DEST/LEDGER.md TARGET...
+   ```
+   `0`=検証済み退避 / `2`=bundle・verify・SHA不一致または対象欠損（移動前停止）。
+2. **誤った「異常なし」防止（3値終了コード + Orca CLI 解決）**
+   走査系は `0`=行動対象あり / `1`=差分なし正常 / `2`=走査失敗 `scan_failed` を守る。Windows で GUI の `Orca.exe`（rc=3罠）を拾わないよう `resolve_orca_cli()`（`ORCA_CLI_COMMAND` → `orca.cmd` 同居 `orca.exe` → `%LOCALAPPDATA%\Programs\orca\resources\bin\orca.exe`）を使う。
+3. **DuckDB 安全ビルド（単一 `uv py312` + アトミック入替）**
+   ```sh
+   mise run dbt-build
+   ```
+   一時DBへ書き込み、`dbt build` が `0` のときだけ `os.replace()` で本番DBへ差し替え。DuckDB v69/v68 クラッシュを単一 pin で防止。
+4. **`.agents/skills` 二重コピー検知**
+   ```sh
+   mise run hygiene-preflight -- --repo .
+   ```
+   symlink / Windows Directory Junction 以外の実体ディレクトリを検出し `1` で通知。
+5. **他bot所有リポジトリの除外**
+   ```sh
+   mise run hygiene-preflight -- --repo . --owner-targets owned.json --fail-on-dirty-upstream ../upstream
+   ```
+   非所有repoは `0` でスキップ、上流dirty時は0トークンで `1` 終了。
+6. **定量 UI・サイレントエラー監査（KaihenFactory PR #47 方式）**
+   状態別の固定文字数・`#[allow(dead_code)]`・サイレントエラー・反転エラーの件数を変更前後で実測し、口頭判断を排除する。
+
+**ブランチ規約の優先順位**：リポジトリ固有規約がブランチ作成を禁じる場合とグローバル規約が `main` 直 push を禁じる場合が衝突したら、リポジトリ明示の正本ブランチ規約に従い、リモート保護エラー時は黙って停止せず即報告する。
