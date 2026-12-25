@@ -3,8 +3,10 @@
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
+from gzip import BadGzipFile, GzipFile
 from hashlib import sha256
 from html.parser import HTMLParser
+from io import BytesIO
 import json
 import os
 from pathlib import Path
@@ -20,6 +22,7 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import parse_qsl, urlencode, urljoin, urlsplit, urlunsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 from xml.etree import ElementTree
+import zlib
 
 LIMIT = 8 * 1024 * 1024
 HEADERS = {"User-Agent": "Kafstyler-Primary-Source-Watch/1.0"}
@@ -55,6 +58,21 @@ def _parse_http_headers(raw_headers):
                 k, v = line.split(":", 1)
                 headers[k.strip().lower()] = v.strip()
     return headers
+
+
+def _decode(data, content_encoding):
+    """Undo gzip transfer compression; LIMIT bounds both the wire and the expanded size."""
+    if len(data) > LIMIT:
+        raise ValueError("response exceeds 8 MiB")
+    if (content_encoding or "").strip().lower() != "gzip":
+        return data
+    try:
+        data = GzipFile(fileobj=BytesIO(data)).read(LIMIT + 1)
+    except (BadGzipFile, EOFError, zlib.error) as e:
+        raise ValueError(f"invalid gzip response: {e}") from e
+    if len(data) > LIMIT:
+        raise ValueError("decompressed response exceeds 8 MiB")
+    return data
 
 
 def _fetch_via_curl(url, hosts, prior, ssl_error):
@@ -102,7 +120,8 @@ def _fetch_via_curl(url, hosts, prior, ssl_error):
                 raise ValueError(f"HTTP {status}")
             if body_path.stat().st_size > LIMIT:
                 raise ValueError("response exceeds 8 MiB")
-            return body_path.read_bytes(), rsp_headers.get("etag"), rsp_headers.get("last-modified"), cur
+            data = _decode(body_path.read_bytes(), rsp_headers.get("content-encoding"))
+            return data, rsp_headers.get("etag"), rsp_headers.get("last-modified"), cur
         raise ValueError("too many redirects")
 
 
@@ -113,9 +132,7 @@ def fetch(url, hosts, prior=(None, None)):
             headers[key] = value
     try:
         with build_opener(Redirects(hosts)).open(Request(url, headers=headers), timeout=8) as rsp:
-            data = rsp.read(LIMIT + 1)
-            if len(data) > LIMIT:
-                raise ValueError("response exceeds 8 MiB")
+            data = _decode(rsp.read(LIMIT + 1), rsp.headers.get("Content-Encoding"))
             return data, rsp.headers.get("ETag"), rsp.headers.get("Last-Modified"), rsp.geturl()
     except HTTPError as e:
         if e.code != 304 or not any(prior):
@@ -148,6 +165,12 @@ class Links(HTMLParser):
             self.links.append(url)
 
 
+class NoDTD(ElementTree.TreeBuilder):
+    """Reject a real DTD declaration; DOCTYPE text inside CDATA or comments is not one."""
+    def doctype(self, name, pubid, system):
+        raise ValueError("XML DTD declarations are disallowed")
+
+
 def entries(kind, raw, final, prefix="", path_regex=""):
     found = []
     if kind == "html":
@@ -175,14 +198,13 @@ def entries(kind, raw, final, prefix="", path_regex=""):
                 if re.fullmatch(r"[\w.-]+/[\w.-]+", repo) and re.fullmatch(r"[a-f0-9]{40}", head):
                     found.append(f"https://github.com/{repo}/commit/{head}")
     else:
-        if b"<!DOCTYPE" in raw.upper() or b"<!ENTITY" in raw.upper():
-            raise ValueError("XML declarations for external or expanded entities are disallowed")
-        root = ElementTree.fromstring(raw)
+        root = ElementTree.fromstring(raw, ElementTree.XMLParser(target=NoDTD()))
         if root.tag.rsplit("}", 1)[-1].lower() not in {"rss", "feed", "rdf"}:
             raise ValueError("not an RSS or Atom document")
-        for item in root.iter():
-            if item.tag.rsplit("}", 1)[-1] not in {"entry", "item"}:
-                continue
+        items = [e for e in root.iter() if e.tag.rsplit("}", 1)[-1] in {"entry", "item"}]
+        if not items:
+            return ()
+        for item in items:
             for link in item:
                 if link.tag.rsplit("}", 1)[-1] == "link" and link.get("rel", "alternate") == "alternate":
                     href = link.get("href") or (link.text or "").strip()
@@ -265,20 +287,24 @@ def poll(config, state, capture=False, deliver=None, monitor_only=False):
                 raw, etag, modified, final = fetch(url, hosts, old.get(url, (None, None)))
                 if raw is not None and kind == "page":
                     digest = sha256(" ".join(page_text(raw).split()).encode()).hexdigest()
-                    return (name, url, (), etag, modified, digest, None)
-                return (name, url, None if raw is None else entries(kind, raw, final, prefix, path_regex), etag, modified, None, None)
+                    return (name, kind, url, (), etag, modified, digest, None)
+                return (name, kind, url, None if raw is None else entries(kind, raw, final, prefix, path_regex), etag, modified, None, None)
             except (OSError, TimeoutError, ValueError, ElementTree.ParseError, TypeError) as e:
-                return (name, url, None, None, None, None, str(e))
+                return (name, kind, url, None, None, None, None, str(e))
 
         changes, failures, status = [], [], {}
         with ThreadPoolExecutor(max_workers=8) as pool:
-            for name, url, links, etag, modified, digest, err in pool.map(get, sources):
+            for name, kind, url, links, etag, modified, digest, err in pool.map(get, sources):
                 if err:
                     status[name] = "error"
                     failures.append({"source": name, "reason": err})
                     continue
                 if links is None:
                     status[name] = "not_modified"
+                    continue
+                if kind == "feed" and not links:
+                    # No state write: an empty first sight must not seed, or the next fetch would backfill.
+                    status[name] = "empty"
                     continue
                 fresh = url in old
                 status[name] = "checked" if fresh else "seeded"
@@ -354,6 +380,13 @@ def format_failures(errors):
     return "\n".join(lines)
 
 
+def format_empty(names):
+    label = "feed" if len(names) == 1 else "feeds"
+    lines = [f"# Empty Feeds ({len(names)} {label})", ""]
+    lines.extend(f"- [{name}] ok, 0 items" for name in names)
+    return "\n".join(lines)
+
+
 def pending(state):
     with closing(sqlite3.connect(state)) as db:
         if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='links'").fetchone():
@@ -413,6 +446,9 @@ def main(argv=None):
             print(format_precheck(result["new"]))
         if result["errors"]:
             print(format_failures(result["errors"]))
+        empty = [name for name, s in result["sources"].items() if s == "empty"]
+        if empty:
+            print(format_empty(empty))
         if deliverable:
             return 0
         return 2 if result["errors"] or all_failed else 1

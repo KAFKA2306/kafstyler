@@ -1,9 +1,12 @@
 from contextlib import redirect_stderr, redirect_stdout
+from email.message import Message
+import gzip
 import io
 import json
 from pathlib import Path
 import sqlite3
 import tempfile
+from types import SimpleNamespace
 import unittest
 from urllib.error import URLError
 
@@ -226,6 +229,99 @@ class Poll(unittest.TestCase):
         with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
             self.assertEqual(watch.main(["--sources", str(src), "--state", str(self.db),
                                          "--monitor-only", "--precheck"]), 2)
+
+    def test_empty_feed_is_success_and_broken_or_linkless_feed_is_failure(self):
+        atom = b'<?xml version="1.0"?><feed xmlns="http://www.w3.org/2005/Atom"><title>t</title></feed>'
+        self.fixtures = {FEED: rss(), FEED_2: atom}
+        self.assertEqual(self.cycle(), {"sources": {"one": "empty", "two": "empty"}, "new": [], "errors": []})
+        self.fixtures = {FEED: b"<rss><channel>", FEED_2: b"<rss><channel><item/></channel></rss>"}
+        result = self.cycle()
+        self.assertEqual(result["sources"], {"one": "error", "two": "error"})
+        self.assertIn("no element found", result["errors"][0]["reason"])
+        self.assertIn("no article links", result["errors"][1]["reason"])
+
+    def test_empty_first_sight_does_not_seed_and_empty_later_keeps_state(self):
+        self.fixtures = {FEED: rss(), FEED_2: rss(OLD)}
+        self.cycle()
+        self.fixtures = {FEED: rss(OLD), FEED_2: rss()}
+        result = self.cycle()
+        self.assertEqual((result["sources"], result["new"]), ({"one": "seeded", "two": "empty"}, []))
+        self.fixtures = {FEED: rss(OLD), FEED_2: rss(NEW)}
+        self.assertEqual(self.cycle()["new"], [{"source": "two", "url": NEW}])
+
+    def test_precheck_reports_empty_feed_without_failing(self):
+        self.fixtures = {FEED: rss(), FEED_2: rss(OLD)}
+        rc, out = self.run_two_sources("--precheck")
+        self.assertEqual(rc, 1)
+        self.assertIn("- [one] ok, 0 items", out)
+        self.assertNotIn("Failures", out)
+
+    def test_doctype_in_cdata_or_comment_is_content_but_real_dtd_is_rejected(self):
+        body = '<![CDATA[<!DOCTYPE html><!ENTITY x "y"><p>post</p>]]>'
+        feed = (f'<?xml version="1.0"?><!-- <!DOCTYPE no> --><rss><channel><item><link>{NEW}</link>'
+                f'<description>{body}</description></item></channel></rss>')
+        self.assertEqual(watch.entries("feed", feed.encode(), FEED), (NEW,))
+        plain = rss(NEW).decode()
+        for dtd in ('<!DOCTYPE rss>',
+                    '<!DOCTYPE rss SYSTEM "https://example.org/x.dtd">',
+                    '<!DOCTYPE rss [<!ENTITY a "aaaaaaaaaa">]>'):
+            for encoding in ("utf-8", "utf-16"):
+                with self.subTest(dtd=dtd, encoding=encoding), self.assertRaisesRegex(ValueError, "DTD"):
+                    watch.entries("feed", f'<?xml version="1.0"?>\n{dtd}{plain}'.encode(encoding), FEED)
+
+
+class CannedResponse(io.BytesIO):
+    """What urllib's opener returns, as far as fetch() reads it."""
+    def __init__(self, body, headers):
+        super().__init__(body)
+        self.headers = Message()
+        for key, value in headers.items():
+            self.headers[key.replace("_", "-")] = value
+
+    def geturl(self):
+        return FEED
+
+
+class Gzip(unittest.TestCase):
+    """fetch() against a canned response; no network."""
+    def replace(self, target, name, value):
+        self.addCleanup(setattr, target, name, getattr(target, name))
+        setattr(target, name, value)
+
+    def fetch(self, body, **headers):
+        opener = SimpleNamespace(open=lambda request, timeout: CannedResponse(body, headers))
+        self.replace(watch, "build_opener", lambda *handlers: opener)
+        return watch.fetch(FEED, {"example.org"})[0]
+
+    def test_gzip_is_expanded_whatever_the_case(self):
+        feed = rss(NEW)
+        self.assertEqual(self.fetch(gzip.compress(feed), Content_Encoding="gzip"), feed)
+        self.assertEqual(self.fetch(gzip.compress(feed), content_encoding="GZip"), feed)
+        self.assertEqual(self.fetch(feed), feed)
+
+    def test_expanded_size_is_limited(self):
+        self.replace(watch, "LIMIT", 1000)
+        self.assertEqual(len(self.fetch(gzip.compress(b"a" * 1000), Content_Encoding="gzip")), 1000)
+        with self.assertRaisesRegex(ValueError, "decompressed response exceeds"):
+            self.fetch(gzip.compress(b"a" * 1001), Content_Encoding="gzip")
+
+    def test_broken_gzip_is_a_reported_failure(self):
+        whole = gzip.compress(rss(NEW))
+        for body in (b"not gzip", whole[:-12], whole[:10] + b"\xff" * 20):
+            with self.subTest(body=body[:4]), self.assertRaisesRegex(ValueError, "invalid gzip response"):
+                self.fetch(body, Content_Encoding="gzip")
+
+    def test_curl_fallback_also_expands_gzip(self):
+        feed = rss(NEW)
+
+        def curl(cmd, **_):
+            Path(cmd[cmd.index("-D") + 1]).write_bytes(b"HTTP/1.1 200 OK\r\nContent-Encoding: gzip\r\n\r\n")
+            Path(cmd[cmd.index("-o") + 1]).write_bytes(gzip.compress(feed))
+            return SimpleNamespace(returncode=0, stdout="200", stderr="")
+
+        self.replace(watch.shutil, "which", lambda name: "curl.exe")
+        self.replace(watch, "run", curl)
+        self.assertEqual(watch._fetch_via_curl(FEED, {"example.org"}, (None, None), "tls")[0], feed)
 
 
 if __name__ == "__main__":
