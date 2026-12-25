@@ -3,10 +3,11 @@
     agent_gate.py stop --agent claude|codex       Stop hook, hook JSON on stdin
     agent_gate.py check --agent NAME --transcript FILE [--stop-active] [--mode MODE]   pi extension and tests
 
-Decisions per stop: pass (a skill was read, nothing printed), blocked (the stop is refused once,
-with the reason fed back to the model), unloaded (still no skill after the forced continuation:
-allowed so the loop ends, recorded), fault (the gate could not read its input: refused once with
-the error text when it is the first stop, otherwise exit 1 so the error shows). Every decision is
+Decisions per stop: pass (a skill was read, nothing printed), blocked (the stop is refused,
+with the reason fed back to the model), unloaded (still no skill after MAX_REFUSALS refusals in the
+turn: allowed so the loop ends, recorded), fault (the gate could not read its input: refused once with
+the error text when it is the first stop, otherwise exit 1 so the error shows; a run that saves no
+transcript always ends this way, because there is nothing to read). Every decision is
 appended to ~/.kafstyler/gate.jsonl, the ledger `agent_usage.py` reads.
 
 Runs nobody is talking to are not gated and not recorded (decision `skip`), because the forced
@@ -14,8 +15,9 @@ continuation replaces the requested output: pi's print and json modes, and an Or
 Orca drives pi in rpc mode for both people and automations, so the latter is told apart by the line
 Orca puts in the message it sends for an automation run.
 
-Stdlib only. Loads are counted from tool calls in the transcript only; a hook file or an
-instruction line is not a load.
+Stdlib only. A load is a successful read of skills/<name>/SKILL.md (read tool, or a shell command
+that prints the file), the Skill tool, or a skill the user invoked as a slash command. A hook file,
+an instruction line, an edit, a listing, a mention or a tool result that quotes the path is not one.
 """
 
 from __future__ import annotations
@@ -23,6 +25,7 @@ from __future__ import annotations
 import argparse
 import json
 from pathlib import Path
+import re
 import sys
 import time
 import traceback
@@ -40,17 +43,75 @@ def reason() -> str:
             f"/<name>/SKILL.md, where <name> is one of {names}. Then finish the answer.")
 
 
+NAME = "(" + "|".join(agent_hooks.NAMES) + ")"
+SKILL_FILE = re.compile(r"skills[\\/]+(?:kafstyler[\\/]+)?" + NAME + r"[\\/]+SKILL\.md")
+INVOKED = re.compile("<command-message>kafstyler:" + NAME + "</command-message>")  # Claude's slash-command line
+READ_TOOLS = ("read", "read_file", "read_text_file", "readfile", "view", "view_file")
+SHELL_TOOLS = ("bash", "powershell", "shell", "shell_command", "exec", "exec_command", "local_shell",
+               "local_shell_call", "run_shell_command", "run_command", "terminal")
+PRINTS_A_FILE = re.compile(r"(?<![\w.-])(?:cat|type|sed|head|tail|less|more|bat|nl|awk|gc|[Gg]et-[Cc]ontent|"
+                           r"git(?:\s+-C\s+\S+)?\s+show)(?![\w-])")
+
+
+def call_reads(call: dict) -> set[str]:
+    """The skills one tool invocation reads. Writing, listing or mentioning a skill is not reading it."""
+    name = str(call.get("name") or call.get("toolName") or call.get("type") or "").split("__")[-1].lower()
+    args = next((call[key] for key in ("input", "arguments", "args", "action") if call.get(key) is not None), "")
+    if name == "skill":
+        skill = args.get("skill", "") if isinstance(args, dict) else ""
+        return set(re.findall("^kafstyler:" + NAME + "$", skill))
+    if name in SHELL_TOOLS:
+        if isinstance(args, dict):
+            args = next((args[key] for key in ("command", "cmd", "script") if args.get(key)), args)
+        if isinstance(args, list):
+            args = " ".join(map(str, args))
+        text = args if isinstance(args, str) else json.dumps(args)
+        return set(SKILL_FILE.findall(text)) if PRINTS_A_FILE.search(text) else set()
+    if name in READ_TOOLS:
+        return set(SKILL_FILE.findall(args if isinstance(args, str) else json.dumps(args)))
+    return set()
+
+
+def failed_calls(value):
+    """Ids of tool calls this line reports as failed (Claude tool_result, pi toolResult)."""
+    if isinstance(value, dict):
+        if value.get("is_error") is True and value.get("tool_use_id"):
+            yield value["tool_use_id"]
+        if value.get("isError") is True and value.get("toolCallId"):
+            yield value["toolCallId"]
+        value = list(value.values())
+    if isinstance(value, list):
+        for item in value:
+            yield from failed_calls(item)
+
+
+def note_loads(value, loads: dict) -> None:
+    """Fold one transcript entry into `loads` (call id -> skills read); a failed result removes its call."""
+    if not isinstance(value, dict):
+        return
+    for call in agent_hooks.call_objects(value):
+        names = call_reads(call)
+        if names:
+            loads[call.get("id") or call.get("call_id") or len(loads)] = names
+    for call_id in failed_calls(value):
+        loads.pop(call_id, None)
+    if value.get("type") == "user":  # the user ran /kafstyler:<name>: the harness injects the skill body
+        content = (value.get("message") or {}).get("content")
+        match = INVOKED.match(content) if isinstance(content, str) else None
+        if match:
+            loads[f"invoked:{match.group(1)}"] = {match.group(1)}
+
+
 def loaded_skills(text: str) -> set[str]:
-    """Skill names read through a tool call in a JSONL transcript (catalog echoes never count)."""
-    found: set[str] = set()
+    """Skill names a JSONL transcript shows as read."""
+    loads: dict = {}
     for line in text.splitlines():
         try:
             value = json.loads(line)
         except ValueError:  # TRUSTED: transcript lines that are not JSON carry no tool call
             continue
-        for call in agent_hooks.tool_calls(value):
-            found.update(a or b for a, b in agent_hooks.LOADED.findall(call.replace("\\\\", "/")))
-    return found
+        note_loads(value, loads)
+    return set().union(*loads.values()) if loads else set()
 
 
 UNATTENDED_MODES = ("print", "json")  # pi's ctx.mode for `pi -p`, with and without `--mode json`
@@ -77,18 +138,30 @@ def unattended(mode: str | None, transcript: Path | None) -> bool:
     """True when no person reads this run; any other or unknown mode stays gated."""
     if mode in UNATTENDED_MODES:
         return True
-    if mode != "rpc" or transcript is None or not transcript.is_file():
+    if mode != "rpc" or transcript is None or not agent_hooks.long_path(transcript).is_file():
         return False
-    return AUTOMATION_LINE in last_user_text(transcript.read_text(encoding="utf-8", errors="replace")).splitlines()
+    return AUTOMATION_LINE in last_user_text(agent_hooks.long_path(transcript).read_text(encoding="utf-8", errors="replace")).splitlines()
 
 
 def decide(transcript: Path | None, stop_active: bool) -> tuple[str, list[str]]:
-    if transcript is None or not transcript.is_file():
+    if transcript is None or not agent_hooks.long_path(transcript).is_file():
         raise FileNotFoundError(f"transcript not readable: {transcript}")
+    transcript = agent_hooks.long_path(transcript)
     loaded = sorted(loaded_skills(transcript.read_text(encoding="utf-8", errors="replace")))
     if loaded:
         return "pass", loaded
     return ("unloaded" if stop_active else "blocked"), loaded
+
+
+def refusals(agent: str, session: str) -> int:
+    """Consecutive refusals this session got last, from the ledger."""
+    count = 0
+    for line in (LEDGER.read_text(encoding="utf-8").splitlines() if LEDGER.is_file() else []):
+        if session in line:
+            entry = json.loads(line)
+            if (entry["agent"], entry["session"]) == (agent, session):
+                count = count + 1 if entry["outcome"] == "blocked" else 0
+    return count
 
 
 def record(agent: str, session: str, outcome: str, detail: str = "") -> None:
@@ -123,7 +196,8 @@ def main(argv: list[str] | None = None, stdin=None) -> int:
             return 0
 
     try:
-        outcome, loaded = decide(transcript, active)
+        spent = active and (args.mode == "check" or refusals(agent, session) >= agent_hooks.MAX_REFUSALS)
+        outcome, loaded = decide(transcript, spent)
         fault = ""
     except (OSError, ValueError, KeyError) as error:  # FAULT: surfaced below, never a silent pass
         outcome, loaded, fault = "fault", [], f"{type(error).__name__}: {error}"
@@ -133,7 +207,10 @@ def main(argv: list[str] | None = None, stdin=None) -> int:
     if outcome == "fault" and active:
         return 1  # the forced continuation already happened: a visible non-blocking error, no loop
     if outcome in ("blocked", "fault"):
-        text = reason() if not fault else f"{reason()} Gate fault, fix scripts/agent_gate.py: {fault}"
+        unsaved = fault.startswith("FileNotFoundError")  # e.g. claude --no-session-persistence, codex --ephemeral
+        hint = ("this run has no saved transcript, so a read cannot be checked; do not change any file for this"
+                if unsaved else "fix scripts/agent_gate.py")
+        text = reason() if not fault else f"{reason()} Gate fault, {hint}: {fault}"
         if args.mode == "stop":
             print(json.dumps({"decision": "block", "reason": text}, ensure_ascii=False))
         else:

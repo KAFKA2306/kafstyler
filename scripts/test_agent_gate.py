@@ -2,6 +2,7 @@ import contextlib
 import io
 import json
 from pathlib import Path
+import shutil
 import tempfile
 import unittest
 
@@ -63,6 +64,64 @@ class GateTest(unittest.TestCase):
                                                              "text": "skills/decommission/SKILL.md"}]}})
         self.assertEqual(agent_gate.loaded_skills("\n".join([codex_msg, codex_call])), {"canonicalize"})
 
+    def loads(self, *calls: dict) -> set[str]:
+        return agent_gate.loaded_skills("\n".join(claude_line("assistant", c) for c in calls))
+
+    def test_every_real_way_of_reading_a_skill_counts(self):  # no false block
+        path = "C:\\Users\\x\\upstream\\skills\\disprove\\SKILL.md"
+        for name, args in (
+                ("Read", {"file_path": path}), ("read", {"path": "skills/disprove/SKILL.md"}),
+                ("Bash", {"command": f'cat "{path}" | head -40'}),
+                ("PowerShell", {"command": f"Get-Content -Raw {path}"}),
+                ("bash", {"command": "wsl bash -lc 'sed -n 1,80p /mnt/c/u/skills/kafstyler/disprove/SKILL.md'"}),
+                ("exec", 'const r = await tools.exec_command({cmd:"Get-Content $env:P/skills/disprove/SKILL.md"})'),
+                ("shell", json.dumps({"command": ["cat", "/x/skills/disprove/SKILL.md"]})),
+                ("Skill", {"skill": "kafstyler:disprove"}),
+                ("mcp__fs__read_file", {"path": path})):
+            with self.subTest(name=name, args=args):
+                self.assertEqual(self.loads({"type": "tool_use", "name": name, "input": args}), {"disprove"})
+        local = json.dumps({"type": "response_item", "payload": {"type": "local_shell_call", "action": {
+            "type": "exec", "command": ["bash", "-lc", "cat /x/skills/disprove/SKILL.md"]}}})
+        self.assertEqual(agent_gate.loaded_skills(local), {"disprove"})
+        slash = json.dumps({"type": "user", "message": {"role": "user", "content":
+            "<command-message>kafstyler:disprove</command-message>\n<command-name>/kafstyler:disprove</command-name>"}})
+        self.assertEqual(agent_gate.loaded_skills(slash), {"disprove"})
+
+    def test_writing_listing_or_mentioning_a_skill_is_not_a_read(self):  # no missed block
+        path = "skills/disprove/SKILL.md"
+        for name, args in (
+                ("Edit", {"file_path": path, "old_string": "a", "new_string": "b"}),
+                ("Write", {"file_path": "note.md", "content": "kafstyler:disprove " + path}),
+                ("Bash", {"command": f"git add {path} && git commit -m x"}),
+                ("Bash", {"command": f"ls {path}; git diff HEAD {path}"}),
+                ("Bash", {"command": "orca send --body 'use kafstyler:disprove'", "description": f"cat {path}"}),
+                ("Grep", {"pattern": "x", "path": path}),
+                ("Agent", {"prompt": f"cat {path}"}),
+                ("Skill", {"skill": "other:disprove"})):
+            with self.subTest(name=name, args=args):
+                self.assertEqual(self.loads({"type": "tool_use", "name": name, "input": args}), set())
+        typed = json.dumps({"type": "user", "message": {"role": "user", "content":
+            "why did <command-message>kafstyler:disprove</command-message> appear?"}})
+        self.assertEqual(agent_gate.loaded_skills(typed), set())
+
+    def test_a_tool_result_quoting_the_path_is_not_a_read(self):  # pi results carry toolName
+        result = json.dumps({"type": "message", "message": {"role": "toolResult", "toolCallId": "1", "toolName": "read",
+                             "content": [{"type": "text", "text": "cat skills/disprove/SKILL.md"}]}})
+        self.assertEqual(agent_gate.loaded_skills(result), set())
+
+    def test_a_failed_read_is_not_a_read(self):
+        claude = [claude_line("assistant", {"type": "tool_use", "id": "t1", "name": "Read",
+                                            "input": {"file_path": "skills/disprove/SKILL.md"}}),
+                  claude_line("user", {"type": "tool_result", "tool_use_id": "t1", "is_error": True, "content": "no"})]
+        pi = [json.dumps({"type": "message", "message": {"role": "assistant", "content": [
+                  {"type": "toolCall", "id": "c1", "name": "bash",
+                   "arguments": {"command": "cat skills/disprove/SKILL.md"}}]}}),
+              json.dumps({"type": "message", "message": {"role": "toolResult", "toolCallId": "c1", "toolName": "bash",
+                                                         "isError": True, "content": []}})]
+        for lines in (claude, pi):
+            self.assertEqual(agent_gate.loaded_skills(lines[0]), {"disprove"})
+            self.assertEqual(agent_gate.loaded_skills("\n".join(lines)), set())
+
     def test_first_stop_without_a_load_is_blocked_with_the_reason(self):
         path = self.transcript(claude_line("user", {"type": "text", "text": "hi"}))
         code, out = self.stop({"transcript_path": str(path), "session_id": "s1", "stop_hook_active": False})
@@ -71,11 +130,25 @@ class GateTest(unittest.TestCase):
         self.assertIn("/<name>/SKILL.md", out[0]["reason"])
         self.assertEqual(self.ledger_outcomes(), ["blocked"])
 
-    def test_stop_after_the_forced_continuation_is_allowed_and_recorded(self):
+    def test_an_unread_turn_is_refused_up_to_the_limit_then_recorded(self):
         path = self.transcript(claude_line("user", {"type": "text", "text": "hi"}))
+        decisions = []
+        for turn in range(agent_gate.agent_hooks.MAX_REFUSALS + 1):
+            code, out = self.stop({"transcript_path": str(path), "session_id": "s1", "stop_hook_active": turn > 0})
+            decisions.append((code, bool(out)))
+        self.assertEqual(decisions, [(0, True)] * 3 + [(0, False)])
+        self.assertEqual(self.ledger_outcomes(), ["blocked"] * 3 + ["unloaded"])
+        # the next turn starts a new count, also when another session refused in between
+        self.stop({"transcript_path": str(path), "session_id": "other", "stop_hook_active": False})
         code, out = self.stop({"transcript_path": str(path), "session_id": "s1", "stop_hook_active": True})
-        self.assertEqual((code, out), (0, []))
-        self.assertEqual(self.ledger_outcomes(), ["unloaded"])
+        self.assertEqual(out[0]["decision"], "block")
+
+    def test_pi_check_allows_once_the_extension_reports_the_budget_spent(self):
+        path = self.transcript(claude_line("user", {"type": "text", "text": "hi"}))
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            agent_gate.main(["check", "--agent", "pi", "--transcript", str(path), "--stop-active"])
+        self.assertEqual(json.loads(out.getvalue())["outcome"], "unloaded")
 
     def test_stop_after_a_load_passes_silently(self):
         path = self.transcript(claude_line("assistant", json.loads(call("Skill", {"skill": "kafstyler:autocatalyze"}))))
@@ -83,10 +156,23 @@ class GateTest(unittest.TestCase):
         self.assertEqual((code, out), (0, []))
         self.assertEqual(self.ledger_outcomes(), ["pass"])
 
+    def test_a_transcript_past_the_windows_path_limit_is_still_read(self):
+        deep = self.dir / ("a" * 120) / ("b" * 120) / "session.jsonl"
+        agent_gate.agent_hooks.long_path(deep.parent).mkdir(parents=True)
+        agent_gate.agent_hooks.long_path(deep).write_text(
+            claude_line("assistant", json.loads(call("Skill", {"skill": "kafstyler:disprove"}))), encoding="utf-8")
+        try:
+            code, out = self.stop({"transcript_path": str(deep), "session_id": "s4", "stop_hook_active": False})
+            self.assertEqual((code, out), (0, []))
+            self.assertEqual(self.ledger_outcomes(), ["pass"])
+        finally:
+            shutil.rmtree(agent_gate.agent_hooks.long_path(self.dir / ("a" * 120)))
+
     def test_missing_transcript_is_a_loud_fault_blocked_once(self):
         code, out = self.stop({"transcript_path": None, "session_id": "s3", "stop_hook_active": False})
         self.assertEqual(code, 0)
         self.assertIn("Gate fault", out[0]["reason"])
+        self.assertIn("do not change any file", out[0]["reason"])
         self.assertEqual(self.ledger_outcomes(), ["fault"])
 
     def test_fault_after_the_forced_continuation_exits_nonzero_instead_of_looping(self):

@@ -40,8 +40,8 @@ tags:
 | `mise run check` | 0トークン統合検証（全リポジトリ`cdd-check`・`ux-journey`自己監査・全unittest） |
 | `mise run cdd-check` | ASTによるCDD・Trust-Gate静的検査（bare `except:`・silent catch・mock・未理由`time.sleep`） |
 | `mise run doctor` | ランタイム衛生・設定lint・Watermark確認（0トークン、正常0/警告1/阻害2） |
-| `mise run agent-hooks install\|check\|verify\|uninstall` | 全AIサービスへ8スキルの導入、毎ターンの経路指示、停止ゲート（Claude Code・Codex・pi は Stop で未読込なら回答終了を拒否）、Node・uv・各CLIの自律更新（`install` が実行、`check` が動作確認。更新履歴は `~/.kafstyler/runtime-updates.jsonl`）。`check` は未導入・古い・実セッション未確認・動作しないもので非0。`verify` はモデルを使う |
-| `mise run agent-usage -- [--days N] [--json]` | 0トークン。実セッションログからスキル読込率とゲート結果を集計（`py -3` 不要） |
+| `mise run agent-hooks install\|check\|verify\|uninstall` | 全AIサービスへ8スキルの導入、毎ターンの経路指示、停止ゲート（Claude Code・Codex・pi は Stop で、そのセッションにスキル読込の成功がなければ回答終了を拒否。1ターン3回まで拒否した後は `unloaded` と記録して通す。transcript を保存しない実行は読込を確認できず、1回拒否してエラーを出す）、Node・uv・各CLIの自律更新（`install` が実行、`check` が動作確認。更新履歴は `~/.kafstyler/runtime-updates.jsonl`）。`check` は未導入・古い・実セッション未確認・動作しないもので非0。`verify` はモデルを使う |
+| `mise run agent-usage -- [--days N] [--no-wsl] [--json]` | 0トークン・読み取りのみ。環境（Windows、WSL の root・kafka）とサービスごとに、回答数・スキル読込回数・呼び出し率、ゲート判定を表示（`py -3` 不要）。読めないログは `UNREADABLE` と表示して終了コード 1。台帳の行の除外は `~/.kafstyler/usage-rules.json`（件数と理由を必ず表示） |
 | `uv run --no-project --python 3.12 python -B skills/autocatalyze/scripts/orca-preflight.py classify-error <signal>` | 障害シグナルの上限付き回復分類 |
 | `mise run consolidate-precheck -- --input PATH --state-file FILE [--commit-state]` | 差分なし時 exit 1 でLLM起動をスキップ（変化時0/入力欠落2） |
 | `mise run local-llm-lock -- --slot SLUG [--lock-dir DIR] [--label TEXT] [--wait-ms MS] (--check \| --run -- CMD...)` | 直接GPU/llama.cpp起動専用ロック（gateway経由HTTP呼出には不使用） |

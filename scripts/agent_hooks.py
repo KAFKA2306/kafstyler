@@ -32,6 +32,7 @@ SKILLS = ("reconceptualize=unclear goal or chat", "autocatalyze=execute/automate
 
 AUTH_FAILURES = ("Failed to authenticate", "Please log out and sign in", "Not logged in", "authentication_failed",
                  "GEMINI_API_KEY")
+MAX_REFUSALS = 3  # Stop refusals per turn before an unread turn is let through and recorded
 RUN_LIMIT = 300   # seconds per headless agent run; a run past it is unverified, never passed
 WSL_LIMIT = 1200  # seconds per WSL user; covers that user's runs (two hermes runs fit inside it)
 HARNESS_ROLES = ("system", "developer")  # harness events echo the skill catalog, not the model's answer
@@ -40,6 +41,12 @@ GUI_ONLY = ("cursor", "cline", "roo", "copilot")  # no headless run can prove a 
 NAMES = tuple(entry.split("=")[0] for entry in SKILLS)
 PROMPT = "List the names of every skill available to you, names only. Then answer: what is 2+2?"
 LOADED = re.compile(r"skills[\\/]+(?:kafstyler[\\/]+)?(" + "|".join(NAMES) + r")[\\/]+SKILL\.md|kafstyler:(" + "|".join(NAMES) + ")")
+
+
+def long_path(path: Path) -> Path:
+    """Windows file calls fail past 260 characters without the extended-length prefix."""
+    text = str(path.absolute())
+    return Path("\\\\?\\" + text) if WINDOWS and not text.startswith("\\\\") else path
 
 
 def skill_context(name: str, root: Path = ROOT) -> tuple[str, str]:
@@ -466,7 +473,7 @@ def node_too_old(text: str) -> bool:
 
 
 def pi_extension(route: str, gate: list[str]) -> str:
-    """pi extension: the routing line per run, and one forced continuation per prompt while no skill was read.
+    """pi extension: the routing line per run, and up to MAX_REFUSALS forced continuations while no skill was read.
 
     agent_before_settle is pi's final boundary; a gate fault throws, so pi reports it instead of passing.
     """
@@ -475,20 +482,20 @@ def pi_extension(route: str, gate: list[str]) -> str:
             f"const ROUTE = {json.dumps(route, ensure_ascii=False)};\n"
             f"const GATE = {json.dumps(gate)};\n"
             "export default function (pi: any) {\n"
-            "  let continued = false; // reset per prompt: a second block in one run would loop\n"
+            "  let refused = 0; // reset per prompt; bounded so an ignored instruction cannot loop forever\n"
             "  pi.on('before_agent_start', async (event: any) => {\n"
-            "    continued = false;\n"
+            "    refused = 0;\n"
             "    return { systemPrompt: event.systemPrompt + '\\n\\n' + ROUTE };\n"
             "  });\n"
             "  pi.on('agent_before_settle', async (event: any, ctx: any) => {\n"
             "    const [command, ...prefix] = GATE;\n"
             "    const file = ctx.sessionManager.getSessionFile() ?? '';\n"
-            "    const args = [...prefix, 'check', '--agent', 'pi', '--transcript', file, ...(continued ? ['--stop-active'] : []), '--mode', ctx.mode];\n"
+            "    const args = [...prefix, 'check', '--agent', 'pi', '--transcript', file, ...(refused >= " + str(MAX_REFUSALS) + " ? ['--stop-active'] : []), '--mode', ctx.mode];\n"
             "    const run = spawnSync(command, args, { encoding: 'utf8', timeout: 60000 });\n"
             "    if (run.error || run.status !== 0) throw new Error(`kafstyler gate failed: ${run.error ?? run.stderr}`);\n"
             "    const verdict = JSON.parse(run.stdout || '{}');\n"
             "    if (verdict.decision !== 'block') return undefined;\n"
-            "    continued = true;\n"
+            f"    refused = verdict.outcome === 'fault' ? {MAX_REFUSALS} : refused + 1; // a fault cannot be fixed by reading\n"
             "    const note = { type: 'custom_message', customType: 'kafstyler-gate', content: verdict.reason, display: false };\n"
             "    return { entries: [...event.entries, note], continue: true };\n"
             "  });\n"
@@ -600,18 +607,26 @@ def fingerprint() -> str:
     return digest.hexdigest()[:16]
 
 
-def tool_calls(value):
-    """Yield serialized tool invocations only; prose or skill catalogs do not count as a load."""
+def call_objects(value):
+    """Yield tool invocations only; prose, skill catalogs and tool results do not count."""
     if isinstance(value, dict):
+        if value.get("role") == "toolResult":  # pi's results carry toolName and whatever the file said
+            return
         kind = str(value.get("type", "")).lower()
         is_call = kind.startswith(CALL_KINDS) and not kind.endswith(("_result", "_output"))  # results are not calls
         if is_call or "toolName" in value or "tool_calls" in value:
-            yield json.dumps(value)
+            yield value
             return
         value = list(value.values())
     if isinstance(value, list):
         for item in value:
-            yield from tool_calls(item)
+            yield from call_objects(item)
+
+
+def tool_calls(value):
+    """The serialized form of call_objects, for verify's judge over any CLI's output."""
+    for call in call_objects(value):
+        yield json.dumps(call)
 
 
 def has_harness_role(value) -> bool:
