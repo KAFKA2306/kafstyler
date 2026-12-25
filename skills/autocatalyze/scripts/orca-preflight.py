@@ -928,15 +928,17 @@ def _check_runtimes(home: Path) -> dict:
 
 
 def _check_skill_usage(home: Path) -> dict:
-    """0-token: how often a session read a kafstyler skill (30 days), and gate violations in the last 24 hours."""
+    """0-token: how often answers read a kafstyler skill (30 days), and gate violations in the last 24 hours."""
     _scripts_dir()
-    from agent_usage import summarize
+    from agent_usage import UNMEASURED, summarize
 
     report = summarize(home, days=30, gate_hours=24)
-    status = "warn" if report["violations"] else "ok"
-    return {"status": status, "window_days": report["window_days"], "violations_24h": report["violations"],
-            "services": [{k: row[k] for k in ("service", "sessions", "loaded", "rate", "gated")} for row in report["services"]],
-            "gate": report["gate"], "unmeasured": [item["service"] for item in report["unmeasured"]]}
+    status = "warn" if report["violations"] or report["unreadable"] else "ok"
+    keys = ("service", "answers", "called", "rate", "covered_rate", "gated")
+    return {"status": status, "window_days": 30, "violations_24h": report["violations"],
+            "services": [{k: row[k] for k in keys} for row in report["services"]],
+            "gate": report["gate"], "excluded": report["excluded"], "unreadable": report["unreadable"],
+            "unmeasured": list(UNMEASURED)}
 
 
 def outcomes_main(argv=None) -> int:

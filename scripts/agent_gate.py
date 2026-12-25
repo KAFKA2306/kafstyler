@@ -102,10 +102,16 @@ def note_loads(value, loads: dict) -> None:
             loads[f"invoked:{match.group(1)}"] = {match.group(1)}
 
 
+# A transcript line without one of these can neither be a read nor report a failed one; it is not parsed.
+READ_MARKS = ("SKILL.md", "kafstyler:", "is_error", "isError")
+
+
 def loaded_skills(text: str) -> set[str]:
     """Skill names a JSONL transcript shows as read."""
     loads: dict = {}
     for line in text.splitlines():
+        if not any(mark in line for mark in READ_MARKS):
+            continue
         try:
             value = json.loads(line)
         except ValueError:  # TRUSTED: transcript lines that are not JSON carry no tool call

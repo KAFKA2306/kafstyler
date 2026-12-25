@@ -121,7 +121,8 @@ def session_turns(path: Path, agent: str) -> list[dict]:
                 turns.append({"at": when(stamp) if stamp else mtime, "answered": False})
             elif turns and is_answer(value, agent):
                 turns[-1]["answered"] = True
-            agent_gate.note_loads(value, loads)
+            if any(mark in line for mark in agent_gate.READ_MARKS):
+                agent_gate.note_loads(value, loads)
     close()
     return turns
 
