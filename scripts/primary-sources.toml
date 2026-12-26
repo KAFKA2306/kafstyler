@@ -58,7 +58,7 @@
 "skhynix_rss" = "https://news.skhynix.com/feed"
 "amd_ir" = "https://ir.amd.com/rss/news-releases.xml"
 "synopsys_rss" = "https://news.synopsys.com/index.php?s=20295&pagetemplate=rss"
-"epoch_ai" = "https://epochai.substack.com/feed"
+"epoch_ai" = "https://epoch.ai/atom.xml"
 
 [github]
 "Orca" = "https://api.github.com/repos/stablyai/orca/releases"
