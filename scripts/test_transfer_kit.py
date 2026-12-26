@@ -258,6 +258,30 @@ class ContractNegativeTests(TransferKitTestCase):
         errors = self.contract_errors(lambda m: m["machine_gate"]["cases"][1].__setitem__("id", "positive-basic"))
         self.assertTrue(any("duplicate case id" in error for error in errors))
 
+    def test_duplicate_trial_id_is_rejected_even_when_case_ids_differ(self):
+        def mutate(manifest):
+            cases = manifest["machine_gate"]["cases"]
+            cases[0]["trial_id"] = "item137-cold-run"
+            cases[1]["trial_id"] = "item137-cold-run"
+        errors = self.contract_errors(mutate)
+        self.assertTrue(any("duplicate trial id: item137-cold-run" in error for error in errors))
+
+    def test_distinct_trial_ids_are_accepted(self):
+        def mutate(manifest):
+            cases = manifest["machine_gate"]["cases"]
+            cases[0]["trial_id"] = "item137-cold-run"
+            cases[1]["trial_id"] = "item137-warm-run"
+        self.assertEqual(self.contract_errors(mutate), [])
+
+    def test_cli_rejects_reimported_trial_with_different_case_id(self):
+        manifest = copy.deepcopy(self.manifest)
+        manifest["machine_gate"]["cases"][0]["trial_id"] = "item525-request-001"
+        manifest["machine_gate"]["cases"][1]["trial_id"] = "item525-request-001"
+        self.write_manifest(manifest)
+        code, out, _ = run_cli("validate", str(self.root), "--json")
+        self.assertEqual(code, 1)
+        self.assertIn("duplicate trial id: item525-request-001", out)
+
     def test_missing_fixture_is_rejected(self):
         errors = self.contract_errors(lambda m: m["machine_gate"]["cases"][0].__setitem__("fixture", "fixtures/absent"))
         self.assertTrue(any("referenced path does not exist" in error for error in errors))

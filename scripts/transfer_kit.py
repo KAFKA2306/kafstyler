@@ -210,6 +210,7 @@ def _validate_machine_gate(manifest: dict[str, Any], root: Path, errors: list[st
         errors.append("machine_gate.cases: expected list")
         return
     seen_ids: set[str] = set()
+    seen_trial_ids: set[str] = set()
     kinds = {"positive": 0, "negative": 0, "error": 0}
     rule_kinds: dict[str, set[str]] = {}
     pass_code = codes.get("pass") if isinstance(codes, dict) else 0
@@ -223,7 +224,7 @@ def _validate_machine_gate(manifest: dict[str, Any], root: Path, errors: list[st
     for index, case in enumerate(cases):
         base = f"machine_gate.cases[{index}]"
         required = ("id", "kind", "fixture", "expect_exit", "expect_contains")
-        if not _check_keys(case, base, required, ("args", "expect_not_contains", "rule_id"), errors):
+        if not _check_keys(case, base, required, ("args", "expect_not_contains", "rule_id", "trial_id"), errors):
             continue
         identifier = case.get("id")
         if not isinstance(identifier, str) or not SLUG_RE.match(identifier):
@@ -243,6 +244,14 @@ def _validate_machine_gate(manifest: dict[str, Any], root: Path, errors: list[st
                 errors.append(f"{base}.rule_id: must match {SLUG_RE.pattern}")
             elif kind in kinds:
                 rule_kinds.setdefault(rule_id, set()).add(kind)
+        trial_id = case.get("trial_id")
+        if trial_id is not None:
+            if not isinstance(trial_id, str) or not SLUG_RE.match(trial_id):
+                errors.append(f"{base}.trial_id: must match {SLUG_RE.pattern}")
+            elif trial_id in seen_trial_ids:
+                errors.append(f"{base}.trial_id: duplicate trial id: {trial_id}")
+            else:
+                seen_trial_ids.add(trial_id)
         _relative_file(root, case.get("fixture"), f"{base}.fixture", errors, kind="any")
         args = case.get("args", [])
         if not isinstance(args, list) or not all(isinstance(arg, str) for arg in args):
