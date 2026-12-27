@@ -65,10 +65,8 @@ def skill_context(name: str, root: Path = ROOT) -> tuple[str, str]:
 
 
 def route_text(root: Path = ROOT) -> str:
-    context, _ = skill_context("reconceptualize", root)
-    return (context + f"\nIf the task calls for a specialized procedure, load it from "
-            f"{root.as_posix()}/skills/<name>/SKILL.md ({'; '.join(SKILLS)}). "
-            "Use procedures in proportion to the task.")
+    return (f"Kafstyler: read 1 skill/turn at {root.as_posix()}/skills/<name>/SKILL.md "
+            f"({';'.join(SKILLS)}).")
 
 
 class Installer:
