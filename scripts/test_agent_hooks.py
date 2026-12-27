@@ -68,7 +68,8 @@ class AgentHooksTest(unittest.TestCase):
         self.assertEqual(self.entries()[0], self.foreign)
         self.assertTrue(all(row["ok"] for row in self.run_mode("check").values()))
         self.assertTrue((self.home / ".agents/skills/disprove/SKILL.md").is_file())
-        self.assertEqual(len(list(self.hooks.parent.glob("hooks.json.kafstyler-bak-*"))), 1)
+        self.assertEqual(list(self.hooks.parent.glob("hooks.json*.bak*")) + list(self.hooks.parent.glob("hooks.json.kafstyler-bak-*")), [])
+        self.assertEqual(len(list((self.home / ".kafstyler" / "backup").rglob("*hooks.json"))), 1)
 
     def test_stop_gate_is_wired_for_claude_codex_and_pi(self):
         (self.home / ".claude").mkdir()

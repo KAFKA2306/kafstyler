@@ -104,9 +104,10 @@ PCのメモリ・電力計測は `mise run pc-opt-sample`（読み取り専用�
 | 検査 | 違反の定義 |
 | --- | --- |
 | `live_backup_files` | リポジトリ内（追跡・未追跡・無視を含む）の `*.bak*` / `*.staged*` |
+| `production_backup_files` | エージェント本番ディレクトリ（`~/.codex/skills/kafstyler`・`~/.agents/skills`・`~/.gemini/config`・`~/.pi/agent`・`~/.config/opencode`・`~/.local/bin`・orca の claude-profiles）内の `*.bak*` / `*.staged*`（`--agent-home` で指定） |
 | `superseded_without_banner` | `superseded_by:` を持つ `.md` の先頭1200字に `Superseded` がない |
 | `automation.duplicate_enabled` | 有効な自動化の同名、または同一 `prompt` |
 | `automation.disabled_wait_refs` | 未完了の Item の待機文が、無効化された自動化のIDプレフィックス（8字）を指す |
 | `automation.measured` | Orca の自動化・Item を読めない（未計測は緑にしない） |
 
-規約の同期ドリフト（`plugin_mirror`）と連続失敗（`delivery.stuck_automations`）は既存項目が検査する。WSL の `active.env`・`queued_requests`・本番 `.bak*`（`~/.local/bin` など）は `enforce_ops_rules.py` が検査し、本リポジトリの doctor の対象外。
+規約の同期ドリフト（`plugin_mirror`）と連続失敗（`delivery.stuck_automations`）は既存項目が検査する。WSL の `active.env`・`queued_requests` は `enforce_ops_rules.py` が検査し、本リポジトリの doctor の対象外。
