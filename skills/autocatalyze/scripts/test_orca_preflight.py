@@ -557,5 +557,63 @@ class DoctorAndRecoveryTests(RepoCase):
         )
 
 
+class OpsRulesTests(RepoCase):
+    """Item 617: operational invariants are machine-checked, with a negative and a positive case for each."""
+
+    def automation(self, aid, name, prompt, enabled=True):
+        return {"id": aid, "name": name, "prompt": prompt, "enabled": enabled}
+
+    def records(self, automations, items=()):
+        path = Path(self.temp.name) / f"records-{len(automations)}-{len(items)}.json"
+        path.write_text(json.dumps({"automations": list(automations), "runs": [], "items": list(items)}), encoding="utf-8")
+        return path
+
+    def test_live_backup_files_fail_and_clean_pass(self):
+        self.assertEqual(preflight._check_ops_rules(self.repo, self.records([]))["live_backup_files"], [])
+        (self.repo / "active.env.bak1").write_text("x", encoding="utf-8")
+        (self.repo / "tool.staged").write_text("x", encoding="utf-8")
+        result = preflight._check_ops_rules(self.repo, self.records([]))
+        self.assertEqual(result["status"], "warn")
+        self.assertEqual(result["live_backup_files"], ["active.env.bak1", "tool.staged"])
+
+    def test_superseded_doc_needs_banner_at_top(self):
+        doc = self.repo / "old-design.md"
+        doc.write_text("---\nsuperseded_by: new-design\n---\n# Old\n\nbody\n", encoding="utf-8")
+        self.git("add", "old-design.md")
+        self.assertEqual(preflight._check_ops_rules(self.repo, self.records([]))["superseded_without_banner"], ["old-design.md"])
+        doc.write_text("---\nsuperseded_by: new-design\n---\n# Old\n\n> Superseded by new-design.\n", encoding="utf-8")
+        self.assertEqual(preflight._check_ops_rules(self.repo, self.records([]))["superseded_without_banner"], [])
+
+    def test_duplicate_enabled_automations_and_disabled_waits(self):
+        clean = self.records([self.automation("aaaaaaaa-1", "news", "do X"), self.automation("bbbbbbbb-2", "other", "do Y")])
+        self.assertEqual(preflight._check_ops_rules(self.repo, clean)["status"], "ok")
+
+        dup = self.records([
+            self.automation("aaaaaaaa-1", "news", "do X"),
+            self.automation("cccccccc-3", "news copy", "do   X"),
+        ])
+        result = preflight._check_ops_rules(self.repo, dup)
+        self.assertEqual(result["status"], "warn")
+        self.assertEqual(result["automation"]["duplicate_enabled"], [["aaaaaaaa-1", "cccccccc-3"]])
+
+        waits = self.records(
+            [self.automation("dddddddd-4", "retired", "old", enabled=False), self.automation("eeeeeeee-5", "live", "new")],
+            items=[
+                {"number": 7, "status": "planned", "wait": {"text": "dddddddd で再確認"}},
+                {"number": 8, "status": "done", "wait": {"text": "dddddddd で再確認"}},
+            ],
+        )
+        result = preflight._check_ops_rules(self.repo, waits)
+        self.assertEqual(result["status"], "warn")
+        self.assertEqual(result["automation"]["disabled_wait_refs"], [
+            {"item": 7, "automation_prefix": "dddddddd", "automation_name": "retired"},
+        ])
+
+    def test_unmeasured_automations_are_not_green(self):
+        result = preflight._check_ops_rules(self.repo, Path(self.temp.name) / "missing.json")
+        self.assertFalse(result["automation"]["measured"])
+        self.assertEqual(result["status"], "warn")
+
+
 if __name__ == "__main__":
     unittest.main()

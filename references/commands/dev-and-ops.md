@@ -76,3 +76,37 @@ PCのメモリ・電力計測は `mise run pc-opt-sample`（読み取り専用�
    状態別の固定文字数・`#[allow(dead_code)]`・サイレントエラー・反転エラーの件数を変更前後で実測し、口頭判断を排除する。
 
 **ブランチ規約の優先順位**：リポジトリ固有規約がブランチ作成を禁じる場合とグローバル規約が `main` 直 push を禁じる場合が衝突したら、リポジトリ明示の正本ブランチ規約に従い、リモート保護エラー時は黙って停止せず即報告する。
+
+## 運用最適化ルール（2026-12-27・Item 617）
+
+出典は bots-manager の全エージェント共通規約（`governance/agent-operational-rules.md`）と Kafstyler `AGENTS.md`。AGENTS.md には要約だけを置き、判定は次の機械検査に従う。
+
+### 実行・再試行・ブロッカー
+
+- 親ブロッカーは1つだけにする。同一経路への並列再試行は禁止する。環境に届かない作業（例: サンドボックスから WSL に届かない）で停滞した作業者は即停止し、Item を `Waiting` に戻す。
+- 同一例外で連続失敗する自動化は放置せず `disabled` へ隔離する。Item が待つ自動化が `disabled` なら、Item に注記して是正する。
+- 1目的1ディスパッチャ。bot ごとに同じ目的の自動化を複製しない（同じ `prompt`、または有効な同名の自動化は重複）。
+
+### 正本・成果物
+
+- 本番ディレクトリに `.bak*` / `.staged*` を残さない（ゼロ原則）。退避は専用のアーカイブ（`~/.local/state/local-llm-archive/<date>-<item>/`）へ移す。
+- 廃止した設計文書は、タイトルだけでなく本文冒頭に `Superseded` と明記する（frontmatter に `superseded_by:` を持つ文書が対象）。
+
+### 滞留とオーナー不変条件
+
+- `queued_requests` の蓄積を `status: ok` のまま健全扱いしない。`>= 10` は `CONGESTED` と明示して報告する（判定は bots-manager 側の `enforce_ops_rules.py`）。
+- オーナー不変条件は変更しない: `LOCAL_LLM_QUEUE_MAX_DEPTH=0`・`LOCAL_LLM_QUEUE_WAIT_TIMEOUT_S=0`・`LOCAL_LLM_STARTUP_TIMEOUT_S=0`・`LOCAL_LLM_CTX=131072`・最大速度。定期自動化の既定は `pi`（オーナーの上書きを除く）。回避のため制限・縮小・減速しない。
+
+### 機械検査（0トークン・読み取り専用）
+
+`mise run doctor` の `ops_rules` 項目が次を検査する。違反は警告（exit 1）で、証拠（ファイル名・自動化ID・Item番号）を出す。
+
+| 検査 | 違反の定義 |
+| --- | --- |
+| `live_backup_files` | リポジトリ内（追跡・未追跡・無視を含む）の `*.bak*` / `*.staged*` |
+| `superseded_without_banner` | `superseded_by:` を持つ `.md` の先頭1200字に `Superseded` がない |
+| `automation.duplicate_enabled` | 有効な自動化の同名、または同一 `prompt` |
+| `automation.disabled_wait_refs` | 未完了の Item の待機文が、無効化された自動化のIDプレフィックス（8字）を指す |
+| `automation.measured` | Orca の自動化・Item を読めない（未計測は緑にしない） |
+
+規約の同期ドリフト（`plugin_mirror`）と連続失敗（`delivery.stuck_automations`）は既存項目が検査する。WSL の `active.env`・`queued_requests`・本番 `.bak*`（`~/.local/bin` など）は `enforce_ops_rules.py` が検査し、本リポジトリの doctor の対象外。
