@@ -280,7 +280,7 @@ class Installer:
             "cursor.json": dump({"additional_context": text}),
             "agy.py": ("import json, sys\n"
                        f"step = {step!r}\n"
-                       "print(json.dumps(step if json.load(sys.stdin).get('invocationNum', 0) == 0 else {}))\n"),
+                       "print(json.dumps(step if json.loads(sys.stdin.buffer.read()).get('invocationNum', 0) == 0 else {}))\n"),
             # Launcher in the user's own .kafstyler dir: hook commands stay short and machine-local.
             "gate.py": ("# .kafstyler managed: Stop gate launcher for this checkout\n"
                         "import runpy, sys\n"
@@ -328,10 +328,12 @@ class Installer:
             before = dict(data)
             data.pop("kafstyler-route", None)
             if self.mode != "uninstall":
-                data["kafstyler-route"] = {"PreInvocation": [
-                    {"type": "command", "command": self.python("agy.py"), "timeout": 10}]}
+                data["kafstyler-route"] = {
+                    "PreInvocation": [{"type": "command", "command": self.python("agy.py"), "timeout": 10}],
+                    "Stop": [{"type": "command", "command": self.python("gate.py") + " stop --agent antigravity",
+                              "timeout": 30}]}
             ok = data == before or self.put(path, json.dumps(data, indent=2, ensure_ascii=False) + "\n")
-            self.row("antigravity", path, ok and payload_ok, "routing only")
+            self.row("antigravity", path, ok and payload_ok, "gated")
 
         path = home / ".gemini/settings.json"
         if path.is_file() and (not self.cli or shutil.which("gemini")):

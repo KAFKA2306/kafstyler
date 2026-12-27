@@ -3,6 +3,7 @@ import os
 from pathlib import Path
 import re
 import shlex
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -87,6 +88,27 @@ class AgentHooksTest(unittest.TestCase):
         self.run_mode("uninstall")
         self.assertNotIn("Stop", json.loads(self.hooks.read_text(encoding="utf-8"))["hooks"])
         self.assertNotIn("Stop", json.loads((self.home / ".claude/settings.json").read_text(encoding="utf-8")).get("hooks", {}))
+
+    def test_antigravity_gets_the_routing_and_the_stop_gate(self):
+        (self.home / ".gemini/antigravity-cli").mkdir(parents=True)
+        path = self.home / ".gemini/config/hooks.json"
+        path.parent.mkdir(parents=True)
+        path.write_text(json.dumps({"orca-status": {"Stop": [{"type": "command", "command": "other"}]}}),
+                        encoding="utf-8")
+        row = self.run_mode("install")["antigravity"]
+        self.assertEqual((row["ok"], row["level"]), (True, "gated"))
+        hooks = json.loads(path.read_text(encoding="utf-8"))
+        self.assertIn("orca-status", hooks)
+        assert_gate_call(self, [argv_of(h["command"]) for h in hooks["kafstyler-route"]["Stop"]],
+                         ["stop", "--agent", "antigravity"])
+        # the routing script reads Antigravity's UTF-8 input on a cp932 console
+        payload = json.dumps({"invocationNum": 0, "lastUserInput": "答\"ぁ\""}, ensure_ascii=False).encode("utf-8")
+        done = subprocess.run([sys.executable, str(self.home / ".kafstyler/agy.py")], input=payload, capture_output=True,
+                              env={**os.environ, "PYTHONIOENCODING": "cp932:surrogateescape"}, timeout=60)
+        self.assertEqual((done.returncode, done.stderr), (0, b""))
+        self.assertIn("injectSteps", json.loads(done.stdout))
+        self.run_mode("uninstall")
+        self.assertEqual(list(json.loads(path.read_text(encoding="utf-8"))), ["orca-status"])
 
     def test_gate_call_matcher_checks_argv_order_and_agent(self):
         tail = ["stop", "--agent", "claude"]
