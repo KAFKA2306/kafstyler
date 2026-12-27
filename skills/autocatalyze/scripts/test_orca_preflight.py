@@ -572,9 +572,22 @@ class OpsRulesTests(RepoCase):
         self.assertEqual(preflight._check_ops_rules(self.repo, self.records([]))["live_backup_files"], [])
         (self.repo / "active.env.bak1").write_text("x", encoding="utf-8")
         (self.repo / "tool.staged").write_text("x", encoding="utf-8")
+        (self.repo / "sync.ps1.kafstyler-bak-20261223").write_text("x", encoding="utf-8")
         result = preflight._check_ops_rules(self.repo, self.records([]))
         self.assertEqual(result["status"], "warn")
-        self.assertEqual(result["live_backup_files"], ["active.env.bak1", "tool.staged"])
+        self.assertEqual(result["live_backup_files"], ["active.env.bak1", "sync.ps1.kafstyler-bak-20261223", "tool.staged"])
+
+    def test_production_agent_dirs_backup_files_fail_and_clean_pass(self):
+        home = Path(self.temp.name) / "home"
+        (home / ".pi" / "agent" / "_archive-x").mkdir(parents=True)
+        self.assertEqual(preflight._check_ops_rules(self.repo, self.records([]), home)["production_backup_files"], [])
+        (home / ".pi" / "agent" / "_archive-x" / "models.json.bak-1").write_text("x", encoding="utf-8")
+        (home / ".gemini" / "config").mkdir(parents=True)
+        (home / ".gemini" / "config" / "hooks.json.bak").write_text("x", encoding="utf-8")
+        result = preflight._check_ops_rules(self.repo, self.records([]), home)
+        self.assertEqual(result["status"], "warn")
+        self.assertEqual(len(result["production_backup_files"]), 2)
+        self.assertTrue(all(".bak" in Path(p).name for p in result["production_backup_files"]))
 
     def test_superseded_doc_needs_banner_at_top(self):
         doc = self.repo / "old-design.md"

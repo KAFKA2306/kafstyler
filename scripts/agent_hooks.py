@@ -85,14 +85,20 @@ class Installer:
             return True
         if self.mode == "check":
             return False
-        if current is not None:
-            shutil.copy2(path, path.with_name(f"{path.name}.kafstyler-bak-{self.stamp}"))
+        if current is not None:  # the backup goes to the archive, never beside the live file (zero .bak in production dirs)
+            self.archive(path)
         if content is None:
             path.unlink(missing_ok=True)
         else:
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(content, encoding="utf-8", newline="\n")
         return True
+
+    def archive(self, path: Path) -> Path:
+        backup = self.base / "backup" / self.stamp / str(path).replace(":", "").replace("\\", "_").replace("/", "_")
+        backup.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(path, backup)
+        return backup
 
     def owned(self, path: Path, content: str) -> bool:
         return self.put(path, None if self.mode == "uninstall" else content)
@@ -392,7 +398,7 @@ class Installer:
                 ok = False
             else:
                 config_path = self.home / ".hermes/config.yaml"
-                shutil.copy2(config_path, config_path.with_name(f"config.yaml.kafstyler-bak-{self.stamp}"))
+                self.archive(config_path)
                 action = "enable" if self.mode == "install" else "disable"
                 executable = shutil.which("hermes") or str(self.home / ".local/bin/hermes")
                 done = subprocess.run([executable, "plugins", action, "kafstyler-route"],

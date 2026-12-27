@@ -910,7 +910,7 @@ def _check_agent_hooks(home: Path) -> dict:
 
 
 # Operational invariants from the owner rules of 2026-12-27 (Item 617). Each finding is a warning with its evidence.
-_BACKUP_NAME = re.compile(r"\.(bak|staged)", re.IGNORECASE)
+_BACKUP_NAME = re.compile(r"[.\-_](bak|staged)", re.IGNORECASE)
 _SUPERSEDED_KEY = re.compile(r"^superseded_by\s*:", re.MULTILINE)
 _SUPERSEDED_BANNER_WINDOW = 1200
 _FINISHED_ITEM_STATUSES = ("done", "cancelled", "canceled")
@@ -920,6 +920,35 @@ def _live_backup_files(repo: Path) -> list[str]:
     """Backup or staging leftovers in the checkout, tracked or not, ignored or not (zero tolerance in production dirs)."""
     listing = git(repo, "ls-files", "-c", "-o")
     return sorted(rel for rel in listing.splitlines() if rel and _BACKUP_NAME.search(Path(rel).name))
+
+
+# Production homes of the agent runtimes on this PC; a backup left in them is live (zero tolerance).
+_PRODUCTION_DIRS = (
+    (".codex", "skills", "kafstyler"),
+    (".agents", "skills"),
+    (".gemini", "config"),
+    (".pi", "agent"),
+    (".config", "opencode"),
+    (".local", "bin"),
+    ("AppData", "Roaming", "orca", "claude-profiles"),
+)
+_PRODUCTION_DEPTH = 5
+
+
+def _production_backup_files(home: Path) -> list[str]:
+    found = []
+    for parts in _PRODUCTION_DIRS:
+        root = home.joinpath(*parts)
+        if not root.is_dir():
+            continue
+        for dirpath, dirnames, filenames in os.walk(root):
+            depth = Path(dirpath).relative_to(root).parts
+            if len(depth) >= _PRODUCTION_DEPTH:
+                dirnames[:] = []
+            for name in filenames:
+                if _BACKUP_NAME.search(name):
+                    found.append(str(Path(dirpath, name)))
+    return sorted(found)
 
 
 def _superseded_without_banner(repo: Path) -> list[str]:
@@ -961,18 +990,25 @@ def _automation_rules(path: Path | None) -> dict:
     return {"measured": True, "duplicate_enabled": duplicates, "disabled_wait_refs": waits}
 
 
-def _check_ops_rules(repo: Path, records_path: Path | None) -> dict:
+def _check_ops_rules(repo: Path, records_path: Path | None, home: Path | None = None) -> dict:
     """0-token: live .bak*/.staged* files, superseded docs without banner, duplicate automations, Items waiting on disabled ones."""
     if not (repo / ".git").exists():
         return {"status": "warn", "reason": "not a git checkout", "path": str(repo)}
     backups = _live_backup_files(repo)
+    production = _production_backup_files(home) if home is not None else []
     superseded = _superseded_without_banner(repo)
     automation = _automation_rules(records_path)
-    problems = bool(backups or superseded)
+    problems = bool(backups or production or superseded)
     if automation["measured"]:
         problems = problems or bool(automation["duplicate_enabled"] or automation["disabled_wait_refs"])
     status = "warn" if (problems or not automation["measured"]) else "ok"
-    return {"status": status, "live_backup_files": backups, "superseded_without_banner": superseded, "automation": automation}
+    return {
+        "status": status,
+        "live_backup_files": backups,
+        "production_backup_files": production,
+        "superseded_without_banner": superseded,
+        "automation": automation,
+    }
 
 
 def _scripts_dir() -> str:
@@ -1090,7 +1126,7 @@ def doctor_main(argv=None) -> int:
         "agent_hooks": _check_agent_hooks(args.agent_home),
         "runtimes": {"status": "skipped"} if args.skip_runtimes else _check_runtimes(args.agent_home),
         "skill_usage": _check_skill_usage(args.agent_home),
-        "ops_rules": _check_ops_rules(args.repo.resolve(), args.delivery_records),
+        "ops_rules": _check_ops_rules(args.repo.resolve(), args.delivery_records, args.agent_home),
     }
     recovery_hints = []
     if runtime_check["python_is_windows_stub"]:
