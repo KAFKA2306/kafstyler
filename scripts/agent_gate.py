@@ -1,6 +1,6 @@
 """Stop gate: a turn cannot end until a Kafstyler skill was read in that turn.
 
-    agent_gate.py stop --agent claude|codex       Stop hook, hook JSON on stdin
+    agent_gate.py stop --agent claude|codex|antigravity   Stop hook, hook JSON on stdin
     agent_gate.py check --agent NAME --transcript FILE [--stop-active] [--mode MODE]   pi extension and tests
 
 Decisions per stop: pass (a skill was read, nothing printed), blocked (the stop is refused,
@@ -10,6 +10,10 @@ the error text when it is the first stop, otherwise exit 1 so the error shows; a
 transcript always ends this way, because there is nothing to read). Every decision is
 appended to ~/.kafstyler/gate.jsonl, the ledger `agent_usage.py` reads.
 
+Antigravity (hooks.json Stop) has its own contract: camelCase input, `{"decision": "continue"}` refuses
+the stop and `{"decision": ""}` allows it. Only the main conversation's finished answer is gated: a
+subagent's stop, a cancel, an error or a limit is allowed and not recorded.
+
 Runs nobody is talking to are not gated and not recorded (decision `skip`), because the forced
 continuation replaces the requested output: pi's print and json modes, and an Orca automation run.
 Orca drives pi in rpc mode for both people and automations, so the latter is told apart by the line
@@ -18,6 +22,8 @@ Orca puts in the message it sends for an automation run.
 A turn starts at the latest user input (is_user_input): a message from whoever drives the session.
 Tool results, hook feedback, compaction summaries and background-task notices are not one, so a read
 before them still counts, and a read before the latest user input never does.
+
+Hook input is read as bytes: a Windows hook's stdin decodes as the console code page, not UTF-8.
 
 Stdlib only. A load is a successful read of skills/<name>/SKILL.md (read tool, or a shell command
 that prints the file), the Skill tool, or a skill the user invoked as a slash command. A hook file,
@@ -54,6 +60,10 @@ INVOKED = re.compile("<command-message>kafstyler:" + NAME + "</command-message>"
 READ_TOOLS = ("read", "read_file", "read_text_file", "readfile", "view", "view_file")
 SHELL_TOOLS = ("bash", "powershell", "shell", "shell_command", "exec", "exec_command", "local_shell",
                "local_shell_call", "run_shell_command", "run_command", "terminal")
+AGY_FAILED = ("ERROR", "CANCELED", "INVALID")  # status of an Antigravity tool result that did not happen
+# Antigravity stops that end no answer: forcing these to continue would override a cancel or a limit
+AGY_NO_ANSWER = ("ERROR", "USER_CANCELED", "MAX_INVOCATIONS", "MAX_FORCED_INVOCATIONS",
+                 "MAX_TOKEN_BUDGET_EXCEEDED", "TERMINAL_CUSTOM_HOOK")
 PRINTS_A_FILE = re.compile(r"(?<![\w.-])(?:cat|type|sed|head|tail|less|more|bat|nl|awk|gc|[Gg]et-[Cc]ontent|"
                            r"git(?:\s+-C\s+\S+)?\s+show)(?![\w-])")
 
@@ -67,7 +77,7 @@ def call_reads(call: dict) -> set[str]:
         return set(re.findall("^kafstyler:" + NAME + "$", skill))
     if name in SHELL_TOOLS:
         if isinstance(args, dict):
-            args = next((args[key] for key in ("command", "cmd", "script") if args.get(key)), args)
+            args = next((args[key] for key in ("command", "cmd", "script", "CommandLine") if args.get(key)), args)
         if isinstance(args, list):
             args = " ".join(map(str, args))
         text = args if isinstance(args, str) else json.dumps(args)
@@ -94,6 +104,14 @@ def note_loads(value, loads: dict) -> None:
     """Fold one transcript entry into `loads` (call id -> skills read); a failed result removes its call."""
     if not isinstance(value, dict):
         return
+    if value.get("type") == "PLANNER_RESPONSE":  # Antigravity: k calls, their results are the next k steps
+        for offset, call in enumerate(value.get("tool_calls") or [], 1):
+            names = call_reads(call)
+            if names:
+                loads[value["step_index"] + offset] = names
+        return
+    if value.get("type") == "GENERIC" and value.get("status") in AGY_FAILED:
+        loads.pop(value.get("step_index"), None)
     for call in agent_hooks.call_objects(value):
         names = call_reads(call)
         if names:
@@ -108,8 +126,8 @@ def note_loads(value, loads: dict) -> None:
 
 
 # A transcript line without one of these can neither be a read nor report a failed one; it is not parsed.
-READ_MARKS = ("SKILL.md", "kafstyler:", "is_error", "isError")
-INPUT_MARKS = ('"user"', "task_started", "queued_command")  # without one of these a line is no user input
+READ_MARKS = ("SKILL.md", "kafstyler:", "is_error", "isError", *(f'"{status}"' for status in AGY_FAILED))
+INPUT_MARKS = ('"user"', "task_started", "queued_command", "USER_INPUT")  # without one of these a line is no user input
 # Claude user lines the harness writes itself: local commands, task notices, interrupts
 HARNESS_TEXT = ("<local-command", "<command-name>", "<task-notification", "[Request interrupted")
 CODEX_CONTEXT = ("<", "# AGENTS.md")  # Codex injects context and hook feedback as user messages
@@ -123,8 +141,10 @@ def text_of(content) -> str:
 
 
 def is_user_input(value: dict) -> bool:
-    """True for the transcript entry that starts a turn (Claude, Codex and pi shapes do not overlap)."""
+    """True for the transcript entry that starts a turn (the four transcript shapes do not overlap)."""
     kind = value.get("type")
+    if kind == "USER_INPUT":  # Antigravity; hook and system messages are SYSTEM_MESSAGE
+        return value.get("source") == "USER_EXPLICIT"
     if kind == "event_msg":  # Codex: a new turn
         return (value.get("payload") or {}).get("type") == "task_started"
     if kind == "response_item":  # Codex: a message typed while a turn is running
@@ -233,7 +253,7 @@ def main(argv: list[str] | None = None, stdin=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     modes = parser.add_subparsers(dest="mode", required=True)
     stop = modes.add_parser("stop")
-    stop.add_argument("--agent", required=True, choices=("claude", "codex"))
+    stop.add_argument("--agent", required=True, choices=("claude", "codex", "antigravity"))
     check = modes.add_parser("check")
     check.add_argument("--agent", required=True)
     check.add_argument("--transcript", type=Path, required=True)
@@ -241,11 +261,18 @@ def main(argv: list[str] | None = None, stdin=None) -> int:
     check.add_argument("--mode", dest="run_mode", help="pi ctx.mode: tui, rpc, json or print")
     args = parser.parse_args(argv)
 
+    agy = args.mode == "stop" and args.agent == "antigravity"
     if args.mode == "stop":
-        payload = json.load(stdin or sys.stdin)  # a malformed hook input is a fault, shown below
+        payload = json.loads((stdin or sys.stdin.buffer).read())  # malformed input raises: shown by the harness
         agent = args.agent
-        transcript = Path(payload["transcript_path"]) if payload.get("transcript_path") else None
-        session, active = str(payload.get("session_id", "?")), bool(payload.get("stop_hook_active"))
+        keys = (("transcriptPath", "conversationId", "continuationActive") if agy
+                else ("transcript_path", "session_id", "stop_hook_active"))
+        transcript = Path(payload[keys[0]]) if payload.get(keys[0]) else None
+        session, active = str(payload.get(keys[1], "?")), bool(payload.get(keys[2]))
+        if agy and (payload.get("terminationReason") in AGY_NO_ANSWER
+                    or payload.get("rootConversationId", session) != session):  # no answer, or a subagent's
+            print(json.dumps({"decision": ""}))
+            return 0
     else:
         agent, transcript, session, active = args.agent, args.transcript, "-", args.stop_active
         if unattended(args.run_mode, transcript):
@@ -268,13 +295,15 @@ def main(argv: list[str] | None = None, stdin=None) -> int:
         hint = ("this run has no saved transcript, so a read cannot be checked; do not change any file for this"
                 if unsaved else "fix scripts/agent_gate.py")
         text = reason() if not fault else f"{reason()} Gate fault, {hint}: {fault}"
-        if args.mode == "stop":
-            print(json.dumps({"decision": "block", "reason": text}, ensure_ascii=False))
+        if args.mode == "stop":  # ASCII JSON: a Windows console code page must not re-encode the text
+            print(json.dumps({"decision": "continue" if agy else "block", "reason": text}))
         else:
-            print(json.dumps({"outcome": outcome, "decision": "block", "reason": text}, ensure_ascii=False))
+            print(json.dumps({"outcome": outcome, "decision": "block", "reason": text}))
         return 0
     if args.mode == "check":
-        print(json.dumps({"outcome": outcome, "decision": "allow", "loaded": loaded}, ensure_ascii=False))
+        print(json.dumps({"outcome": outcome, "decision": "allow", "loaded": loaded}))
+    elif agy:  # Antigravity parses stdout: an empty answer is logged as a hook error
+        print(json.dumps({"decision": ""}))
     return 0
 
 

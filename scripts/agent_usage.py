@@ -38,7 +38,7 @@ import agent_hooks
 
 UNMEASURED = {
     "hermes": "session export needs the hermes CLI; transcript shape not read here",
-    "antigravity": "transcript tool-call shape not verified; numbers would be guesses",
+    "antigravity": "answer counting not read here; its Stop gate outcomes are in the gate lines",
     "gemini-cli": "chat log format not read here",
     "opencode": "session store not read here (no local JSONL transcript verified)",
     "cursor": "GUI only; no local transcript reader",

@@ -1,8 +1,11 @@
 import contextlib
 import io
 import json
+import os
 from pathlib import Path
 import shutil
+import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -28,6 +31,104 @@ def claude_read(call_id: str = "r1") -> str:
 def loaded(*lines: str) -> set[str]:
     """Skills read in the turn that `lines`, after one user prompt, make up."""
     return agent_gate.loaded_skills("\n".join([PROMPT, *lines]))
+
+
+def agy_line(step: int, kind: str, source: str = "MODEL", status: str = "DONE", **fields) -> str:
+    """One line of Antigravity's transcript_full.jsonl, in the shape agy 1.6.4 writes."""
+    return json.dumps({"step_index": step, "source": source, "type": kind, "status": status, **fields},
+                      separators=(",", ":"))
+
+
+def agy_prompt(step: int) -> str:
+    return agy_line(step, "USER_INPUT", "USER_EXPLICIT", content="<USER_REQUEST>\nhi\n</USER_REQUEST>")
+
+
+def agy_call(step: int, *calls: tuple) -> str:
+    return agy_line(step, "PLANNER_RESPONSE", tool_calls=[{"name": name, "args": args} for name, args in calls])
+
+
+def agy_read(step: int, skill: str = "disprove", status: str = "DONE") -> list[str]:
+    return [agy_call(step, ("read_file", {"Path": f"C:/u/skills/{skill}/SKILL.md"})),
+            agy_line(step + 1, "GENERIC", status=status, content="body")]
+
+
+class AntigravityTest(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.dir = Path(self.temp.name)
+        self.ledger = self.dir / "gate.jsonl"
+        self.saved_ledger = agent_gate.LEDGER
+        agent_gate.LEDGER = self.ledger
+
+    def tearDown(self):
+        agent_gate.LEDGER = self.saved_ledger
+        self.temp.cleanup()
+
+    def payload(self, lines: list[str], **extra) -> dict:
+        path = self.dir / "transcript_full.jsonl"
+        path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        return {"transcriptPath": str(path), "conversationId": "c1", "rootConversationId": "c1",
+                "continuationActive": False, "terminationReason": "NO_TOOL_CALL", **extra}
+
+    def stop(self, lines: list[str], **extra) -> dict:
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+            code = agent_gate.main(["stop", "--agent", "antigravity"],
+                                   stdin=io.StringIO(json.dumps(self.payload(lines, **extra))))
+        self.assertEqual(code, 0)
+        return json.loads(out.getvalue())
+
+    def outcomes(self) -> list[str]:
+        return [json.loads(line)["outcome"] for line in self.ledger.read_text(encoding="utf-8").splitlines()]
+
+    def test_the_second_turn_is_refused_until_it_reads(self):
+        first = [agy_prompt(0), *agy_read(1), agy_line(3, "PLANNER_RESPONSE", content="2")]
+        self.assertEqual(self.stop(first), {"decision": ""})
+        second = [*first, agy_prompt(4), agy_line(5, "PLANNER_RESPONSE", content="3")]
+        refused = self.stop(second)
+        self.assertEqual(refused["decision"], "continue")
+        self.assertIn("SKILL.md", refused["reason"])
+        # the hook's own feedback names a skill file and is neither a read nor a user input
+        feedback = agy_line(6, "SYSTEM_MESSAGE", "SYSTEM", content="Stop hook blocked termination: " + refused["reason"])
+        self.assertEqual(self.stop([*second, feedback], continuationActive=True)["decision"], "continue")
+        self.assertEqual(self.stop([*second, feedback, *agy_read(7, "adjudicate")], continuationActive=True),
+                         {"decision": ""})
+        self.assertEqual(self.outcomes(), ["pass", "blocked", "blocked", "pass"])
+
+    def test_only_a_successful_read_counts(self):
+        for status in ("ERROR", "CANCELED", "INVALID"):
+            with self.subTest(status=status):
+                self.assertEqual(agent_gate.loaded_skills("\n".join([agy_prompt(0), *agy_read(1, status=status)])), set())
+        mixed = [agy_prompt(0), agy_call(1, ("view_file", {"AbsolutePath": "C:\\u\\skills\\disprove\\SKILL.md"}),
+                                         ("run_command", {"CommandLine": "cat /u/skills/adjudicate/SKILL.md"}),
+                                         ("write_to_file", {"TargetFile": "/u/skills/decommission/SKILL.md"})),
+                 agy_line(2, "GENERIC"), agy_line(3, "GENERIC", status="ERROR"), agy_line(4, "GENERIC")]
+        self.assertEqual(agent_gate.loaded_skills("\n".join(mixed)), {"disprove"})
+
+    def test_the_refusal_budget_ends_the_turn(self):
+        lines = [agy_prompt(0)]
+        decisions = [self.stop(lines, continuationActive=turn > 0)["decision"] for turn in range(4)]
+        self.assertEqual(decisions, ["continue"] * 3 + [""])
+        self.assertEqual(self.outcomes(), ["blocked"] * 3 + ["unloaded"])
+
+    def test_stops_without_an_answer_are_allowed_and_not_recorded(self):
+        for extra in ({"terminationReason": "USER_CANCELED"}, {"terminationReason": "ERROR"},
+                      {"terminationReason": "MAX_FORCED_INVOCATIONS"}, {"conversationId": "sub"}):
+            with self.subTest(**extra):
+                self.assertEqual(self.stop([agy_prompt(0)], **extra), {"decision": ""})
+        self.assertFalse(self.ledger.exists())
+
+    def test_hook_input_is_utf8_even_on_a_cp932_console(self):
+        self.dir = self.dir / "日本語の会話"
+        self.dir.mkdir()
+        payload = self.payload([agy_prompt(0), *agy_read(1)], lastUserInput="答\"ぁ\"")
+        home = {"HOME": self.temp.name, "USERPROFILE": self.temp.name}
+        done = subprocess.run([sys.executable, "-B", agent_gate.__file__, "stop", "--agent", "antigravity"],
+                              input=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
+                              env={**os.environ, **home, "PYTHONIOENCODING": "cp932:surrogateescape"},
+                              capture_output=True, timeout=60)
+        self.assertEqual((done.returncode, done.stderr), (0, b""))
+        self.assertEqual(json.loads(done.stdout), {"decision": ""})
 
 
 class GateTest(unittest.TestCase):
