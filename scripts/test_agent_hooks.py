@@ -118,11 +118,16 @@ class AgentHooksTest(unittest.TestCase):
         self.assertFalse(gate_call_matches(["python3", "/x/gate.py.bak", *tail], tail))
         self.assertFalse(gate_call_matches(["python3", "'/x/gate.py'", *tail], tail))
 
-    def test_hook_payload_contains_canonical_skill_not_just_a_catalogue(self):
+    def test_hook_payload_is_compact_route_index_with_turn_read_instruction(self):
         self.run_mode("install")
         body = (agent_hooks.ROOT / "skills/reconceptualize/SKILL.md").read_text(encoding="utf-8")
         route = (self.home / ".kafstyler/route.txt").read_text(encoding="utf-8")
-        self.assertIn(body, route)
+        self.assertIn("read 1 skill/turn", route)
+        self.assertIn("/skills/<name>/SKILL.md", route)
+        for name in agent_hooks.NAMES:
+            self.assertIn(name, route)
+        self.assertNotIn(body, route)
+        self.assertLessEqual(len(route.rstrip().encode("utf-8")), 400)
         ext = (self.home / ".pi/agent/extensions/kafstyler-route.ts").read_text(encoding="utf-8")
         self.assertIn(json.dumps(route.rstrip(), ensure_ascii=False), ext)
 
