@@ -412,7 +412,9 @@ class Installer:
         if shutil.which("mise"):
             # Run from home, not the checkout: the global mise config is what every hook sees. In a checkout,
             # the project's mise.toml pin answers instead and hides a missing global Node (WSL root had none).
-            steps += [("node", ["mise", "up", "--yes", "node"], ["node", "--version"], Path.home()),
+            # The probe asks mise for Node 22, not the first `node` on PATH: a stale PATH entry (M:\Apps\nodejs
+            # 22.14) would otherwise hide the mise-managed 22.19+ that the hooks are meant to run.
+            steps += [("node", ["mise", "up", "--yes", "node"], ["mise", "exec", "node@22", "--", "node", "--version"], Path.home()),
                       ("uv", ["mise", "up", "--yes", "uv"], ["uv", "--version"], Path.home())]
         if shutil.which("claude"):
             steps.append(("claude", ["claude", "update"], ["claude", "--version"], None))
@@ -424,7 +426,7 @@ class Installer:
         if shutil.which("opencode"):
             steps.append(("opencode", ["opencode", "upgrade"], ["opencode", "--version"], None))
         for label, update, probe, cwd in steps:
-            before = version_of(probe[0]) if self.mode == "install" else ""
+            before = version_of(probe) if self.mode == "install" else ""
             code, output = run_tool(update, cwd=cwd) if self.mode == "install" and update else (0, "")
             probe_code, probe_text = run_tool(probe, cwd=Path.home(), timeout=60)
             after = probe_text.splitlines()[0].strip() if probe_code == 0 and probe_text else f"exit={probe_code}"
@@ -462,8 +464,8 @@ def run_tool(argv: list[str], cwd: Path | None = None, timeout: int = RUNTIME_LI
     return done.returncode, (done.stdout + done.stderr).strip()
 
 
-def version_of(argv0: str) -> str:
-    code, text = run_tool([argv0, "--version"], cwd=Path.home(), timeout=60)
+def version_of(argv: list[str]) -> str:
+    code, text = run_tool(argv, cwd=Path.home(), timeout=60)
     return text.splitlines()[0].strip() if code == 0 and text else f"exit={code}"
 
 
