@@ -909,6 +909,72 @@ def _check_agent_hooks(home: Path) -> dict:
     return {"status": "warn" if missing else "ok", "agents": len(rows), "missing": missing}
 
 
+# Operational invariants from the owner rules of 2026-12-27 (Item 617). Each finding is a warning with its evidence.
+_BACKUP_NAME = re.compile(r"\.(bak|staged)", re.IGNORECASE)
+_SUPERSEDED_KEY = re.compile(r"^superseded_by\s*:", re.MULTILINE)
+_SUPERSEDED_BANNER_WINDOW = 1200
+_FINISHED_ITEM_STATUSES = ("done", "cancelled", "canceled")
+
+
+def _live_backup_files(repo: Path) -> list[str]:
+    """Backup or staging leftovers in the checkout, tracked or not, ignored or not (zero tolerance in production dirs)."""
+    listing = git(repo, "ls-files", "-c", "-o")
+    return sorted(rel for rel in listing.splitlines() if rel and _BACKUP_NAME.search(Path(rel).name))
+
+
+def _superseded_without_banner(repo: Path) -> list[str]:
+    """A design document with `superseded_by:` must say `Superseded` at the top of its body, not only in the title."""
+    missing = []
+    for rel in git(repo, "ls-files", "-c", "--", "*.md").splitlines():
+        text = (repo / rel).read_text(encoding="utf-8", errors="replace")
+        if _SUPERSEDED_KEY.search(text) and "Superseded" not in text[:_SUPERSEDED_BANNER_WINDOW]:
+            missing.append(rel)
+    return missing
+
+
+def _automation_rules(path: Path | None) -> dict:
+    """Duplicate enabled automations (one purpose, one dispatcher) and Items waiting on a disabled automation."""
+    try:
+        records = _load_delivery_records(path, with_items=True)
+    except (OSError, RuntimeError, KeyError, ValueError, sqlite3.Error, subprocess.TimeoutExpired) as error:
+        return {"measured": False, "error": f"{type(error).__name__}: {error}"}
+    automations = records.get("automations", [])
+    enabled = [a for a in automations if a.get("enabled")]
+    by_name: dict[str, list[str]] = {}
+    by_prompt: dict[str, list[str]] = {}
+    for a in enabled:
+        by_name.setdefault(a["name"].strip(), []).append(a["id"])
+        prompt = " ".join((a.get("prompt") or "").split())
+        if prompt:
+            by_prompt.setdefault(hashlib.sha256(prompt.encode("utf-8")).hexdigest(), []).append(a["id"])
+    duplicates = [ids for group in (by_name, by_prompt) for ids in group.values() if len(ids) > 1]
+    disabled = {a["id"][:8]: a["name"] for a in automations if not a.get("enabled")}
+    waits = []
+    for item in records.get("items", []):
+        wait = item.get("wait") or {}
+        text = wait.get("text") or ""
+        if item.get("status") in _FINISHED_ITEM_STATUSES or not text:
+            continue
+        for prefix, name in disabled.items():
+            if re.search(rf"\b{re.escape(prefix)}\b", text):
+                waits.append({"item": item.get("number"), "automation_prefix": prefix, "automation_name": name})
+    return {"measured": True, "duplicate_enabled": duplicates, "disabled_wait_refs": waits}
+
+
+def _check_ops_rules(repo: Path, records_path: Path | None) -> dict:
+    """0-token: live .bak*/.staged* files, superseded docs without banner, duplicate automations, Items waiting on disabled ones."""
+    if not (repo / ".git").exists():
+        return {"status": "warn", "reason": "not a git checkout", "path": str(repo)}
+    backups = _live_backup_files(repo)
+    superseded = _superseded_without_banner(repo)
+    automation = _automation_rules(records_path)
+    problems = bool(backups or superseded)
+    if automation["measured"]:
+        problems = problems or bool(automation["duplicate_enabled"] or automation["disabled_wait_refs"])
+    status = "warn" if (problems or not automation["measured"]) else "ok"
+    return {"status": status, "live_backup_files": backups, "superseded_without_banner": superseded, "automation": automation}
+
+
 def _scripts_dir() -> str:
     scripts = str(Path(__file__).resolve().parents[3] / "scripts")
     if scripts not in sys.path:
@@ -1024,6 +1090,7 @@ def doctor_main(argv=None) -> int:
         "agent_hooks": _check_agent_hooks(args.agent_home),
         "runtimes": {"status": "skipped"} if args.skip_runtimes else _check_runtimes(args.agent_home),
         "skill_usage": _check_skill_usage(args.agent_home),
+        "ops_rules": _check_ops_rules(args.repo.resolve(), args.delivery_records),
     }
     recovery_hints = []
     if runtime_check["python_is_windows_stub"]:
