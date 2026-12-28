@@ -88,6 +88,18 @@ tags:
 
 Orcaの状態を変える前に、実行版のSkillと返却されたIDを使う。基本の入口は `orca status --json`、作業場所は `orca worktree current --json`。Windows/macOSでは `orca`、Linuxでは `orca-ide`。一次資料は[CLI](https://orca.dev/docs/cli/reference)、[Orchestration](https://orca.dev/docs/cli/orchestration)、[Automations](https://orca.dev/docs/cli/automations)、[Bots](https://orca.dev/docs/bots)。版ごとの引数と復旧契約は `orca skills get orca-cli --full` / `orca skills get orchestration --full` を優先する。
 
+#### 公式参照と作業者の共通契約
+
+Orcaの仕様本文はここに複製しない。必要な操作は次の動的参照で確認する。
+
+- `orca skills get orca-cli --reference bots|items|automations`（用途別の参照）、`orca skills get orchestration`（Orchestrationの版固有手順）、および各コマンドの `--help`。
+
+worker・agentは次の3点を守る。
+
+1. 案件作業は、まず `orca bot item show <n>` で受付内容を読み、既存のワークツリー・パスを起点にする。
+2. `find /` などルート無制限の走査、無制限再帰の `grep` を使わない。対象ディレクトリと境界（パス・深さ・対象拡張子）を明示して検索する。
+3. 仕様が新しいOrca操作は記憶でコマンドを組み立てず、先に公式skillまたは `--help` で確認する。
+
 #### 役割を選ぶ
 
 | 機能 | 使う場面と正本 |
