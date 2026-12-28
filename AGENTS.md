@@ -33,7 +33,7 @@ tags:
 ## 日常の不変条件
 
 - **Git**：1リポジトリ1 `main`・1ワークツリー・同時書込み1人。作業前に `git fetch origin` とfast-forward済みの `main` を確認する。
-- **モデル**：ローカルは `active.env` の単一路線、並列はクラウド（OpenCode DeepSeek）。`local-llm-lock` は直接GPU/llama.cpp起動時のみ。詳細は [動的割当契約](references/commands/agents-and-orchestration.md#モデルと実行担当の動的割当)。
+- **モデル**：既定担当は bots-manager の `governance/default-models.json`（`providers` の model・effort。`exempt` の pi は対象外）を動的に参照し、具体的なモデルIDを本書に複製しない。ローカルは `active.env` の単一路線、並列はクラウド（OpenCode DeepSeek）。`local-llm-lock` は直接GPU/llama.cpp起動時のみ。詳細は [動的割当契約](references/commands/agents-and-orchestration.md#モデルと実行担当の動的割当)。
 - **出力**：結論・根拠・次の行動の順に平易な日本語で答える。別案があるときは選ばない理由と決め手を添える。
 - **正本**：`MISSION.md` は目的（`SOUL` に改名しない）、`AGENTS.md` は規約、`COMMANDS.md` は操作、`SKILL.md` は手順、Issueは仕事、Gitは変更、公開先は成果。単発変更は既存Issue・台帳を増やさず進め、判断待ちだけ既存受付へ渡す。通常更新は次の開始時に読み、即時通知は依存・安全・期限に影響する場合に絞る。
 
