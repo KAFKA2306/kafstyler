@@ -14,6 +14,7 @@ description: "複数の担当が同じ意味・正本・識別子・出典・版
 - [知識とデータ](../../references/bibles/knowledge-and-data.md)：Ontology Development 101・SKOS・IOFで概念と識別を、PROV-O・DCATで来歴と配布形態を、KimballのGrainとStar schemaでデータの粒度を、Semantic Versioningで公開契約の互換性を定める。
 - [使命・評価・執筆](../../references/bibles/mission-eval-writing.md) のProject as Codeと[かふかの原典](../../references/bibles/kafka-originals.md) のIssue駆動・ディレクトリ管理に基づき、意図・仕様・派生物・変更履歴を分け、正本と再開先を選ぶ。
 - [エージェント設計](../../references/bibles/agent-design.md)：ハーネス・文脈・記憶の原理から引き継ぐ状態を選び、既存の正本に結ぶ。
+- [プロジェクトのディレクトリ構成標準](file:///M:/obsidian/bots-manager/governance/directory-structure-standard.md)（bots-manager 正本、`M:\obsidian\bots-manager\governance\directory-structure-standard.md`）：案件ディレクトリの軸・置き場・管理者を定める。構成の判断はここを参照し、本文を複製しない。
 
 ## 設計と移行
 
