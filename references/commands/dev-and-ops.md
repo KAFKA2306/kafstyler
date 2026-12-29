@@ -95,7 +95,7 @@ PCのメモリ・電力計測は `mise run pc-opt-sample`（読み取り専用�
 ### 滞留とオーナー不変条件
 
 - `queued_requests` の蓄積を `status: ok` のまま健全扱いしない。`>= 10` は `CONGESTED` と明示して報告する（判定は bots-manager 側の `enforce_ops_rules.py`）。
-- オーナー不変条件は変更しない: `LOCAL_LLM_QUEUE_MAX_DEPTH=0`・`LOCAL_LLM_QUEUE_WAIT_TIMEOUT_S=0`・`LOCAL_LLM_STARTUP_TIMEOUT_S=0`・`LOCAL_LLM_CTX=131072`・最大速度。定期自動化の既定は `pi`（オーナーの上書きを除く）。回避のため制限・縮小・減速しない。
+- オーナー不変条件は回避目的で変更・縮小・減速しない: 最大速度と定期自動化の既定は `pi`（オーナーの上書きを除く）。コンテキスト長・キュー上限・タイムアウトはハードコードせず各ホストの正本設定を実行時参照する — DESKTOP-SMJEQON（Basalt）は `~/.local/etc/basalt_config.json`（現行 `max-context=262144`・`max-queue=256`）と `~/.local/bin/dory_ondemand_proxy.py`（現行 `MAX_CONCURRENT=256`・`QUEUE_WAIT_TIMEOUT_S=900`）、Frontier 側は `bots-manager` 正本（`active.env` / `enforce_ops_rules.py`）に従う。
 
 ### 機械検査（0トークン・読み取り専用）
 

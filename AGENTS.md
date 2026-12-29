@@ -44,7 +44,7 @@ tags:
 - 1目的1ディスパッチャ。bot別の自動化の複製は禁止。
 - 本番の `.bak*` / `.staged*` はゼロ。退避は専用アーカイブへ。廃止文書は本文冒頭に `Superseded` と書く。
 - `queued_requests` の蓄積を `status: ok` のまま健全扱いしない。
-- オーナー不変条件（`queue_max_depth=0`・`timeout=0`・`ctx=131072`・最大速度・定期自動化の既定 `pi`）は変えない。
+- オーナー不変条件（最大速度・定期自動化の既定 `pi`・各ホスト正本設定の `max-context` / キュー上限）は回避目的で縮小・減速しない。DESKTOP-SMJEQON（Basalt）は正本 `basalt_config.json`（現行 `max-context=262144`・`max-queue=256`）とプロキシ（`MAX_CONCURRENT=256`・`QUEUE_WAIT_TIMEOUT_S=900`）、Frontier（`local-llm.service`）は `bots-manager` 正本を実行時に参照する。
 - 詳細と検査は [運用最適化ルール](references/commands/dev-and-ops.md#運用最適化ルール2026-12-27item-617)。`mise run doctor` の `ops_rules` が検出する。
 
 ## 参照索引
