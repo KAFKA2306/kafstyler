@@ -1,6 +1,22 @@
 version: 2
 
 models:
+  - name: int_gate_events_scoped
+    description: "Gate events in the requested period after verified exclusions, annotated with unverified provenance"
+    columns:
+      - name: event_at
+        tests: [not_null]
+      - name: event_date
+        tests: [not_null]
+      - name: agent
+        tests: [not_null]
+      - name: session_id
+        tests: [not_null]
+      - name: outcome
+        tests: [not_null]
+      - name: origin_unverified
+        tests: [not_null]
+
   - name: int_gate_events_daily
     description: "Daily gate event counts by agent and outcome"
     columns:
@@ -13,4 +29,12 @@ models:
       - name: event_count
         tests: [not_null]
       - name: unique_sessions
+        tests: [not_null]
+      - name: unverified_events
+        tests: [not_null]
+      - name: violations
+        tests: [not_null]
+      - name: excluded_rules
+        tests: [not_null]
+      - name: unverified_rules
         tests: [not_null]

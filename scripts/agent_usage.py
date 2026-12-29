@@ -8,10 +8,10 @@ Per environment (this machine, and each WSL user of the default distro) and serv
   rate     answers whose own turn read a skill / answers (what the Stop gate enforces)
 A turn and a read are what agent_gate counts (is_user_input, note_loads). Services whose log shape is not read here
 are listed under unmeasured, a source that cannot be read is listed as unreadable (exit 1); neither
-is ever counted as zero.
+is ever counted as zero. Gate outcomes, exclusions, unverified origins, and split summaries come from dbt models.
 
-The gate ledger (~/.kafstyler/gate.jsonl) is one line per Stop decision. ~/.kafstyler/usage-rules.json
-(optional, local, the ledger is never edited) marks ledger lines of one machine:
+The gate ledger (~/.kafstyler/gate.jsonl) is one line per Stop decision and is aggregated by the dbt project.
+~/.kafstyler/usage-rules.json (optional, local, the ledger is never edited) marks ledger lines of one machine:
   {"exclude":    [{agent, session, from, to, expect: {outcome: n}, reason}],  left out of the counts
    "unverified": [{agent, session, from, to, reason}],                        counted and also listed
    "split":      [{agent, at, reason}]}                                       before/after counts
@@ -32,6 +32,7 @@ import shutil
 import subprocess
 import sys
 import time
+import tempfile
 
 import agent_gate
 import agent_hooks
@@ -144,50 +145,60 @@ def service_row(service: str, roots: list[Path], pattern: str, cutoff: float, un
             "rate": round(called / answers, 3) if answers else None, "gated": service in GATED}
 
 
-def rule_matches(rule: dict, entry: dict, at: float) -> bool:
-    return (entry["agent"], entry["session"]) == (rule["agent"], rule["session"]) \
-        and when_offset(rule["from"]) <= at <= when_offset(rule["to"])
-
-
-def when_offset(stamp: str) -> float:
-    return datetime.strptime(stamp, "%Y-%m-%dT%H:%M:%S%z").timestamp()
-
-
 def shown(counts: Counter) -> dict:
     total = sum(counts.values())
     return {"counts": dict(counts), "decisions": total,
             "pass_rate": round(counts["pass"] / total, 3) if total else None}
 
 
-def gate_summary(home: Path, cutoff: float, gate_cutoff: float) -> dict:
+def _json_column(value: object) -> list[dict]:
+    if isinstance(value, str):
+        value = json.loads(value)
+    return value if isinstance(value, list) else []
+
+
+def gate_summary(home: Path, days: float, gate_hours: float, now: float | None = None) -> dict:
     base = home / agent_hooks.MARK
     ledger, rules_file = base / "gate.jsonl", base / "usage-rules.json"
+    if not ledger.is_file():
+        raise FileNotFoundError(f"gate ledger is missing: {ledger}")
     rules = json.loads(rules_file.read_text(encoding="utf-8-sig")) if rules_file.is_file() else {}
-    entries = [(when_offset(e["at"]), e) for e in
-               map(json.loads, ledger.read_text(encoding="utf-8").splitlines() if ledger.is_file() else [])]
-    excluded, dropped = [], set()
-    for rule in rules.get("exclude", []):
-        hits = [i for i, (at, e) in enumerate(entries) if rule_matches(rule, e, at)]
-        counts = dict(Counter(entries[i][1]["outcome"] for i in hits))
-        applied = counts == rule["expect"]
-        if applied:
-            dropped.update(hits)
-        excluded.append({**rule, "matched": len(hits), "counts": counts, "applied": applied})
-    unverified = []
-    for rule in rules.get("unverified", []):
-        counts = Counter(e["outcome"] for at, e in entries if rule_matches(rule, e, at))
-        unverified.append({**rule, "matched": sum(counts.values()), "counts": dict(counts)})
-    kept = [(at, e) for i, (at, e) in enumerate(entries) if i not in dropped and at >= cutoff]
+    project = Path(__file__).resolve().parents[1] / "dbt"
+    base_command = ["uv", "run", "--offline", "--no-project", "--no-python-downloads", "--python", "3.12",
+                    "--with", "dbt-duckdb==1.12.0", "dbt"]
+    as_of = datetime.fromtimestamp(now if now is not None else time.time(), timezone.utc).isoformat()
+    vars_arg = json.dumps({"window_days": days, "gate_hours": gate_hours, "as_of": as_of, "usage_rules": rules})
+    env = {**os.environ, "KAFSTYLER_GATE_LOG": str(ledger)}
+    with tempfile.TemporaryDirectory(prefix="kafstyler-gate-") as temp:
+        db_path = str(Path(temp) / "gate.duckdb")
+        env["KAFSTYLER_DUCKDB_PATH"] = db_path
+        common = ["--project-dir", str(project), "--profiles-dir", str(project), "--vars", vars_arg]
+        build = subprocess.run([*base_command, "build", *common, "--select", "+mart_agent_gate_summary"],
+                               capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=WSL_LIMIT,
+                               env=env)
+        if build.returncode:
+            raise RuntimeError(f"dbt gate build failed (exit {build.returncode}): {(build.stderr + build.stdout)[-3000:]}")
+        show = subprocess.run([*base_command, "show", *common, "--select", "mart_agent_gate_summary", "--output", "json",
+                               "--limit", "10000"],
+                              capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=WSL_LIMIT,
+                              env=env)
+        if show.returncode:
+            raise RuntimeError(f"dbt gate query failed (exit {show.returncode}): {(show.stderr + show.stdout)[-3000:]}")
+    start = show.stdout.rfind("\n{")
+    if start < 0:
+        raise RuntimeError(f"dbt gate query returned no JSON table: {show.stdout[-2000:]}")
+    rows = json.loads(show.stdout[start + 1:])["show"]
     by_agent: dict[str, Counter] = {}
-    for at, e in kept:
-        by_agent.setdefault(e["agent"], Counter())[e["outcome"]] += 1
-    split = [{**rule,
-              "before": shown(Counter(e["outcome"] for at, e in kept
-                                      if e["agent"] == rule["agent"] and at < when_offset(rule["at"]))),
-              "after": shown(Counter(e["outcome"] for at, e in kept
-                                     if e["agent"] == rule["agent"] and at >= when_offset(rule["at"])))}
-             for rule in rules.get("split", [])]
-    violations = sum(1 for at, e in kept if at >= gate_cutoff and e["outcome"] in ("unloaded", "fault"))
+    violations = 0
+    for row in rows:
+        counts = by_agent.setdefault(row["agent"], Counter())
+        for outcome in ("pass", "blocked", "unloaded", "fault"):
+            if row[f"{outcome}_events"]:
+                counts[outcome] += row[f"{outcome}_events"]
+        violations += row["violations"]
+    excluded = _json_column(rows[0]["excluded_rules"]) if rows else []
+    unverified = _json_column(rows[0]["unverified_rules"]) if rows else []
+    split = _json_column(rows[0]["split_rules"]) if rows else []
     return {"gate": {agent: shown(counts) for agent, counts in by_agent.items()}, "excluded": excluded,
             "unverified": unverified, "split": split, "violations": violations}
 
@@ -201,7 +212,7 @@ def summarize(home: Path, days: float, gate_hours: float = 24, now: float | None
     services = [service_row(service, roots, pattern, cutoff, unreadable)
                 for service, (roots, pattern) in sources(home).items()]
     return {"env": env, "services": services, "unreadable": unreadable,
-            **gate_summary(home, cutoff, clock - gate_hours * 3600)}
+            **gate_summary(home, days, gate_hours, clock)}
 
 
 def wsl_summaries(days: float) -> list[dict]:
@@ -218,7 +229,8 @@ def wsl_summaries(days: float) -> list[dict]:
     for user in WSL_USERS:
         try:
             done = subprocess.run(["wsl.exe", "-u", user, "--cd", "~", "--exec", "bash", "-lc",
-                                   f"python3 -B '{inside}' --days {days} --no-wsl --json"],
+                                   f"uv run --offline --no-project --no-python-downloads --python 3.12 "
+                                   f"python -B '{inside}' --days {days} --no-wsl --json"],
                                   capture_output=True, timeout=WSL_LIMIT)
         except subprocess.TimeoutExpired:  # reported as unreadable, the other environments still count
             reports.append({"env": f"wsl:{user}", "unreadable": [f"no finish within {WSL_LIMIT}s"]})

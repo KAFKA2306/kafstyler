@@ -2,13 +2,23 @@ version: 2
 
 models:
   - name: mart_agent_gate_summary
-    description: "Agent x day stop-gate summary with pass/blocked/unloaded counts and pass rate"
+    description: "Canonical agent x day stop-gate summary, scoped and rule-audited by dbt"
     columns:
-      - name: event_date
-        tests: [not_null]
       - name: agent
-        tests: [not_null]
+        tests:
+          - not_null
+          - unique
       - name: total_events
+        tests: [not_null]
+      - name: unverified_events
+        tests: [not_null]
+      - name: violations
+        tests: [not_null]
+      - name: excluded_rules
+        tests: [not_null]
+      - name: unverified_rules
+        tests: [not_null]
+      - name: split_rules
         tests: [not_null]
       - name: pass_rate_pct
         tests: [not_null]
