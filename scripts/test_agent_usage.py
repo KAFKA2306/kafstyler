@@ -205,6 +205,30 @@ class UsageTest(unittest.TestCase):
         self.assertEqual(row, {"service": "hermes", "files": 2, "answers": 2, "loads": 1, "called": 1,
                                "rate": 0.5, "gated": False})
 
+    def test_hermes_sqlite_reader_ignores_empty_or_tool_assistant_messages(self):
+        db = self.home / ".hermes/state.db"
+        self._create_hermes_db(
+            db,
+            ["s1"],
+            [
+                ("s1", "user", "q1", None, NOW - 100, 1),
+                ("s1", "assistant", "", None, NOW - 99, 1),
+                ("s1", "assistant", "   ", None, NOW - 98, 1),
+                ("s1", "assistant", None, None, NOW - 97, 1),
+                ("s1", "assistant", "calling tool", "skills_list", NOW - 96, 1),
+                ("s1", "tool", json.dumps({"skills": ["disprove"]}), "skills_list", NOW - 95, 1),
+                ("s1", "user", "q2", None, NOW - 90, 1),
+                ("s1", "assistant", "", None, NOW - 89, 1),
+                ("s1", "tool", json.dumps({"success": True, "name": "disprove"}), "skill_view", NOW - 88, 1),
+                ("s1", "assistant", "final answer", None, NOW - 85, 1),
+            ],
+        )
+        unreadable: list[str] = []
+        row = agent_usage.hermes_service_row(db, NOW - 30 * 86400, unreadable)
+        self.assertEqual(unreadable, [])
+        self.assertEqual(row, {"service": "hermes", "files": 1, "answers": 1, "loads": 1, "called": 1,
+                               "rate": 1.0, "gated": False})
+
     def test_hermes_missing_or_corrupt_db_is_never_faked_as_zero(self):
         unreadable: list[str] = []
         self.assertIsNone(agent_usage.hermes_service_row(self.home / ".hermes/state.db", NOW - 86400, unreadable))

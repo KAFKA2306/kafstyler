@@ -699,7 +699,11 @@ def verify_one(row: dict, home: Path) -> tuple[bool, str]:
         def sessions() -> dict:
             with tempfile.TemporaryDirectory() as work:
                 export = Path(work) / "sessions.jsonl"
-                execute("hermes", ["sessions", "export", str(export)], timeout=120)
+                export_code, export_out = execute("hermes", ["sessions", "export", str(export)], timeout=120)
+                if export_code != 0:
+                    raise RuntimeError(
+                        f"hermes sessions export failed (exit {export_code}): {export_out.strip()[-300:]}"
+                    )
                 lines = export.read_text(encoding="utf-8").splitlines() if export.is_file() else []
             return {item["id"]: item for item in map(json.loads, lines)}
 
