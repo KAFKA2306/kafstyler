@@ -10,6 +10,8 @@ models:
           - unique
       - name: total_events
         tests: [not_null]
+      - name: skip_events
+        tests: [not_null]
       - name: unverified_events
         tests: [not_null]
       - name: violations
