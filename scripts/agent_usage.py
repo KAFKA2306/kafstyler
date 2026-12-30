@@ -259,13 +259,23 @@ def summarize(home: Path, days: float, gate_hours: float = 24, now: float | None
     clock = now if now is not None else time.time()
     cutoff = clock - days * 86400
     unreadable: list[str] = []
+    services = summarize_services(home, cutoff, unreadable)
+    return {"env": env, "services": services, "unreadable": unreadable,
+            **gate_summary(home, days, gate_hours, clock)}
+
+
+def summarize_services(home: Path, cutoff: float, unreadable: list[str]) -> list[dict]:
+    """Collect local service usage without running the gate-ledger dbt aggregation."""
     services = [service_row(service, roots, pattern, cutoff, unreadable)
                 for service, (roots, pattern) in sources(home).items()]
     hermes_row = hermes_service_row(home / ".hermes/state.db", cutoff, unreadable)
     if hermes_row is not None:
         services.append(hermes_row)
-    return {"env": env, "services": services, "unreadable": unreadable,
-            **gate_summary(home, days, gate_hours, clock)}
+    return services
+
+
+def unmeasured_services(measured: set[str]) -> list[dict[str, str]]:
+    return [{"service": name, "reason": reason} for name, reason in UNMEASURED.items() if name not in measured]
 
 
 def wsl_summaries(days: float) -> list[dict]:
@@ -342,8 +352,7 @@ def main(argv: list[str] | None = None) -> int:
         environments += wsl_summaries(args.days)
     measured = {row["service"] for env in environments for row in env.get("services", [])}
     report = {"window_days": args.days, "environments": environments,
-              "unmeasured": [{"service": name, "reason": reason}
-                             for name, reason in UNMEASURED.items() if name not in measured]}
+              "unmeasured": unmeasured_services(measured)}
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     print(json.dumps(report, ensure_ascii=False) if args.json else "\n".join(render(report)))
     return 1 if any(env["unreadable"] for env in environments) else 0

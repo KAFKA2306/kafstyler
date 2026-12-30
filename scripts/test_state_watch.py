@@ -1,12 +1,13 @@
 from __future__ import annotations
 
+import contextlib
+
 import io
 import json
 import sys
 import tempfile
 import unittest
 from pathlib import Path
-from unittest import mock
 
 SCRIPTS_DIR = Path(__file__).resolve().parent
 if str(SCRIPTS_DIR) not in sys.path:
@@ -28,7 +29,7 @@ class StateWatchTests(unittest.TestCase):
             src.write_text('{"x": 1, "y": 2}\n', encoding="utf-8")
 
             buf = io.StringIO()
-            with mock.patch("sys.stdout", buf):
+            with contextlib.redirect_stdout(buf):
                 rc1 = sw.main(["--file", str(src), "--state", str(state), "--json"])
             self.assertEqual(rc1, 0)
             res1 = json.loads(buf.getvalue())
@@ -38,14 +39,14 @@ class StateWatchTests(unittest.TestCase):
             # Reformatting JSON without semantic change -> NO_DIFF (exit 1)
             src.write_text('{\n  "y": 2,\n  "x": 1\n}\n', encoding="utf-8")
             buf2 = io.StringIO()
-            with mock.patch("sys.stdout", buf2):
+            with contextlib.redirect_stdout(buf2):
                 rc2 = sw.main(["--file", str(src), "--state", str(state), "--json"])
             self.assertEqual(rc2, 1)
             self.assertEqual(json.loads(buf2.getvalue())["status"], "NO_DIFF")
 
             # Missing file -> FETCH_ERROR (exit 2)
             buf3 = io.StringIO()
-            with mock.patch("sys.stdout", buf3):
+            with contextlib.redirect_stdout(buf3):
                 rc3 = sw.main(["--file", str(Path(tmp) / "missing.json"), "--state", str(state), "--json"])
             self.assertEqual(rc3, 2)
             self.assertEqual(json.loads(buf3.getvalue())["status"], "FETCH_ERROR")

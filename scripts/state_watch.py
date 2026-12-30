@@ -112,10 +112,7 @@ def _write_state_atomic(state_path: Path, payload: dict[str, Any]) -> None:
             fh.write("\n")
         os.replace(tmp_name, state_path)
     except Exception:
-        try:
-            os.unlink(tmp_name)
-        except OSError:
-            pass
+        os.unlink(tmp_name)
         raise
 
 

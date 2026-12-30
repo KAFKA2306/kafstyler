@@ -1,12 +1,13 @@
 from __future__ import annotations
 
+import contextlib
+
 import io
 import json
 import sys
 import tempfile
 import unittest
 from pathlib import Path
-from unittest import mock
 
 SCRIPTS_DIR = Path(__file__).resolve().parent
 if str(SCRIPTS_DIR) not in sys.path:
@@ -46,7 +47,7 @@ class AlertDedupeTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             sf = str(Path(tmp) / "dedupe.json")
             buf = io.StringIO()
-            with mock.patch("sys.stdout", buf):
+            with contextlib.redirect_stdout(buf):
                 rc = ad.main(["--worker", " ", "--task", "t1", "--state", "OK", "--state-file", sf, "--json"])
             self.assertEqual(rc, 2)
             payload = json.loads(buf.getvalue())

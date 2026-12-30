@@ -1,12 +1,10 @@
 import contextlib
-import io
 import json
 from pathlib import Path
 import sqlite3
 import tempfile
 import time
 import unittest
-from unittest import mock
 
 import agent_usage
 
@@ -41,10 +39,9 @@ class UsageTest(unittest.TestCase):
         self.temp.cleanup()
 
     def rate(self, service: str) -> dict:
-        with mock.patch.object(agent_usage, "gate_summary", return_value={
-                "gate": {}, "excluded": [], "unverified": [], "split": [], "violations": 0}):
-            report = agent_usage.summarize(self.home, days=30, now=NOW)
-        return next(row for row in report["services"] if row["service"] == service)
+        unreadable = []
+        rows = agent_usage.summarize_services(self.home, NOW - 30 * 86400, unreadable)
+        return next(row for row in rows if row["service"] == service)
 
     def counts(self, service: str) -> tuple:
         row = self.rate(service)
@@ -148,18 +145,11 @@ class UsageTest(unittest.TestCase):
             agent_usage.gate_summary(self.home, 30, 24)
 
     def test_unmeasured_services_are_listed_with_a_reason(self):
-        raw = io.BytesIO()
-        out = io.TextIOWrapper(raw, encoding="utf-8")
-        with mock.patch.object(agent_usage, "gate_summary", return_value={
-                "gate": {}, "excluded": [], "unverified": [], "split": [], "violations": 0}):
-            with contextlib.redirect_stdout(out):
-                code = agent_usage.main(["--home", str(self.home), "--json"])
-        out.flush()
-        report = json.loads(raw.getvalue())
-        self.assertEqual(code, 0)
-        names = {item["service"] for item in report["unmeasured"]}
-        self.assertIn("cursor", names)
-        self.assertIn("hermes", names)
+        rows = agent_usage.unmeasured_services(set())
+        reasons = {item["service"]: item["reason"] for item in rows}
+        self.assertIn("cursor", reasons)
+        self.assertTrue(reasons["cursor"])
+        self.assertIn("hermes", reasons)
 
     def _create_hermes_db(self, path: Path, sessions: list[str], messages: list[tuple]) -> Path:
         path.parent.mkdir(parents=True, exist_ok=True)

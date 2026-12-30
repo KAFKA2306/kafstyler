@@ -1,11 +1,12 @@
 from __future__ import annotations
 
+import contextlib
+
 import io
 import json
 import sys
 import unittest
 from pathlib import Path
-from unittest import mock
 
 SCRIPTS_DIR = Path(__file__).resolve().parent
 if str(SCRIPTS_DIR) not in sys.path:
@@ -46,7 +47,7 @@ class NeedsYouLintTests(unittest.TestCase):
 
     def test_cli_invalid_json_fails_closed(self) -> None:
         buf = io.StringIO()
-        with mock.patch("sys.stdout", buf):
+        with contextlib.redirect_stdout(buf):
             rc = nyl.main(["--text", "{bad-json", "--json"])
         self.assertEqual(rc, 2)
         self.assertFalse(json.loads(buf.getvalue())["ok"])

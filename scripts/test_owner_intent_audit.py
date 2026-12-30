@@ -1,12 +1,13 @@
 from __future__ import annotations
 
+import contextlib
+
 import io
 import json
 import sys
 import tempfile
 import unittest
 from pathlib import Path
-from unittest import mock
 
 SCRIPTS_DIR = Path(__file__).resolve().parent
 if str(SCRIPTS_DIR) not in sys.path:
@@ -54,7 +55,7 @@ class OwnerIntentAuditTests(unittest.TestCase):
 
     def test_missing_path_fails_closed(self) -> None:
         buf = io.StringIO()
-        with mock.patch("sys.stdout", buf):
+        with contextlib.redirect_stdout(buf):
             rc = oia.main(["--path", "does-not-exist-xyz.md", "--json"])
         self.assertEqual(rc, 2)
         self.assertFalse(json.loads(buf.getvalue())["ok"])

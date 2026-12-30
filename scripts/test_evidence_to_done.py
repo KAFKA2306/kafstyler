@@ -1,11 +1,12 @@
 from __future__ import annotations
 
+import contextlib
+
 import json
 import sys
 import tempfile
 import unittest
 from pathlib import Path
-from unittest import mock
 import io
 
 SCRIPTS_DIR = Path(__file__).resolve().parent
@@ -100,7 +101,7 @@ class EvidenceToDoneTests(unittest.TestCase):
 
     def test_cli_json_output_and_exit_code(self) -> None:
         buf = io.StringIO()
-        with mock.patch("sys.stdout", buf):
+        with contextlib.redirect_stdout(buf):
             rc = etd.main(["--text", "使用先: cli\n", "--json"])
         self.assertEqual(rc, 0)
         payload = json.loads(buf.getvalue())
@@ -108,7 +109,7 @@ class EvidenceToDoneTests(unittest.TestCase):
         self.assertEqual(payload["exit_code"], 0)
 
         buf2 = io.StringIO()
-        with mock.patch("sys.stdout", buf2):
+        with contextlib.redirect_stdout(buf2):
             rc2 = etd.main(["--text", "no usage target\n", "--json"])
         self.assertEqual(rc2, 2)
         payload2 = json.loads(buf2.getvalue())
