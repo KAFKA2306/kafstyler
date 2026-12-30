@@ -135,3 +135,24 @@ orca orchestration send --type worker_done --subject "完了" --body "成果・�
 Kafstylerのローカル補助は用途を分ける。`mise run orca-preflight --repo PATH` はmain・単一worktree・clean checkoutを確認するが、複数ホストの排他はしない。`mise run gate` は決定的な事前・事後条件、`mise run handoff` はOrcaのTask/Dispatch/mailを使わない単発CLI実行を担う。Orca内で追跡・通信・再試行が必要な作業にはOrchestrationを使う。これらの補助は単一書き手規則を強制する唯一の仕組みとは扱わない。
 
 Bot HomeはItemの作成・状態・担当変更に使う。現行CLIが示す確かな構文がない操作はUIを使い、コマンドを推測しない。Orcaの標準worktree・PR挙動は[Kafstylerのmain一本規則](../../AGENTS.md#日常の不変条件)を優先し、No Worktrees等の拡張を排他の代わりにしない。
+
+### 決定論0トークン制御面 × 隔離worktree単一書き手 × 条件付き弾性スプリット
+
+定期確認・事前検査・完了ゲート・通知重複抑止・意図監査・質問検査はLLMを起動せず、以下の `mise` タスク（`mise.toml` 正本・すべて `--json` 対応）で決定論的に処理する。実装はすべて Python 3.12 標準ライブラリのみで fail-closed とする。
+
+| コマンド（実装） | 主な引数 | 終了コード契約 |
+| --- | --- | --- |
+| `mise run safe-dispatch` ([safe_dispatch.py](../../scripts/safe_dispatch.py)) | `--repo PATH` / `--worktree PATH`（優先）, `--strict`, `--default-models PATH`, `--scan-file PATH`（反復可）, `--now ISO`, `--json` | `0`=OK/WARN、`2`=BLOCKED/ERROR（ローカルLLM予約枠 `02:00-03:00` / `10:00-11:00` / `16:00-17:00 JST`、`--strict` 時のdirty/untracked、`default-models.json` 不備やハードコードモデル検出、`--now` 不正） |
+| `mise run evidence-to-done` ([evidence_to_done.py](../../scripts/evidence_to_done.py)) | `--text STR` / `--file PATH`（省略時はstdin）, `--images PATH...`, `--strict`, `--json` | `0`=PASS、`1`=`--file` 不在、`2`=FAIL（`使用先:` 欠落・プレースホルダ、PNG不在/空/ヘッダ不正/MD5重複、`--strict` 時の `TODO`/`WIP`/`FIXME`/`TBD`/`HACK`/`PENDING` や `未確認` 等のマーカー） |
+| `mise run state-watch` ([state_watch.py](../../scripts/state_watch.py)) | `--file PATH` / `--url URL` / `--text STR`（省略時はstdin）, `--state PATH`, `--prev-sha256 SHA`, `--mode auto\|json\|text\|raw`, `--timeout SEC`（既定15）, `--dry-run`, `--json` | `0`=CHANGED（`canonical_sha256` 変化または初回）、`1`=NO_DIFF、`2`=FETCH_ERROR（読取/取得失敗・state JSON不正） |
+| `mise run alert-dedupe` ([alert_dedupe.py](../../scripts/alert_dedupe.py)) | `--worker ID` `--task ID` `--state STR` `--state-file PATH`（必須）, `--now ISO`, `--dry-run`, `--json` | `0`=NOTIFY（新規または状態遷移）、`1`=SUPPRESS（同一状態連続）、`2`=ERROR（入力空・`--now` 不正・state JSON不正） |
+| `mise run owner-intent-audit` ([owner_intent_audit.py](../../scripts/owner_intent_audit.py)) | `--path PATH`（必須・反復可・file/dir）, `--fail-on-conflict`, `--json` | `0`=PASS、`2`=FAIL（パス不在・非file/dir、または `--fail-on-conflict` 時に矛盾候補あり） |
+| `mise run needs-you-lint` ([needs_you_lint.py](../../scripts/needs_you_lint.py)) | `--file PATH` / `--text JSON`（省略時はstdin）, `--require-recommended`, `--json` | `0`=PASS、`2`=FAIL（JSON不正、`--file` 不在、`question` 空/プレースホルダ、`options` 2件未満/重複、`recommended` 範囲外/不一致/bool、`--require-recommended` 時の欠落） |
+
+**単一書き手と隔離worktree。** 既定は1リポジトリ1 `main`・1ワークツリー・同時書込み1人とする。並列作業やPR分離が必要な場合のみ隔離worktreeを割り当て、1 worktree あたり書き手は1人に限定する。
+
+**常時Swarm回避の弾性スプリット基準。** 常駐のSwarm編成は避け、次の条件をすべて満たす場合だけ一時的に分割し、完了・統合後に畳む。
+
+- **分割してよい条件**: 対象ファイル・worktree・状態ファイルが互いに独立しており、単一書き手を維持できる。`safe-dispatch` が `0` を返し、利用枠・キューに余力がある。
+- **分割しない条件**: 同一 checkout / 同一正本への同時書込みが発生する、前段の完了が後段の設計を決める直列依存がある、または `state-watch` が `NO_DIFF`（`1`）・`safe-dispatch` が `BLOCKED`（`2`）を返した。
+- **収束と完了**: 各workerの成果は `evidence-to-done`（必要時 `--images` / `--strict`）で検査し、通知は `alert-dedupe` で状態遷移時のみ送る。判断待ちを人へ返す前は `needs-you-lint` で検証する。
