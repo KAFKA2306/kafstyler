@@ -81,6 +81,7 @@ class AgentHooksTest(unittest.TestCase):
         assert_gate_call(self, stop_argvs(codex["Stop"]), ["stop", "--agent", "codex"])
         pi = (self.home / ".pi/agent/extensions/kafstyler-route.ts").read_text(encoding="utf-8")
         self.assertIn("agent_before_settle", pi)
+        self.assertIn("windowsHide: true", pi)
         # pi has no stop command: agent_before_settle runs GATE with `check --agent pi` appended (see pi_extension).
         self.assertIn(f"refused >= {agent_hooks.MAX_REFUSALS} ? ['--stop-active']", pi)
         gate = json.loads(re.search(r"^const GATE = (.+);$", pi, re.MULTILINE).group(1))
