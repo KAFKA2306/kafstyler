@@ -163,6 +163,12 @@ class DoctorAndRecoveryTests(RepoCase):
         self.assertEqual(unknown["action"], "inspect redacted error signal before acting")
 
     def test_doctor_lints_config_without_printing_secrets(self):
+        gate = Path(self.temp.name) / ".kafstyler" / "gate.jsonl"
+        gate.parent.mkdir(parents=True, exist_ok=True)
+        gate.write_text(
+            json.dumps({"at": "2026-12-30T00:00:00Z", "agent": "codex", "session": "fixture", "outcome": "pass", "detail": ""}) + "\n",
+            encoding="utf-8",
+        )
         records = Path(self.temp.name) / "records.json"
         records.write_text(json.dumps({"automations": [], "runs": []}), encoding="utf-8")
         cfg = self.repo / "opencode.json"
@@ -408,6 +414,12 @@ class DoctorAndRecoveryTests(RepoCase):
         empty = Path(self.temp.name) / "missing.json"
         records = Path(self.temp.name) / "records.json"
         records.write_text(json.dumps({"automations": [], "runs": []}), encoding="utf-8")
+        gate = Path(self.temp.name) / ".kafstyler" / "gate.jsonl"
+        gate.parent.mkdir(parents=True, exist_ok=True)
+        gate.write_text(
+            json.dumps({"at": "2026-12-30T00:00:00Z", "agent": "codex", "session": "fixture", "outcome": "pass", "detail": ""}) + "\n",
+            encoding="utf-8",
+        )
 
         # Synced OK -> exit 0
         sync_state.write_text(json.dumps({"status": "ok", "commit": head}), encoding="utf-8")
