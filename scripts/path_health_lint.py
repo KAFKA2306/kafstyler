@@ -30,6 +30,7 @@ import os
 import shutil
 import sys
 import tempfile
+import tomllib
 from pathlib import Path
 from typing import Any
 
@@ -97,6 +98,39 @@ def _default_gui_cli_shadow_pairs(local_appdata: Path) -> list[tuple[str, str]]:
     ]
 
 
+def _mise_config_paths(config_path: Path | None) -> list[Path]:
+    paths: list[Path] = []
+    configured = os.environ.get("MISE_CONFIG_FILE")
+    if configured:
+        paths.extend(Path(item).expanduser() for item in configured.split(os.pathsep) if item)
+    else:
+        paths.append(Path.home() / ".config" / "mise" / "config.toml")
+        paths.append(Path.home() / ".mise.toml")
+        if config_path is not None:
+            paths.append(config_path)
+            paths.extend(parent / "mise.toml" for parent in config_path.parents)
+    return list(dict.fromkeys(path.resolve() for path in paths))
+
+
+def _configured_mise_shim_names(config_paths: list[Path]) -> set[str]:
+    names: set[str] = set()
+    for config_path in config_paths:
+        if not config_path.is_file():
+            continue
+        with config_path.open("rb") as stream:
+            config = tomllib.load(stream)
+        tools = config.get("tools", {})
+        if not isinstance(tools, dict):
+            continue
+        for tool, version in tools.items():
+            if version is False or version is None:
+                continue
+            names.add(f"{tool.lower()}.exe")
+            if tool.lower() == "python":
+                names.update({"python3.exe", "pythonw.exe", "pip.exe", "pip3.exe"})
+    return names
+
+
 def _read_reg_path(root: Any, subkey: str) -> list[str]:
     if winreg is None:
         return []
@@ -126,14 +160,11 @@ def _find_all_on_path(cmd: str, path_entries: list[str], pathext: list[str]) -> 
             continue
         candidates = [dp / cmd] + [dp / f"{cmd}{ext}" for ext in pathext]
         for c in candidates:
-            try:
-                if c.is_file():
-                    key = str(c).lower()
-                    if key not in seen:
-                        seen.add(key)
-                        hits.append(str(c))
-            except OSError:
-                continue
+            if c.is_file():
+                key = str(c).lower()
+                if key not in seen:
+                    seen.add(key)
+                    hits.append(str(c))
     return hits
 
 
@@ -172,6 +203,8 @@ def check_path_health(
     system32_python: Path | None = None,
     windowsapps_dir: Path | None = None,
     mise_shims_dir: Path | None = None,
+    mise_config_path: Path | None = None,
+    required_tools: set[str] | None = None,
     gui_cli_shadow_pairs: list[tuple[str, str]] | None = None,
     pathext: list[str] | None = None,
     critical_clis: tuple[str, ...] = CRITICAL_CLIS,
@@ -201,6 +234,18 @@ def check_path_health(
         ]
 
     combined_entries = list(machine_entries) + list(user_entries)
+    configured_shims = _configured_mise_shim_names(_mise_config_paths(mise_config_path or Path.cwd() / "mise.toml"))
+    non_shim_entries = [entry for entry in combined_entries if _norm(entry) != _norm(str(mise_shims_dir))]
+    tools_required = {
+        tool
+        for tool in ("python", "python3", "pythonw", "pip", "pip3", "node", "npm", "npx")
+        if _find_all_on_path(tool, non_shim_entries, pathext)
+    }
+    tools_required.update(required_tools or ())
+    for tool in tools_required:
+        configured_shims.add(f"{tool.lower()}.exe")
+        if tool.lower() == "python":
+            configured_shims.update({"python3.exe", "pythonw.exe", "pip.exe", "pip3.exe"})
 
     anomalies: dict[str, list[Any]] = {
         "stray_system32_python": [],
@@ -244,7 +289,11 @@ def check_path_health(
     # 5. Zombie mise shims
     if mise_shims_dir.is_dir():
         for entry in mise_shims_dir.iterdir():
-            if entry.is_file() and entry.name.lower() in ZOMBIE_MISE_SHIMS:
+            if (
+                entry.is_file()
+                and entry.name.lower() in ZOMBIE_MISE_SHIMS
+                and entry.name.lower() not in configured_shims
+            ):
                 anomalies["zombie_mise_shims"].append(str(entry))
 
     # 6. Legacy backup binaries (*.legacy-*) in PATH directories (deduplicated)
@@ -257,12 +306,9 @@ def check_path_health(
         dp = Path(d)
         if not dp.is_dir():
             continue
-        try:
-            for item in dp.glob("*.legacy-*"):
-                if item.is_file():
-                    anomalies["legacy_backup_binaries"].append(str(item))
-        except OSError:
-            continue
+        for item in dp.glob("*.legacy-*"):
+            if item.is_file():
+                anomalies["legacy_backup_binaries"].append(str(item))
 
     # 7. Critical CLI collisions (cross-provider vs same-dir wrappers)
     for cli in critical_clis:

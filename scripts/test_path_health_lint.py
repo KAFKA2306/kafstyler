@@ -4,19 +4,97 @@
 from __future__ import annotations
 
 import json
+import os
 import sys
 import tempfile
 import unittest
 from contextlib import redirect_stdout
 from io import StringIO
 from pathlib import Path
-from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import path_health_lint  # noqa: E402
 
 
 class PathHealthLintTests(unittest.TestCase):
+    def test_configured_and_required_mise_shims_are_not_zombies(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            shims = root / "shims"
+            shims.mkdir()
+            for name in ("node.exe", "npm.exe", "python.exe", "pip.exe", "npx.exe"):
+                (shims / name).write_text("shim", encoding="utf-8")
+            config = root / "mise.toml"
+            config.write_text('[tools]\nnode = "lts"\npython = "3.12"\n', encoding="utf-8")
+
+            report = path_health_lint.check_path_health(
+                machine_entries=[],
+                user_entries=[],
+                system32_python=root / "none",
+                windowsapps_dir=root / "wapps",
+                mise_shims_dir=shims,
+                mise_config_path=config,
+                required_tools={"npm", "npx"},
+                gui_cli_shadow_pairs=[],
+            )
+
+        self.assertEqual(report["anomalies"]["zombie_mise_shims"], [])
+
+    def test_unconfigured_mise_shim_is_stale(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            shims = root / "shims"
+            shims.mkdir()
+            (shims / "node.exe").write_text("shim", encoding="utf-8")
+            config = root / "mise.toml"
+            config.write_text('[tools]\npython = "3.12"\n', encoding="utf-8")
+
+            report = path_health_lint.check_path_health(
+                machine_entries=[],
+                user_entries=[],
+                system32_python=root / "none",
+                windowsapps_dir=root / "wapps",
+                mise_shims_dir=shims,
+                mise_config_path=config,
+                gui_cli_shadow_pairs=[],
+            )
+
+        self.assertEqual(report["anomalies"]["zombie_mise_shims"], [str(shims / "node.exe")])
+
+    def test_global_mise_config_and_non_shim_path_tools_are_required(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            shims = root / "shims"
+            external_bin = root / "external-bin"
+            shims.mkdir()
+            external_bin.mkdir()
+            for name in ("node.exe", "npm.exe", "npx.exe", "pip.exe"):
+                (shims / name).write_text("shim", encoding="utf-8")
+            (external_bin / "npm.cmd").write_text("command", encoding="utf-8")
+            (external_bin / "npx.cmd").write_text("command", encoding="utf-8")
+            global_config = root / "config.toml"
+            global_config.write_text('[tools]\nnode = "lts"\n', encoding="utf-8")
+
+            env_key = "MISE_CONFIG_FILE"
+            old_config = os.environ.get(env_key)
+            os.environ[env_key] = str(global_config)
+            try:
+                report = path_health_lint.check_path_health(
+                    machine_entries=[str(external_bin)],
+                    user_entries=[],
+                    system32_python=root / "none",
+                    windowsapps_dir=root / "wapps",
+                    mise_shims_dir=shims,
+                    gui_cli_shadow_pairs=[],
+                )
+            finally:
+                if old_config is None:
+                    os.environ.pop(env_key, None)
+                else:
+                    os.environ[env_key] = old_config
+
+        self.assertEqual(report["anomalies"]["zombie_mise_shims"], [str(shims / "pip.exe")])
+
     def test_clean_path_reports_ok(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -59,6 +137,8 @@ class PathHealthLintTests(unittest.TestCase):
             shims = root / "shims"
             shims.mkdir()
             (shims / "node.exe").write_text("", encoding="utf-8")
+            mise_config = root / "mise.toml"
+            mise_config.write_text("[tools]\n", encoding="utf-8")
 
             gui = root / "Programs" / "Orca"
             cli = root / "Programs" / "orca" / "resources" / "bin"
@@ -77,6 +157,8 @@ class PathHealthLintTests(unittest.TestCase):
                 system32_python=stray,
                 windowsapps_dir=wapps,
                 mise_shims_dir=shims,
+                mise_config_path=mise_config,
+                required_tools={"python"},
                 gui_cli_shadow_pairs=[(str(gui), str(cli))],
             )
 
@@ -128,7 +210,9 @@ class PathHealthLintTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as tmp:
             report_path = Path(tmp) / "out" / "report.json"
-            with mock.patch.object(path_health_lint, "check_path_health", return_value=clean_report):
+            original_check = path_health_lint.check_path_health
+            path_health_lint.check_path_health = lambda: clean_report
+            try:
                 buf = StringIO()
                 with redirect_stdout(buf):
                     rc = path_health_lint.main(["--report-file", str(report_path)])
@@ -140,8 +224,11 @@ class PathHealthLintTests(unittest.TestCase):
                 with redirect_stdout(buf_n):
                     rc_nightly = path_health_lint.main(["--nightly", "--dry-run"])
                 self.assertEqual(rc_nightly, 1)
+            finally:
+                path_health_lint.check_path_health = original_check
 
-            with mock.patch.object(path_health_lint, "check_path_health", return_value=dirty_report):
+            path_health_lint.check_path_health = lambda: dirty_report
+            try:
                 buf_d = StringIO()
                 with redirect_stdout(buf_d):
                     rc_d = path_health_lint.main(["--dry-run"])
@@ -151,6 +238,8 @@ class PathHealthLintTests(unittest.TestCase):
                 with redirect_stdout(buf_dn):
                     rc_dn = path_health_lint.main(["--nightly", "--dry-run"])
                 self.assertEqual(rc_dn, 0)
+            finally:
+                path_health_lint.check_path_health = original_check
 
     def test_self_test_passes(self) -> None:
         buf = StringIO()
