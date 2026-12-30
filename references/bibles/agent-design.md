@@ -25,6 +25,14 @@ tags:
 - [Ye・Tan・Agent Contracts (2026)](https://arxiv.org/abs/2601.08815v3)：入出力・成功条件・時間・資源上限を委譲契約として扱い、再委譲の合計が親の資源制約を超えないようにする。限定的な実験に基づく提案であり、全環境での削減効果は保証しない。
 - [Ongほか・RouteLLM (2025)](https://arxiv.org/abs/2406.18665v4)：品質要件と費用の関係から実行時にモデルを選ぶ。評価対象のモデルとタスクに依存するため、固定順位や汎用的な性能保証と見なさない。
 
+### マルチエージェントの採用と適用境界（Anthropic聖典採用・Item 673）
+Anthropic一次資料を聖典採用する。単体・最小構成を既定とし（[Building effective AI agents](https://www.anthropic.com/research/building-effective-agents) 参照）、複数エージェント化は以下の実証と適用境界で判断する。
+- [Anthropic・How we built our multi-agent research system](https://www.anthropic.com/research/multi-agent-research-system)：breadth-first researchで+90.2%の性能向上。一方、トークン消費は約15倍になるため、並列探索の価値が費用に見合う課題に限定する。
+- [Anthropic・Claude Code Agent Teams](https://docs.anthropic.com/en/docs/claude-code/agent-teams)：共有タスクと直接連携を持つチーム構成の公式設計を参照する。
+- [MAST（Cemriほか・2025）](https://arxiv.org/abs/2503.13657)：マルチエージェント系では41–86.7%の失敗率と14の失敗モードが報告されており、協調設計の欠陥を前提に検証・停止条件を設ける。
+- [MIT・Towards a Science of Scaling Agent Systems](https://www.media.mit.edu/projects/towards-a-science-of-scaling-agent-systems-when-and-why-agent-systems-work/overview/)：単体成功率が45%超の課題では協調利益がゼロまたは負になり得るため、無条件の分割・並列化を避ける。
+- [AgentPrune（Zhangほか・2024）](https://arxiv.org/abs/2410.02506)：エージェント間通信グラフのsparse化で費用を$43.7→$5.6へ削減。全結合通信を避け、必要な辺だけを残す。
+
 人間の統治対象は、単体LLMへの作業委任、複数担当の役割分担、オーケストレータによるモデルと順序の選択、群体の目標と資源制約、次段階の目的と評価基準へ移りうる。これは固定の導入順や製品構成ではなく、各仕事の目的・受入条件・資源範囲に合わせて担当と実行環境を選び直すための発展軸である。
 
 ### ハーネスと状態の継承
