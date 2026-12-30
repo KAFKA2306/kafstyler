@@ -184,6 +184,26 @@ description = "0-token, deterministic, fail-closed completion quality gate (usag
 raw_args = true
 run = "uv run --no-project --python 3.12 python -B scripts/evidence_to_done.py"
 
+[tasks.state-watch]
+description = "0-token 3-state change watcher with canonical_sha256 (CHANGED=0, NO_DIFF=1, FETCH_ERROR=2)"
+raw_args = true
+run = "uv run --no-project --python 3.12 python -B scripts/state_watch.py"
+
+[tasks.alert-dedupe]
+description = "0-token state-transition alert deduplicator keyed by worker/task/state"
+raw_args = true
+run = "uv run --no-project --python 3.12 python -B scripts/alert_dedupe.py"
+
+[tasks.owner-intent-audit]
+description = "0-token audit of dated owner decisions/instructions in Markdown/MEMORY with conflict candidates"
+raw_args = true
+run = "uv run --no-project --python 3.12 python -B scripts/owner_intent_audit.py"
+
+[tasks.needs-you-lint]
+description = "0-token linter for Needs-you questions, options, recommended range, and non-emptiness"
+raw_args = true
+run = "uv run --no-project --python 3.12 python -B scripts/needs_you_lint.py"
+
 [tasks.check]
 description = "Unified 0-token verification: fail-fast cdd-check, ux-journey self-audit, and all unit tests"
 run = """uv run --no-project --python 3.12 python -B -c "import subprocess, sys; steps = [[sys.executable, '-B', 'skills/autocatalyze/scripts/orca-preflight.py', 'cdd-check', '--repo', '.'], [sys.executable, '-B', 'scripts/ux_journey_check.py', 'validate', 'references/kafstyler-ux-journey.json', '--root', '.'], [sys.executable, '-B', '-m', 'unittest', 'discover', '-s', 'scripts', '-p', 'test_*.py'], [sys.executable, '-B', '-m', 'unittest', 'discover', '-s', 'skills/autocatalyze/scripts', '-p', 'test_*.py'], [sys.executable, '-B', '-m', 'unittest', 'discover', '-s', 'skills/canonicalize/scripts', '-p', 'test_*.py']]; [sys.exit(rc) for cmd in steps if (rc := subprocess.run(cmd, check=False).returncode) != 0]" """
