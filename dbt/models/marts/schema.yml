@@ -25,6 +25,22 @@ models:
       - name: pass_rate_pct
         tests: [not_null]
 
+  - name: mart_gate_reason_daily
+    description: "Daily x agent x outcome x reason (detail) breakdown of stop-gate events"
+    columns:
+      - name: event_date
+        tests: [not_null]
+      - name: agent
+        tests: [not_null]
+      - name: outcome
+        tests: [not_null]
+      - name: reason
+        tests: [not_null]
+      - name: event_count
+        tests: [not_null]
+      - name: unique_sessions
+        tests: [not_null]
+
   - name: mart_runtime_health
     description: "Latest update status per CLI tool"
     columns:
