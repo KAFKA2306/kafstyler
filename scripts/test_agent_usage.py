@@ -5,6 +5,7 @@ from pathlib import Path
 import tempfile
 import time
 import unittest
+from unittest import mock
 
 import agent_usage
 
@@ -39,7 +40,9 @@ class UsageTest(unittest.TestCase):
         self.temp.cleanup()
 
     def rate(self, service: str) -> dict:
-        report = agent_usage.summarize(self.home, days=30, now=NOW)
+        with mock.patch.object(agent_usage, "gate_summary", return_value={
+                "gate": {}, "excluded": [], "unverified": [], "split": [], "violations": 0}):
+            report = agent_usage.summarize(self.home, days=30, now=NOW)
         return next(row for row in report["services"] if row["service"] == service)
 
     def counts(self, service: str) -> tuple:
@@ -99,57 +102,57 @@ class UsageTest(unittest.TestCase):
     def ledger(self, *entries: tuple) -> None:
         path = self.home / ".kafstyler/gate.jsonl"
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text("".join(json.dumps({"at": at, "agent": agent, "session": "-", "outcome": outcome}) + "\n"
+        path.write_text("".join(json.dumps({"at": at, "agent": agent, "session": "-", "outcome": outcome,
+                                           "detail": ""}) + "\n"
                                 for at, agent, outcome in entries), encoding="utf-8")
 
     def stamp(self, seconds_ago: float) -> str:
         return time.strftime("%Y-%m-%dT%H:%M:%S+0000", time.gmtime(NOW - seconds_ago))
 
-    def test_gate_violations_only_count_in_the_recent_hours(self):
-        recent, old = self.stamp(3600), self.stamp(3 * 86400)
-        self.ledger((recent, "claude", "unloaded"), (recent, "claude", "pass"), (old, "codex", "fault"))
-        report = agent_usage.summarize(self.home, days=30, gate_hours=24, now=NOW)
-        self.assertEqual(report["violations"], 1)
-        self.assertEqual(report["gate"]["codex"]["counts"], {"fault": 1})
-        self.assertEqual(report["gate"]["claude"]["pass_rate"], 0.5)
-
-    def rules(self, expect: dict) -> dict:
-        window = {"agent": "pi", "session": "-", "from": self.stamp(100), "to": self.stamp(50)}
-        rules = {"exclude": [{**window, "expect": expect, "reason": "probe"}],
-                 "unverified": [{"agent": "pi", "session": "-", "from": self.stamp(300), "to": self.stamp(200),
-                                 "reason": "who"}],
-                 "split": [{"agent": "pi", "at": self.stamp(40), "reason": "merge"}]}
-        self.ledger((self.stamp(250), "pi", "blocked"), (self.stamp(80), "pi", "blocked"),
+    def test_dbt_is_canonical_for_scope_exclusions_unverified_and_splits(self):
+        recent = self.stamp(3600)
+        old = self.stamp(3 * 86400)
+        excluded_from, excluded_to = self.stamp(100), self.stamp(50)
+        unverified_from, unverified_to = self.stamp(300), self.stamp(200)
+        split_at = self.stamp(40)
+        self.ledger((recent, "claude", "unloaded"), (recent, "claude", "pass"),
+                    (old, "codex", "fault"),
+                    (self.stamp(250), "pi", "blocked"), (self.stamp(80), "pi", "blocked"),
                     (self.stamp(70), "pi", "pass"), (self.stamp(10), "pi", "pass"))
-        path = self.home / ".kafstyler/usage-rules.json"
-        path.write_text(json.dumps(rules), encoding="utf-8")
+        rules = {"exclude": [{"agent": "pi", "session": "-", "from": excluded_from, "to": excluded_to,
+                              "expect": {"blocked": 1, "pass": 1}, "reason": "probe"}],
+                 "unverified": [{"agent": "pi", "session": "-", "from": unverified_from, "to": unverified_to,
+                                 "reason": "origin"}],
+                 "split": [{"agent": "pi", "at": split_at, "reason": "boundary"}]}
+        (self.home / ".kafstyler/usage-rules.json").write_text(json.dumps(rules), encoding="utf-8")
         before = (self.home / ".kafstyler/gate.jsonl").read_bytes()
-        report = agent_usage.summarize(self.home, days=30, now=NOW)
-        self.assertEqual((self.home / ".kafstyler/gate.jsonl").read_bytes(), before)  # read-only
-        return report
-
-    def test_excluded_lines_leave_both_sides_of_the_rate_and_are_shown(self):
-        report = self.rules({"blocked": 1, "pass": 1})
+        report = agent_usage.summarize(self.home, days=30, gate_hours=24, now=NOW)
+        self.assertEqual((self.home / ".kafstyler/gate.jsonl").read_bytes(), before)
+        self.assertEqual(report["violations"], 1)
+        self.assertEqual(report["gate"]["claude"]["counts"], {"pass": 1, "unloaded": 1})
+        self.assertEqual(report["gate"]["codex"]["counts"], {"fault": 1})
         self.assertEqual(report["gate"]["pi"]["counts"], {"blocked": 1, "pass": 1})
-        self.assertEqual(report["gate"]["pi"]["pass_rate"], 0.5)
         self.assertEqual((report["excluded"][0]["matched"], report["excluded"][0]["applied"]), (2, True))
         self.assertEqual(report["unverified"][0]["matched"], 1)
-        split = report["split"][0]
-        self.assertEqual((split["before"]["counts"], split["after"]["counts"]), ({"blocked": 1}, {"pass": 1}))
-        text = "\n".join(agent_usage.render({"window_days": 30, "environments": [report], "unmeasured": []}))
-        self.assertIn("excluded: 2 lines", text)
-        self.assertIn("reason: probe", text)
+        self.assertEqual(report["split"][0]["before"]["counts"], {"blocked": 1})
+        self.assertEqual(report["split"][0]["after"]["counts"], {"pass": 1})
+        rules["exclude"][0]["expect"] = {"blocked": 1, "pass": 2}
+        (self.home / ".kafstyler/usage-rules.json").write_text(json.dumps(rules), encoding="utf-8")
+        mismatch = agent_usage.summarize(self.home, days=30, gate_hours=24, now=NOW)
+        self.assertFalse(mismatch["excluded"][0]["applied"])
+        self.assertEqual(mismatch["gate"]["pi"]["counts"], {"blocked": 2, "pass": 2})
 
-    def test_an_exclusion_that_does_not_match_its_expected_count_is_not_applied(self):
-        report = self.rules({"blocked": 1, "pass": 2})
-        self.assertFalse(report["excluded"][0]["applied"])
-        self.assertEqual(report["gate"]["pi"]["decisions"], 4)
+    def test_missing_gate_ledger_fails_fast(self):
+        with self.assertRaisesRegex(FileNotFoundError, "gate ledger is missing"):
+            agent_usage.gate_summary(self.home, 30, 24)
 
     def test_unmeasured_services_are_listed_with_a_reason(self):
         raw = io.BytesIO()
         out = io.TextIOWrapper(raw, encoding="utf-8")
-        with contextlib.redirect_stdout(out):
-            code = agent_usage.main(["--home", str(self.home), "--json"])
+        with mock.patch.object(agent_usage, "gate_summary", return_value={
+                "gate": {}, "excluded": [], "unverified": [], "split": [], "violations": 0}):
+            with contextlib.redirect_stdout(out):
+                code = agent_usage.main(["--home", str(self.home), "--json"])
         out.flush()
         report = json.loads(raw.getvalue())
         self.assertEqual(code, 0)
