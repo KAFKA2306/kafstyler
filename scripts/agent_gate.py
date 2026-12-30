@@ -220,13 +220,53 @@ def unattended(mode: str | None, transcript: Path | None) -> bool:
     return AUTOMATION_LINE in last_user_text(agent_hooks.long_path(transcript).read_text(encoding="utf-8", errors="replace")).splitlines()
 
 
+def assistant_text_of(value: dict) -> str | None:
+    """Assistant message text from one transcript entry, or None if not an assistant message."""
+    kind = value.get("type")
+    if kind == "PLANNER_RESPONSE":  # Antigravity
+        content = value.get("content")
+        return content if isinstance(content, str) else None
+    if kind == "response_item":  # Codex
+        payload = value.get("payload") or {}
+        if payload.get("type") == "message" and payload.get("role") == "assistant":
+            return "\n".join(block.get("text", "") for block in (payload.get("content") or [])
+                             if isinstance(block, dict) and block.get("type") in ("text", "output_text"))
+        return None
+    message = value.get("message")
+    if isinstance(message, dict) and message.get("role") == "assistant":  # Claude, pi
+        return text_of(message.get("content"))
+    return None
+
+
+def is_no_reply_turn(text: str) -> bool:
+    """True when the current turn's final assistant response is literally NO_REPLY."""
+    for line in reversed(text.split("\n")):
+        if not line.strip():
+            continue
+        try:
+            value = json.loads(line)
+        except ValueError:  # TRUSTED: non-JSON lines carry no assistant message
+            continue
+        if not isinstance(value, dict):
+            continue
+        if is_user_input(value):
+            return False
+        reply = assistant_text_of(value)
+        if reply is not None:
+            return reply.strip() == "NO_REPLY"
+    return False
+
+
 def decide(transcript: Path | None, stop_active: bool) -> tuple[str, list[str]]:
     if transcript is None or not agent_hooks.long_path(transcript).is_file():
         raise FileNotFoundError(f"transcript not readable: {transcript}")
     transcript = agent_hooks.long_path(transcript)
-    loaded = sorted(loaded_skills(transcript.read_text(encoding="utf-8", errors="replace")))
+    text = transcript.read_text(encoding="utf-8", errors="replace")
+    loaded = sorted(loaded_skills(text))
     if loaded:
         return "pass", loaded
+    if is_no_reply_turn(text):
+        return "skip", []
     return ("unloaded" if stop_active else "blocked"), loaded
 
 
@@ -295,7 +335,8 @@ def main(argv: list[str] | None = None, stdin=None) -> int:
     except (OSError, ValueError, KeyError) as error:  # FAULT: surfaced below, never a silent pass
         outcome, loaded, fault = "fault", [], f"{type(error).__name__}: {error}"
         traceback.print_exc(file=sys.stderr)
-    record(agent, session, outcome, fault or ",".join(loaded),
+    detail = fault or ("no_reply_turn" if outcome == "skip" else ",".join(loaded))
+    record(agent, session, outcome, detail,
            run_mode=args.run_mode if args.mode == "check" else None)
 
     if outcome == "fault" and active:
@@ -311,7 +352,10 @@ def main(argv: list[str] | None = None, stdin=None) -> int:
             print(json.dumps({"outcome": outcome, "decision": "block", "reason": text}))
         return 0
     if args.mode == "check":
-        print(json.dumps({"outcome": outcome, "decision": "allow", "loaded": loaded}))
+        verdict = {"outcome": outcome, "decision": "allow", "loaded": loaded}
+        if outcome == "skip":
+            verdict["reason"] = detail
+        print(json.dumps(verdict))
     elif agy:  # Antigravity parses stdout: an empty answer is logged as a hook error
         print(json.dumps({"decision": ""}))
     return 0

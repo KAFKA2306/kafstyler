@@ -428,6 +428,41 @@ class GateTest(unittest.TestCase):
         self.assertEqual(entries[0]["session"], "-")
         self.assertNotIn("run_mode", entries[0])
 
+    def test_no_reply_turn_skips_explicitly_without_blocking(self):
+        pi_no_reply = json.dumps({"type": "message", "message": {
+            "role": "assistant", "content": [{"type": "text", "text": "  NO_REPLY\n"}]}})
+        path = self.transcript(PROMPT, pi_no_reply)
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+            code = agent_gate.main(["check", "--agent", "pi", "--transcript", str(path), "--mode", "rpc"])
+        self.assertEqual(code, 0)
+        verdict = json.loads(out.getvalue())
+        self.assertEqual((verdict["outcome"], verdict["decision"], verdict["reason"]),
+                         ("skip", "allow", "no_reply_turn"))
+        # stop mode (claude) also skips with exit 0 and records detail=no_reply_turn
+        code, stop_out = self.stop({"transcript_path": str(path), "session_id": "s-nr", "stop_hook_active": False})
+        self.assertEqual((code, stop_out), (0, []))
+        entries = [json.loads(line) for line in self.ledger.read_text(encoding="utf-8").splitlines()]
+        self.assertEqual([(e["outcome"], e["detail"]) for e in entries],
+                         [("skip", "no_reply_turn"), ("skip", "no_reply_turn")])
+
+    def test_normal_reply_and_partial_no_reply_still_block(self):
+        for text in ("Hello world", "NO_REPLY because nothing changed", ""):
+            with self.subTest(text=text):
+                reply = json.dumps({"type": "message", "message": {
+                    "role": "assistant", "content": [{"type": "text", "text": text}]}})
+                path = self.transcript(PROMPT, reply)
+                code, out = self.stop({"transcript_path": str(path), "session_id": "s-norm", "stop_hook_active": False})
+                self.assertEqual(code, 0)
+                self.assertEqual(out[0]["decision"], "block")
+        # earlier turn NO_REPLY does not exempt a new turn
+        earlier_nr = json.dumps({"type": "message", "message": {
+            "role": "assistant", "content": [{"type": "text", "text": "NO_REPLY"}]}})
+        path = self.transcript(PROMPT, earlier_nr, PROMPT)
+        code, out = self.stop({"transcript_path": str(path), "session_id": "s-nr2", "stop_hook_active": False})
+        self.assertEqual(code, 0)
+        self.assertEqual(out[0]["decision"], "block")
+
 
 if __name__ == "__main__":
     unittest.main()
