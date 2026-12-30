@@ -61,6 +61,32 @@ class PathHealthLintTests(unittest.TestCase):
 
         self.assertEqual(report["anomalies"]["zombie_mise_shims"], [str(shims / "node.exe")])
 
+    def test_global_mise_config_and_non_shim_path_tools_are_required(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            shims = root / "shims"
+            external_bin = root / "external-bin"
+            shims.mkdir()
+            external_bin.mkdir()
+            for name in ("node.exe", "npm.exe", "npx.exe", "pip.exe"):
+                (shims / name).write_text("shim", encoding="utf-8")
+            (external_bin / "npm.cmd").write_text("command", encoding="utf-8")
+            (external_bin / "npx.cmd").write_text("command", encoding="utf-8")
+            global_config = root / "config.toml"
+            global_config.write_text('[tools]\nnode = "lts"\n', encoding="utf-8")
+
+            with mock.patch.dict("os.environ", {"MISE_CONFIG_FILE": str(global_config)}):
+                report = path_health_lint.check_path_health(
+                    machine_entries=[str(external_bin)],
+                    user_entries=[],
+                    system32_python=root / "none",
+                    windowsapps_dir=root / "wapps",
+                    mise_shims_dir=shims,
+                    gui_cli_shadow_pairs=[],
+                )
+
+        self.assertEqual(report["anomalies"]["zombie_mise_shims"], [str(shims / "pip.exe")])
+
     def test_clean_path_reports_ok(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

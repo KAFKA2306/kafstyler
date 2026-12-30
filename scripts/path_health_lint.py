@@ -98,21 +98,36 @@ def _default_gui_cli_shadow_pairs(local_appdata: Path) -> list[tuple[str, str]]:
     ]
 
 
-def _configured_mise_shim_names(config_path: Path) -> set[str]:
-    if not config_path.is_file():
-        return set()
-    with config_path.open("rb") as stream:
-        config = tomllib.load(stream)
-    tools = config.get("tools", {})
-    if not isinstance(tools, dict):
-        return set()
+def _mise_config_paths(config_path: Path | None) -> list[Path]:
+    paths: list[Path] = []
+    configured = os.environ.get("MISE_CONFIG_FILE")
+    if configured:
+        paths.extend(Path(item).expanduser() for item in configured.split(os.pathsep) if item)
+    else:
+        paths.append(Path.home() / ".config" / "mise" / "config.toml")
+        paths.append(Path.home() / ".mise.toml")
+        if config_path is not None:
+            paths.append(config_path)
+            paths.extend(parent / "mise.toml" for parent in config_path.parents)
+    return list(dict.fromkeys(path.resolve() for path in paths))
+
+
+def _configured_mise_shim_names(config_paths: list[Path]) -> set[str]:
     names: set[str] = set()
-    for tool, version in tools.items():
-        if version is False or version is None:
+    for config_path in config_paths:
+        if not config_path.is_file():
             continue
-        names.add(f"{tool.lower()}.exe")
-        if tool.lower() == "python":
-            names.update({"python3.exe", "pythonw.exe", "pip.exe", "pip3.exe"})
+        with config_path.open("rb") as stream:
+            config = tomllib.load(stream)
+        tools = config.get("tools", {})
+        if not isinstance(tools, dict):
+            continue
+        for tool, version in tools.items():
+            if version is False or version is None:
+                continue
+            names.add(f"{tool.lower()}.exe")
+            if tool.lower() == "python":
+                names.update({"python3.exe", "pythonw.exe", "pip.exe", "pip3.exe"})
     return names
 
 
@@ -212,13 +227,6 @@ def check_path_health(
         windowsapps_dir = local_appdata / "Microsoft" / "WindowsApps"
     if mise_shims_dir is None:
         mise_shims_dir = local_appdata / "mise" / "shims"
-    if mise_config_path is None:
-        mise_config_path = Path.cwd() / "mise.toml"
-    configured_shims = _configured_mise_shim_names(mise_config_path)
-    for tool in required_tools or ():
-        configured_shims.add(f"{tool.lower()}.exe")
-        if tool.lower() == "python":
-            configured_shims.update({"python3.exe", "pythonw.exe", "pip.exe", "pip3.exe"})
     if gui_cli_shadow_pairs is None:
         gui_cli_shadow_pairs = _default_gui_cli_shadow_pairs(local_appdata)
     if pathext is None:
@@ -229,6 +237,18 @@ def check_path_health(
         ]
 
     combined_entries = list(machine_entries) + list(user_entries)
+    configured_shims = _configured_mise_shim_names(_mise_config_paths(mise_config_path or Path.cwd() / "mise.toml"))
+    non_shim_entries = [entry for entry in combined_entries if _norm(entry) != _norm(str(mise_shims_dir))]
+    tools_required = {
+        tool
+        for tool in ("python", "python3", "pythonw", "pip", "pip3", "node", "npm", "npx")
+        if _find_all_on_path(tool, non_shim_entries, pathext)
+    }
+    tools_required.update(required_tools or ())
+    for tool in tools_required:
+        configured_shims.add(f"{tool.lower()}.exe")
+        if tool.lower() == "python":
+            configured_shims.update({"python3.exe", "pythonw.exe", "pip.exe", "pip3.exe"})
 
     anomalies: dict[str, list[Any]] = {
         "stray_system32_python": [],
