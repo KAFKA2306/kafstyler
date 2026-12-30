@@ -215,6 +215,21 @@ class UsageTest(unittest.TestCase):
         self.assertIsNone(agent_usage.hermes_service_row(bad, NOW - 86400, unreadable))
         self.assertEqual(len(unreadable), 1)
 
+    def test_shown_and_render_exclude_skip_from_pass_rate_denominator(self):
+        gate = agent_usage.shown(agent_usage.Counter({"pass": 1168, "unloaded": 100, "skip": 147}))
+        self.assertEqual(gate["decisions"], 1268)
+        self.assertEqual(gate["counts"]["skip"], 147)
+        self.assertEqual(gate["pass_rate"], round(1168 / 1268, 3))
+        report = {"window_days": 30, "unmeasured": [],
+                  "environments": [{"env": "local", "services": [], "gate": {"codex": gate}, "unreadable": []}]}
+        lines = agent_usage.render(report)
+        self.assertIn("read at stop 1168/1268 = 92.1%", "\n".join(lines))
+
+    def test_shown_only_skip_has_no_pass_rate(self):
+        gate = agent_usage.shown(agent_usage.Counter({"skip": 5}))
+        self.assertEqual(gate["decisions"], 0)
+        self.assertIsNone(gate["pass_rate"])
+
 
 if __name__ == "__main__":
     unittest.main()

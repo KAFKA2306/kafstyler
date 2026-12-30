@@ -64,23 +64,23 @@ Anthropic一次資料を聖典採用する。単体・最小構成を既定と�
 - [Google SRE・Addressing Cascading Failures](https://sre.google/sre-book/addressing-cascading-failures/)：有限の処理能力に対する受付制御・待機列・負荷遮断で連鎖障害を防ぐ。
 - [AWS・Timeouts, retries, and backoff with jitter](https://aws.amazon.com/builders-library/timeouts-retries-and-backoff-with-jitter/)：実測に基づく期限、有限の再試行、バックオフとジッターで一時障害の増幅を防ぐ。
 
-### 7層構成と境界契約（2026-12-30 時点）
-推測や未検証の完了表現を含めない現状メモ。海馬（Graphiti）は upstream 未実装・未接続である。
+### 7層構成と境界契約（2026-12-30 オーナー確定・厳密版）
+全体の名前：**kafstyler**。推測や未検証の完了表現を含めず、未導入・未接続のものは「要確認/未導入」ラベルを残す。
 
-| 層 | 現行・候補 | 粒度 | 主キー | 単一書き手 | 失敗時動作 | 二重書き防止 | 状態・備考 |
+| 層 | 構成要素（厳密版） | 粒度 | 主キー | 単一書き手 | 失敗時動作 | 二重書き防止 | 状態・備考 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| 目 | 一次取得スクリプト（RSSHub / changedetection.io / dlt は候補） | 1取得イベント・1差分 | `source_id` + `fetched_at` / コンテンツhash | 各監視スクリプト | Fail Loud（取得失敗を記録し停止） | hash / 取得時刻による重複排除 | 3系統重複あり（`state_watch` / `source_watch_gate` / `watch_primary_sources`） |
-| 頭 | Kafstyler | 1判断・1規約更新 | `item_id` / commit SHA | 規約・手順の正本（Git `main`） | 判断不能・根拠不足は停止して確認 | 単一正本・1ワークツリー・1書き手 | 運用中 |
-| 神経 | Orca | 1ディスパッチ・1セッション | `task_id` + `dispatch_id` / `session_id` | Orca runtime | 失敗・停止を通知し親へ返す | 1目的1ディスパッチャ | 運用中 |
-| 手 | Hermes等 | 1実行・1成果物 | `run_id` / `session_id` | 担当エージェント | 例外を隠さず報告して停止 | 冪等キー / 成果物パス固定 | 運用中 |
-| 台帳 | dbt + DuckDB | 1レコード・1集計モデル | モデルごとの業務主キー | dbt build / run | fail-closed（欠損・型不一致で失敗） | incremental unique key / 全件再構築 | 運用中 |
-| 海馬 | Graphiti | 1エピソード・1関係辺 | `episode_id` / ノード組 | 未定（未実装） | 未実装 | 未実装 | **upstream 未実装・未接続** |
-| 口 | 接点・sui等 | 1出力・1通知 | `message_id` / 出力先ID | 各接点アダプタ | 送信失敗を表面化（黙殺しない） | 冪等ID / 再送制御 | 未接続箇所あり |
+| 規約 | kafstyler, スキル8件, 聖典 | 1判断・1規約更新 | `item_id` / commit SHA | 規約・手順の正本（Git `main`） | 判断不能・根拠不足は停止して確認 | 単一正本・1ワークツリー・1書き手 | 運用中 |
+| 実行 | Orca, Codex, Antigravity, pi, hermes | 1ディスパッチ・1セッション・1成果物 | `task_id` + `dispatch_id` / `session_id` / `run_id` | Orca runtime / 担当エージェント | 例外を隠さず報告・通知し親へ返す | 1目的1ディスパッチャ / 冪等キー | 運用中（Antigravity・hermesのStopゲート連携は要確認） |
+| 常駐 | Hermes フック, cron, orca | 1イベント・1定期実行 | `hook_id` / `job_id` + `run_at` | 各常駐ランタイム | 連続失敗は `disabled` へ隔離・通知 | 排他ロック / 1目的1ディスパッチャ | 運用中（Hermes フックの詳細範囲は要確認） |
+| 定量 | dbt, DuckDB | 1レコード・1集計モデル | モデルごとの業務主キー | dbt build / run | fail-closed（欠損・型不一致で失敗） | incremental unique key / 全件再構築 | 運用中 |
+| 記憶 | Git, orca, Obsidian, Graphiti | 1コミット・1状態・1ノート・1エピソード | commit SHA / `session_id` / ノートパス / `episode_id` | 各正本（Git `main` 等） | 欠損・競合を表面化 | 単一書き手 / 冪等キー | Git・orca・Obsidianは運用中、**Graphitiは要確認/未導入（DESKTOP-SMJEQON 側では未導入・Docker 不在、upstream 未実装・未接続）** |
+| 目 | dlt, RSSHub, changedetection | 1取得イベント・1差分 | `source_id` + `fetched_at` / コンテンツhash | 各取得・監視ジョブ | Fail Loud（取得失敗を記録し停止） | hash / 取得時刻による重複排除 | **dlt・RSSHub・changedetectionは要確認/未導入（DESKTOP-SMJEQON 側では未導入・Docker 不在）**。現行は `state_watch` / `source_watch_gate` / `watch_primary_sources` の3系統重複あり |
+| 推論 | Neutrino-2, Muse-Glimmer, basalt | 1推論リクエスト | `request_id` | 各推論エンドポイント | タイムアウト・失敗をそのまま返す | 再試行上限・キュー制御 | sui（DESKTOP-SMJEQON）実測で `Muse-Glimmer-1.5-30B` / `basalt` が `127.0.0.1:18788 (proxy) / 8080` で稼働中、`Neutrino-2` は frontier 側（接続状況は要確認） |
 
 #### 未接続TOP3
-1. **台帳 ↔ 海馬**（dbt + DuckDB と Graphiti の連携は未実装・未接続）
-2. **目 → 海馬**（一次取得から Graphiti への記憶投入は未実装・未接続）
-3. **神経 → 口**（Orca から接点・sui等への直接通知経路は未接続）
+1. **定量 ↔ 記憶（Graphiti）**（dbt + DuckDB と Graphiti の連携は未実装・未接続）
+2. **目 → 記憶（Graphiti）**（一次取得から Graphiti への記憶投入は未実装・未接続）
+3. **実行（Orca） → 外部接点**（Orca から接点・sui等への直接通知経路は未接続）
 
 #### 目の3系統重複
 - `state_watch` / `source_watch_gate` / `watch_primary_sources` の3系統が並存しており、整理・統合は未実施。

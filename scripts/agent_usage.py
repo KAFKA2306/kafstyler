@@ -148,7 +148,7 @@ def service_row(service: str, roots: list[Path], pattern: str, cutoff: float, un
 
 
 def shown(counts: Counter) -> dict:
-    total = sum(counts.values())
+    total = sum(count for outcome, count in counts.items() if outcome != "skip")
     return {"counts": dict(counts), "decisions": total,
             "pass_rate": round(counts["pass"] / total, 3) if total else None}
 
