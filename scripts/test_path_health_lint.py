@@ -4,13 +4,13 @@
 from __future__ import annotations
 
 import json
+import os
 import sys
 import tempfile
 import unittest
 from contextlib import redirect_stdout
 from io import StringIO
 from pathlib import Path
-from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import path_health_lint  # noqa: E402
@@ -75,7 +75,10 @@ class PathHealthLintTests(unittest.TestCase):
             global_config = root / "config.toml"
             global_config.write_text('[tools]\nnode = "lts"\n', encoding="utf-8")
 
-            with mock.patch.dict("os.environ", {"MISE_CONFIG_FILE": str(global_config)}):
+            env_key = "MISE_CONFIG_FILE"
+            old_config = os.environ.get(env_key)
+            os.environ[env_key] = str(global_config)
+            try:
                 report = path_health_lint.check_path_health(
                     machine_entries=[str(external_bin)],
                     user_entries=[],
@@ -84,6 +87,11 @@ class PathHealthLintTests(unittest.TestCase):
                     mise_shims_dir=shims,
                     gui_cli_shadow_pairs=[],
                 )
+            finally:
+                if old_config is None:
+                    os.environ.pop(env_key, None)
+                else:
+                    os.environ[env_key] = old_config
 
         self.assertEqual(report["anomalies"]["zombie_mise_shims"], [str(shims / "pip.exe")])
 
@@ -202,7 +210,9 @@ class PathHealthLintTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as tmp:
             report_path = Path(tmp) / "out" / "report.json"
-            with mock.patch.object(path_health_lint, "check_path_health", return_value=clean_report):
+            original_check = path_health_lint.check_path_health
+            path_health_lint.check_path_health = lambda: clean_report
+            try:
                 buf = StringIO()
                 with redirect_stdout(buf):
                     rc = path_health_lint.main(["--report-file", str(report_path)])
@@ -214,8 +224,11 @@ class PathHealthLintTests(unittest.TestCase):
                 with redirect_stdout(buf_n):
                     rc_nightly = path_health_lint.main(["--nightly", "--dry-run"])
                 self.assertEqual(rc_nightly, 1)
+            finally:
+                path_health_lint.check_path_health = original_check
 
-            with mock.patch.object(path_health_lint, "check_path_health", return_value=dirty_report):
+            path_health_lint.check_path_health = lambda: dirty_report
+            try:
                 buf_d = StringIO()
                 with redirect_stdout(buf_d):
                     rc_d = path_health_lint.main(["--dry-run"])
@@ -225,6 +238,8 @@ class PathHealthLintTests(unittest.TestCase):
                 with redirect_stdout(buf_dn):
                     rc_dn = path_health_lint.main(["--nightly", "--dry-run"])
                 self.assertEqual(rc_dn, 0)
+            finally:
+                path_health_lint.check_path_health = original_check
 
     def test_self_test_passes(self) -> None:
         buf = StringIO()
