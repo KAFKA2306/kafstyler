@@ -239,7 +239,7 @@ def hermes_service_row(db_path: Path, cutoff: float, unreadable: list[str]) -> d
             turns = []
         if role == "user":
             turns.append({"at": float(stamp or 0.0), "answered": False, "skills": set()})
-        elif role == "assistant" and turns:
+        elif role == "assistant" and turns and not tool_name and isinstance(content, str) and content.strip():
             turns[-1]["answered"] = True
         elif role == "tool" and tool_name == "skill_view" and turns and content:
             try:
