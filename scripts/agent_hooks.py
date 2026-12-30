@@ -499,7 +499,7 @@ def pi_extension(route: str, gate: list[str]) -> str:
             "    const [command, ...prefix] = GATE;\n"
             "    const file = ctx.sessionManager.getSessionFile() ?? '';\n"
             "    const args = [...prefix, 'check', '--agent', 'pi', '--transcript', file, ...(refused >= " + str(MAX_REFUSALS) + " ? ['--stop-active'] : []), '--mode', ctx.mode];\n"
-            "    const run = spawnSync(command, args, { encoding: 'utf8', timeout: 60000 });\n"
+            "    const run = spawnSync(command, args, { encoding: 'utf8', timeout: 60000, windowsHide: true });\n"
             "    if (run.error || run.status !== 0) throw new Error(`kafstyler gate failed: ${run.error ?? run.stderr}`);\n"
             "    const verdict = JSON.parse(run.stdout || '{}');\n"
             "    if (verdict.decision !== 'block') return undefined;\n"
