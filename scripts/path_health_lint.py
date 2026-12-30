@@ -30,6 +30,7 @@ import os
 import shutil
 import sys
 import tempfile
+import tomllib
 from pathlib import Path
 from typing import Any
 
@@ -95,6 +96,24 @@ def _default_gui_cli_shadow_pairs(local_appdata: Path) -> list[tuple[str, str]]:
         (str(programs / "Orca"), str(programs / "orca" / "resources" / "bin")),
         (str(programs / "Zed"), str(programs / "Zed" / "bin")),
     ]
+
+
+def _configured_mise_shim_names(config_path: Path) -> set[str]:
+    if not config_path.is_file():
+        return set()
+    with config_path.open("rb") as stream:
+        config = tomllib.load(stream)
+    tools = config.get("tools", {})
+    if not isinstance(tools, dict):
+        return set()
+    names: set[str] = set()
+    for tool, version in tools.items():
+        if version is False or version is None:
+            continue
+        names.add(f"{tool.lower()}.exe")
+        if tool.lower() == "python":
+            names.update({"python3.exe", "pythonw.exe", "pip.exe", "pip3.exe"})
+    return names
 
 
 def _read_reg_path(root: Any, subkey: str) -> list[str]:
@@ -172,6 +191,8 @@ def check_path_health(
     system32_python: Path | None = None,
     windowsapps_dir: Path | None = None,
     mise_shims_dir: Path | None = None,
+    mise_config_path: Path | None = None,
+    required_tools: set[str] | None = None,
     gui_cli_shadow_pairs: list[tuple[str, str]] | None = None,
     pathext: list[str] | None = None,
     critical_clis: tuple[str, ...] = CRITICAL_CLIS,
@@ -191,6 +212,13 @@ def check_path_health(
         windowsapps_dir = local_appdata / "Microsoft" / "WindowsApps"
     if mise_shims_dir is None:
         mise_shims_dir = local_appdata / "mise" / "shims"
+    if mise_config_path is None:
+        mise_config_path = Path.cwd() / "mise.toml"
+    configured_shims = _configured_mise_shim_names(mise_config_path)
+    for tool in required_tools or ():
+        configured_shims.add(f"{tool.lower()}.exe")
+        if tool.lower() == "python":
+            configured_shims.update({"python3.exe", "pythonw.exe", "pip.exe", "pip3.exe"})
     if gui_cli_shadow_pairs is None:
         gui_cli_shadow_pairs = _default_gui_cli_shadow_pairs(local_appdata)
     if pathext is None:
@@ -244,7 +272,11 @@ def check_path_health(
     # 5. Zombie mise shims
     if mise_shims_dir.is_dir():
         for entry in mise_shims_dir.iterdir():
-            if entry.is_file() and entry.name.lower() in ZOMBIE_MISE_SHIMS:
+            if (
+                entry.is_file()
+                and entry.name.lower() in ZOMBIE_MISE_SHIMS
+                and entry.name.lower() not in configured_shims
+            ):
                 anomalies["zombie_mise_shims"].append(str(entry))
 
     # 6. Legacy backup binaries (*.legacy-*) in PATH directories (deduplicated)
