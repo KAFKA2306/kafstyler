@@ -160,14 +160,11 @@ def _find_all_on_path(cmd: str, path_entries: list[str], pathext: list[str]) -> 
             continue
         candidates = [dp / cmd] + [dp / f"{cmd}{ext}" for ext in pathext]
         for c in candidates:
-            try:
-                if c.is_file():
-                    key = str(c).lower()
-                    if key not in seen:
-                        seen.add(key)
-                        hits.append(str(c))
-            except OSError:
-                continue
+            if c.is_file():
+                key = str(c).lower()
+                if key not in seen:
+                    seen.add(key)
+                    hits.append(str(c))
     return hits
 
 
@@ -309,12 +306,9 @@ def check_path_health(
         dp = Path(d)
         if not dp.is_dir():
             continue
-        try:
-            for item in dp.glob("*.legacy-*"):
-                if item.is_file():
-                    anomalies["legacy_backup_binaries"].append(str(item))
-        except OSError:
-            continue
+        for item in dp.glob("*.legacy-*"):
+            if item.is_file():
+                anomalies["legacy_backup_binaries"].append(str(item))
 
     # 7. Critical CLI collisions (cross-provider vs same-dir wrappers)
     for cli in critical_clis:
