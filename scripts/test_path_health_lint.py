@@ -17,50 +17,6 @@ import path_health_lint  # noqa: E402
 
 
 class PathHealthLintTests(unittest.TestCase):
-    def test_configured_and_required_mise_shims_are_not_zombies(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            shims = root / "shims"
-            shims.mkdir()
-            for name in ("node.exe", "npm.exe", "python.exe", "pip.exe", "npx.exe"):
-                (shims / name).write_text("shim", encoding="utf-8")
-            config = root / "mise.toml"
-            config.write_text('[tools]\nnode = "lts"\npython = "3.12"\n', encoding="utf-8")
-
-            report = path_health_lint.check_path_health(
-                machine_entries=[],
-                user_entries=[],
-                system32_python=root / "none",
-                windowsapps_dir=root / "wapps",
-                mise_shims_dir=shims,
-                mise_config_path=config,
-                required_tools={"npm", "npx"},
-                gui_cli_shadow_pairs=[],
-            )
-
-        self.assertEqual(report["anomalies"]["zombie_mise_shims"], [])
-
-    def test_unconfigured_mise_shim_is_stale(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            shims = root / "shims"
-            shims.mkdir()
-            (shims / "node.exe").write_text("shim", encoding="utf-8")
-            config = root / "mise.toml"
-            config.write_text('[tools]\npython = "3.12"\n', encoding="utf-8")
-
-            report = path_health_lint.check_path_health(
-                machine_entries=[],
-                user_entries=[],
-                system32_python=root / "none",
-                windowsapps_dir=root / "wapps",
-                mise_shims_dir=shims,
-                mise_config_path=config,
-                gui_cli_shadow_pairs=[],
-            )
-
-        self.assertEqual(report["anomalies"]["zombie_mise_shims"], [str(shims / "node.exe")])
-
     def test_clean_path_reports_ok(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -103,8 +59,6 @@ class PathHealthLintTests(unittest.TestCase):
             shims = root / "shims"
             shims.mkdir()
             (shims / "node.exe").write_text("", encoding="utf-8")
-            mise_config = root / "mise.toml"
-            mise_config.write_text("[tools]\n", encoding="utf-8")
 
             gui = root / "Programs" / "Orca"
             cli = root / "Programs" / "orca" / "resources" / "bin"
@@ -123,8 +77,6 @@ class PathHealthLintTests(unittest.TestCase):
                 system32_python=stray,
                 windowsapps_dir=wapps,
                 mise_shims_dir=shims,
-                mise_config_path=mise_config,
-                required_tools={"python"},
                 gui_cli_shadow_pairs=[(str(gui), str(cli))],
             )
 
