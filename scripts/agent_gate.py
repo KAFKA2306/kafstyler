@@ -34,6 +34,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 from pathlib import Path
 import re
 import sys
@@ -281,6 +282,23 @@ def refusals(agent: str, session: str) -> int:
     return count
 
 
+def has_passed(agent: str, session: str) -> bool:
+    """True when this (agent, session) has already recorded a pass in the ledger."""
+    if not session or session in ("-", "?"):
+        return False
+    for line in (LEDGER.read_text(encoding="utf-8").splitlines() if LEDGER.is_file() else []):
+        if session in line:
+            entry = json.loads(line)
+            if (entry["agent"], entry["session"]) == (agent, session) and entry["outcome"] == "pass":
+                return True
+    return False
+
+
+def stop_gate_disabled() -> bool:
+    """True when KAFSTYLER_STOP_GATE turns off the Stop gate (PreInvocation hint only)."""
+    return os.environ.get("KAFSTYLER_STOP_GATE", "").strip().lower() in ("0", "false", "off", "no")
+
+
 def record(agent: str, session: str, outcome: str, detail: str = "", run_mode: str | None = None) -> None:
     LEDGER.parent.mkdir(parents=True, exist_ok=True)
     line = {"at": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "agent": agent, "session": session,
@@ -321,6 +339,24 @@ def main(argv: list[str] | None = None, stdin=None) -> int:
         if unattended(args.run_mode, transcript):
             print(json.dumps({"outcome": "skip", "decision": "allow"}))
             return 0
+
+    if stop_gate_disabled():
+        record(agent, session, "skip", "stop_gate_disabled",
+               run_mode=args.run_mode if args.mode == "check" else None)
+        if args.mode == "check":
+            print(json.dumps({"outcome": "skip", "decision": "allow", "loaded": [], "reason": "stop_gate_disabled"}))
+        elif agy:
+            print(json.dumps({"decision": ""}))
+        return 0
+
+    if has_passed(agent, session):
+        record(agent, session, "skip", "session_sticky",
+               run_mode=args.run_mode if args.mode == "check" else None)
+        if args.mode == "check":
+            print(json.dumps({"outcome": "skip", "decision": "allow", "loaded": [], "reason": "session_sticky"}))
+        elif agy:
+            print(json.dumps({"decision": ""}))
+        return 0
 
     try:
         spent = active and (args.mode == "check" or refusals(agent, session) >= agent_hooks.MAX_REFUSALS)

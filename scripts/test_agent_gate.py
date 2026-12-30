@@ -81,19 +81,14 @@ class AntigravityTest(unittest.TestCase):
     def outcomes(self) -> list[str]:
         return [json.loads(line)["outcome"] for line in self.ledger.read_text(encoding="utf-8").splitlines()]
 
-    def test_the_second_turn_is_refused_until_it_reads(self):
+    def test_the_second_turn_skips_as_session_sticky_after_pass(self):
         first = [agy_prompt(0), *agy_read(1), agy_line(3, "PLANNER_RESPONSE", content="2")]
         self.assertEqual(self.stop(first), {"decision": ""})
         second = [*first, agy_prompt(4), agy_line(5, "PLANNER_RESPONSE", content="3")]
-        refused = self.stop(second)
-        self.assertEqual(refused["decision"], "continue")
-        self.assertIn("SKILL.md", refused["reason"])
-        # the hook's own feedback names a skill file and is neither a read nor a user input
-        feedback = agy_line(6, "SYSTEM_MESSAGE", "SYSTEM", content="Stop hook blocked termination: " + refused["reason"])
-        self.assertEqual(self.stop([*second, feedback], continuationActive=True)["decision"], "continue")
-        self.assertEqual(self.stop([*second, feedback, *agy_read(7, "adjudicate")], continuationActive=True),
-                         {"decision": ""})
-        self.assertEqual(self.outcomes(), ["pass", "blocked", "blocked", "pass"])
+        self.assertEqual(self.stop(second), {"decision": ""})
+        entries = [json.loads(line) for line in self.ledger.read_text(encoding="utf-8").splitlines()]
+        self.assertEqual([(e["outcome"], e["detail"]) for e in entries],
+                         [("pass", "disprove"), ("skip", "session_sticky")])
 
     def test_only_a_successful_read_counts(self):
         for status in ("ERROR", "CANCELED", "INVALID"):
@@ -277,12 +272,51 @@ class GateTest(unittest.TestCase):
             with self.subTest(name=name):
                 self.assertEqual(loaded(claude_read(), line), {"disprove"})
 
-    def test_the_second_turn_is_blocked_until_it_reads(self):
-        stop = lambda path: self.stop({"transcript_path": str(path), "session_id": "s5", "stop_hook_active": False})[1]
+    def test_the_second_turn_skips_as_session_sticky_after_pass(self):
+        stop = lambda path, sid="s5": self.stop({"transcript_path": str(path), "session_id": sid, "stop_hook_active": False})[1]
         self.assertEqual(stop(self.transcript(PROMPT, claude_read())), [])
-        self.assertEqual(stop(self.transcript(PROMPT, claude_read(), PROMPT))[0]["decision"], "block")
-        self.assertEqual(stop(self.transcript(PROMPT, claude_read(), PROMPT, claude_read("r2"))), [])
-        self.assertEqual(self.ledger_outcomes(), ["pass", "blocked", "pass"])
+        self.assertEqual(stop(self.transcript(PROMPT, claude_read(), PROMPT)), [])
+        # a different session still blocks
+        self.assertEqual(stop(self.transcript(PROMPT, claude_read(), PROMPT), sid="s5-other")[0]["decision"], "block")
+        entries = [json.loads(line) for line in self.ledger.read_text(encoding="utf-8").splitlines()]
+        self.assertEqual([(e["session"], e["outcome"], e["detail"]) for e in entries],
+                         [("s5", "pass", "disprove"), ("s5", "skip", "session_sticky"),
+                          ("s5-other", "blocked", "")])
+
+    def test_session_sticky_does_not_apply_to_unknown_session(self):
+        passed = self.dir / "passed.jsonl"
+        passed.write_text("\n".join([PROMPT, claude_read()]) + "\n", encoding="utf-8")
+        unread = self.dir / "unread.jsonl"
+        unread.write_text(PROMPT + "\n", encoding="utf-8")
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+            agent_gate.main(["check", "--agent", "pi", "--transcript", str(passed)])
+            agent_gate.main(["check", "--agent", "pi", "--transcript", str(unread)])
+        verdicts = [json.loads(line) for line in out.getvalue().splitlines() if line.strip()]
+        self.assertEqual([v["outcome"] for v in verdicts], ["pass", "blocked"])
+
+    def test_stop_gate_disabled_env_var_skips(self):
+        path = self.transcript(PROMPT)
+        saved = os.environ.get("KAFSTYLER_STOP_GATE")
+        os.environ["KAFSTYLER_STOP_GATE"] = "0"
+        try:
+            code, out = self.stop({"transcript_path": str(path), "session_id": "s-off", "stop_hook_active": False})
+            self.assertEqual((code, out), (0, []))
+            check_out = io.StringIO()
+            with contextlib.redirect_stdout(check_out), contextlib.redirect_stderr(io.StringIO()):
+                check_code = agent_gate.main(["check", "--agent", "pi", "--transcript", str(path), "--session", "s-off-pi"])
+            self.assertEqual(check_code, 0)
+            verdict = json.loads(check_out.getvalue())
+            self.assertEqual((verdict["outcome"], verdict["decision"], verdict["reason"]),
+                             ("skip", "allow", "stop_gate_disabled"))
+        finally:
+            if saved is None:
+                os.environ.pop("KAFSTYLER_STOP_GATE", None)
+            else:
+                os.environ["KAFSTYLER_STOP_GATE"] = saved
+        entries = [json.loads(line) for line in self.ledger.read_text(encoding="utf-8").splitlines()]
+        self.assertEqual([(e["outcome"], e["detail"]) for e in entries],
+                         [("skip", "stop_gate_disabled"), ("skip", "stop_gate_disabled")])
 
     def test_a_transcript_without_any_user_input_is_a_fault(self):
         path = self.transcript(claude_read())
