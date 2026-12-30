@@ -283,6 +283,12 @@ def main(argv: list[str] | None = None, stdin=None) -> int:
         spent = active and (args.mode == "check" or refusals(agent, session) >= agent_hooks.MAX_REFUSALS)
         outcome, loaded = decide(transcript, spent)
         fault = ""
+    except FileNotFoundError as error:
+        if args.mode == "stop":
+            outcome, loaded, fault = "skip", [], f"FileNotFoundError: {error}"
+        else:
+            outcome, loaded, fault = "fault", [], f"{type(error).__name__}: {error}"
+            traceback.print_exc(file=sys.stderr)
     except (OSError, ValueError, KeyError) as error:  # FAULT: surfaced below, never a silent pass
         outcome, loaded, fault = "fault", [], f"{type(error).__name__}: {error}"
         traceback.print_exc(file=sys.stderr)
