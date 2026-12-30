@@ -24,11 +24,13 @@ from __future__ import annotations
 
 import argparse
 from collections import Counter
+import contextlib
 from datetime import datetime, timedelta, timezone
 import json
 import os
 from pathlib import Path
 import shutil
+import sqlite3
 import subprocess
 import sys
 import time
@@ -203,6 +205,54 @@ def gate_summary(home: Path, days: float, gate_hours: float, now: float | None =
             "unverified": unverified, "split": split, "violations": violations}
 
 
+def hermes_service_row(db_path: Path, cutoff: float, unreadable: list[str]) -> dict | None:
+    """Read-only Hermes v1.1.2 state.db reader; returns None if missing or unreadable (never faked as zero)."""
+    if not db_path.is_file():
+        return None
+    try:
+        uri = f"{db_path.resolve().as_uri()}?mode=ro"
+        with contextlib.closing(sqlite3.connect(uri, uri=True)) as conn:
+            session_count = conn.execute("SELECT COUNT(*) FROM sessions").fetchone()[0]
+            rows = conn.execute(
+                "SELECT session_id, role, content, tool_name, timestamp FROM messages "
+                "WHERE active = 1 ORDER BY session_id, id"
+            ).fetchall()
+    except (sqlite3.Error, OSError) as error:  # FAULT: reported as unreadable and exit 1, never counted as zero
+        unreadable.append(f"{db_path}: {type(error).__name__}: {error}")
+        return None
+    answers = loads = called = 0
+    current_session = None
+    turns: list[dict] = []
+
+    def flush() -> None:
+        nonlocal answers, loads, called
+        for turn in turns:
+            if turn["at"] >= cutoff and turn["answered"]:
+                answers += 1
+                loads += len(turn["skills"])
+                called += bool(turn["skills"])
+
+    for session_id, role, content, tool_name, stamp in rows:
+        if session_id != current_session:
+            flush()
+            current_session = session_id
+            turns = []
+        if role == "user":
+            turns.append({"at": float(stamp or 0.0), "answered": False, "skills": set()})
+        elif role == "assistant" and turns:
+            turns[-1]["answered"] = True
+        elif role == "tool" and tool_name == "skill_view" and turns and content:
+            try:
+                data = json.loads(content)
+            except ValueError:  # TRUSTED: malformed tool output is not a valid skill_view load
+                continue
+            if isinstance(data, dict) and data.get("success") is True and data.get("name") in agent_hooks.NAMES:
+                turns[-1]["skills"].add(data["name"])
+    flush()
+    return {"service": "hermes", "files": session_count, "answers": answers, "loads": loads, "called": called,
+            "rate": round(called / answers, 3) if answers else None, "gated": False}
+
+
 def summarize(home: Path, days: float, gate_hours: float = 24, now: float | None = None,
               env: str = "local") -> dict:
     """Rates over `days`; gate violations over the last `gate_hours` (what is wrong now, not last month)."""
@@ -211,6 +261,9 @@ def summarize(home: Path, days: float, gate_hours: float = 24, now: float | None
     unreadable: list[str] = []
     services = [service_row(service, roots, pattern, cutoff, unreadable)
                 for service, (roots, pattern) in sources(home).items()]
+    hermes_row = hermes_service_row(home / ".hermes/state.db", cutoff, unreadable)
+    if hermes_row is not None:
+        services.append(hermes_row)
     return {"env": env, "services": services, "unreadable": unreadable,
             **gate_summary(home, days, gate_hours, clock)}
 
@@ -287,8 +340,10 @@ def main(argv: list[str] | None = None) -> int:
     environments = [summarize(args.home or Path.home(), args.days, env=local)]
     if args.home is None and not args.no_wsl:
         environments += wsl_summaries(args.days)
+    measured = {row["service"] for env in environments for row in env.get("services", [])}
     report = {"window_days": args.days, "environments": environments,
-              "unmeasured": [{"service": name, "reason": reason} for name, reason in UNMEASURED.items()]}
+              "unmeasured": [{"service": name, "reason": reason}
+                             for name, reason in UNMEASURED.items() if name not in measured]}
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     print(json.dumps(report, ensure_ascii=False) if args.json else "\n".join(render(report)))
     return 1 if any(env["unreadable"] for env in environments) else 0

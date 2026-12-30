@@ -409,6 +409,25 @@ class GateTest(unittest.TestCase):
         self.assertEqual(self.check("rpc", "hello", agent_gate.AUTOMATION_LINE + "\n\ndo the job"), "allow")
         self.assertFalse(self.ledger.exists())
 
+    def test_pi_check_records_run_mode_and_session(self):
+        path = self.transcript(claude_line("user", {"type": "text", "text": "hi"}))
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+            agent_gate.main(["check", "--agent", "pi", "--transcript", str(path), "--mode", "rpc",
+                             "--session", "pi-sess-1"])
+        entries = [json.loads(line) for line in self.ledger.read_text(encoding="utf-8").splitlines()]
+        self.assertEqual(entries[0]["session"], "pi-sess-1")
+        self.assertEqual(entries[0]["run_mode"], "rpc")
+
+    def test_pi_check_defaults_session_and_omits_run_mode_when_unset(self):
+        path = self.transcript(claude_line("user", {"type": "text", "text": "hi"}))
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+            agent_gate.main(["check", "--agent", "pi", "--transcript", str(path)])
+        entries = [json.loads(line) for line in self.ledger.read_text(encoding="utf-8").splitlines()]
+        self.assertEqual(entries[0]["session"], "-")
+        self.assertNotIn("run_mode", entries[0])
+
 
 if __name__ == "__main__":
     unittest.main()

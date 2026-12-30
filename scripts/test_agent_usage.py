@@ -2,6 +2,7 @@ import contextlib
 import io
 import json
 from pathlib import Path
+import sqlite3
 import tempfile
 import time
 import unittest
@@ -159,6 +160,60 @@ class UsageTest(unittest.TestCase):
         names = {item["service"] for item in report["unmeasured"]}
         self.assertIn("cursor", names)
         self.assertIn("hermes", names)
+
+    def _create_hermes_db(self, path: Path, sessions: list[str], messages: list[tuple]) -> Path:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with contextlib.closing(sqlite3.connect(path)) as conn:
+            conn.execute("CREATE TABLE sessions (id TEXT PRIMARY KEY, started_at REAL NOT NULL)")
+            conn.execute(
+                "CREATE TABLE messages ("
+                "id INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT NOT NULL, role TEXT NOT NULL, "
+                "content TEXT, tool_name TEXT, timestamp REAL NOT NULL, active INTEGER NOT NULL DEFAULT 1)"
+            )
+            conn.executemany("INSERT INTO sessions (id, started_at) VALUES (?, ?)", [(s, NOW) for s in sessions])
+            conn.executemany(
+                "INSERT INTO messages (session_id, role, content, tool_name, timestamp, active) "
+                "VALUES (?, ?, ?, ?, ?, ?)",
+                messages,
+            )
+            conn.commit()
+        return path
+
+    def test_hermes_sqlite_reader_counts_answers_and_skill_views(self):
+        db = self.home / ".hermes/state.db"
+        self._create_hermes_db(
+            db,
+            ["s1", "s2"],
+            [
+                ("s1", "user", "hi", None, NOW - 100, 1),
+                ("s1", "tool", json.dumps({"success": True, "name": "disprove"}), "skill_view", NOW - 95, 1),
+                ("s1", "tool", json.dumps({"success": False, "name": "adjudicate"}), "skill_view", NOW - 94, 1),
+                ("s1", "tool", json.dumps({"success": True, "name": "unknown_skill"}), "skill_view", NOW - 93, 1),
+                ("s1", "assistant", "done", None, NOW - 90, 1),
+                ("s1", "user", "second", None, NOW - 80, 1),
+                ("s1", "assistant", "done2", None, NOW - 70, 1),
+                ("s2", "user", "old", None, NOW - 40 * 86400, 1),
+                ("s2", "tool", json.dumps({"success": True, "name": "canonicalize"}), "skill_view", NOW - 40 * 86400, 1),
+                ("s2", "assistant", "old answer", None, NOW - 40 * 86400, 1),
+                ("s2", "user", "inactive", None, NOW - 10, 0),
+                ("s2", "assistant", "inactive answer", None, NOW - 5, 0),
+            ],
+        )
+        unreadable: list[str] = []
+        row = agent_usage.hermes_service_row(db, NOW - 30 * 86400, unreadable)
+        self.assertEqual(unreadable, [])
+        self.assertEqual(row, {"service": "hermes", "files": 2, "answers": 2, "loads": 1, "called": 1,
+                               "rate": 0.5, "gated": False})
+
+    def test_hermes_missing_or_corrupt_db_is_never_faked_as_zero(self):
+        unreadable: list[str] = []
+        self.assertIsNone(agent_usage.hermes_service_row(self.home / ".hermes/state.db", NOW - 86400, unreadable))
+        self.assertEqual(unreadable, [])
+        bad = self.home / ".hermes/state.db"
+        bad.parent.mkdir(parents=True, exist_ok=True)
+        bad.write_text("not a sqlite db", encoding="utf-8")
+        self.assertIsNone(agent_usage.hermes_service_row(bad, NOW - 86400, unreadable))
+        self.assertEqual(len(unreadable), 1)
 
 
 if __name__ == "__main__":
