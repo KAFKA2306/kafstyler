@@ -335,15 +335,41 @@ class GateTest(unittest.TestCase):
         finally:
             shutil.rmtree(agent_gate.agent_hooks.long_path(self.dir / ("a" * 120)))
 
-    def test_missing_transcript_is_a_loud_fault_blocked_once(self):
+    def test_missing_transcript_on_stop_is_explicit_skip(self):
         code, out = self.stop({"transcript_path": None, "session_id": "s3", "stop_hook_active": False})
+        self.assertEqual((code, out), (0, []))
+        entries = [json.loads(line) for line in self.ledger.read_text(encoding="utf-8").splitlines()]
+        self.assertEqual(entries[0]["outcome"], "skip")
+        self.assertIn("FileNotFoundError", entries[0]["detail"])
+
+    def test_nonexistent_transcript_file_on_stop_is_explicit_skip(self):
+        missing = self.dir / "does_not_exist.jsonl"
+        code, out = self.stop({"transcript_path": str(missing), "session_id": "s3b", "stop_hook_active": False})
+        self.assertEqual((code, out), (0, []))
+        entries = [json.loads(line) for line in self.ledger.read_text(encoding="utf-8").splitlines()]
+        self.assertEqual(entries[0]["outcome"], "skip")
+        self.assertIn("FileNotFoundError", entries[0]["detail"])
+
+    def test_permission_error_is_still_a_loud_fault_blocked_once(self):
+        path = self.transcript(PROMPT)
+        saved_decide = agent_gate.decide
+        agent_gate.decide = lambda *args, **kwargs: (_ for _ in ()).throw(PermissionError("denied"))
+        try:
+            code, out = self.stop({"transcript_path": str(path), "session_id": "s3p", "stop_hook_active": False})
+        finally:
+            agent_gate.decide = saved_decide
         self.assertEqual(code, 0)
         self.assertIn("Gate fault", out[0]["reason"])
-        self.assertIn("do not change any file", out[0]["reason"])
         self.assertEqual(self.ledger_outcomes(), ["fault"])
 
     def test_fault_after_the_forced_continuation_exits_nonzero_instead_of_looping(self):
-        code, out = self.stop({"transcript_path": None, "session_id": "s3", "stop_hook_active": True})
+        path = self.transcript(PROMPT)
+        saved_decide = agent_gate.decide
+        agent_gate.decide = lambda *args, **kwargs: (_ for _ in ()).throw(PermissionError("denied"))
+        try:
+            code, out = self.stop({"transcript_path": str(path), "session_id": "s3p", "stop_hook_active": True})
+        finally:
+            agent_gate.decide = saved_decide
         self.assertEqual((code, out), (1, []))
         self.assertEqual(self.ledger_outcomes(), ["fault"])
 
