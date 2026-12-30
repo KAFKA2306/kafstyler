@@ -214,6 +214,11 @@ description = "0-token linter for headless/no-window subprocess, Start-Process, 
 raw_args = true
 run = "uv run --no-project --python 3.12 python -B scripts/headless_lint.py"
 
+[tasks.path-health-lint]
+description = "0-token cross-layer PATH and toolchain health lint (Windows registry, aliases, shims, collisions)"
+raw_args = true
+run = "uv run --no-project --python 3.12 python -B scripts/path_health_lint.py"
+
 [tasks.check]
 description = "Unified 0-token verification: fail-fast cdd-check, ux-journey self-audit, and all unit tests"
 run = """uv run --no-project --python 3.12 python -B -c "import subprocess, sys; steps = [[sys.executable, '-B', 'skills/autocatalyze/scripts/orca-preflight.py', 'cdd-check', '--repo', '.'], [sys.executable, '-B', 'scripts/ux_journey_check.py', 'validate', 'references/kafstyler-ux-journey.json', '--root', '.'], [sys.executable, '-B', '-m', 'unittest', 'discover', '-s', 'scripts', '-p', 'test_*.py'], [sys.executable, '-B', '-m', 'unittest', 'discover', '-s', 'skills/autocatalyze/scripts', '-p', 'test_*.py'], [sys.executable, '-B', '-m', 'unittest', 'discover', '-s', 'skills/canonicalize/scripts', '-p', 'test_*.py']]; [sys.exit(rc) for cmd in steps if (rc := subprocess.run(cmd, check=False).returncode) != 0]" """
