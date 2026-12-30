@@ -241,10 +241,12 @@ def refusals(agent: str, session: str) -> int:
     return count
 
 
-def record(agent: str, session: str, outcome: str, detail: str = "") -> None:
+def record(agent: str, session: str, outcome: str, detail: str = "", run_mode: str | None = None) -> None:
     LEDGER.parent.mkdir(parents=True, exist_ok=True)
     line = {"at": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "agent": agent, "session": session,
             "outcome": outcome, "detail": detail}
+    if run_mode is not None:
+        line["run_mode"] = run_mode
     with LEDGER.open("a", encoding="utf-8") as ledger:
         ledger.write(json.dumps(line, ensure_ascii=False) + "\n")
 
@@ -259,6 +261,7 @@ def main(argv: list[str] | None = None, stdin=None) -> int:
     check.add_argument("--transcript", type=Path, required=True)
     check.add_argument("--stop-active", action="store_true")
     check.add_argument("--mode", dest="run_mode", help="pi ctx.mode: tui, rpc, json or print")
+    check.add_argument("--session", help="session identifier to record in gate.jsonl")
     args = parser.parse_args(argv)
 
     agy = args.mode == "stop" and args.agent == "antigravity"
@@ -274,7 +277,7 @@ def main(argv: list[str] | None = None, stdin=None) -> int:
             print(json.dumps({"decision": ""}))
             return 0
     else:
-        agent, transcript, session, active = args.agent, args.transcript, "-", args.stop_active
+        agent, transcript, session, active = args.agent, args.transcript, args.session or "-", args.stop_active
         if unattended(args.run_mode, transcript):
             print(json.dumps({"outcome": "skip", "decision": "allow"}))
             return 0
@@ -292,7 +295,8 @@ def main(argv: list[str] | None = None, stdin=None) -> int:
     except (OSError, ValueError, KeyError) as error:  # FAULT: surfaced below, never a silent pass
         outcome, loaded, fault = "fault", [], f"{type(error).__name__}: {error}"
         traceback.print_exc(file=sys.stderr)
-    record(agent, session, outcome, fault or ",".join(loaded))
+    record(agent, session, outcome, fault or ",".join(loaded),
+           run_mode=args.run_mode if args.mode == "check" else None)
 
     if outcome == "fault" and active:
         return 1  # the forced continuation already happened: a visible non-blocking error, no loop
