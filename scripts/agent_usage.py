@@ -194,7 +194,7 @@ def gate_summary(home: Path, days: float, gate_hours: float, now: float | None =
     violations = 0
     for row in rows:
         counts = by_agent.setdefault(row["agent"], Counter())
-        for outcome in ("pass", "blocked", "unloaded", "fault"):
+        for outcome in ("pass", "blocked", "unloaded", "fault", "skip"):
             if row[f"{outcome}_events"]:
                 counts[outcome] += row[f"{outcome}_events"]
         violations += row["violations"]

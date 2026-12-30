@@ -28,7 +28,7 @@ from typing import Any
 import agent_hooks
 
 FAILURE_OUTCOMES = ("blocked", "unloaded", "fault")
-ALL_OUTCOMES = ("pass", *FAILURE_OUTCOMES)
+ALL_OUTCOMES = ("pass", "skip", *FAILURE_OUTCOMES)
 WSL_USERS = ("root", "kafka")
 WSL_LIMIT = 600  # seconds per WSL user
 MAX_REASON_LEN = 160

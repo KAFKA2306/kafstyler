@@ -17,7 +17,7 @@ models:
           - not_null
           - accepted_values:
               arguments:
-                values: ['pass', 'blocked', 'unloaded', 'fault']
+                values: ['pass', 'blocked', 'unloaded', 'fault', 'skip']
 
   - name: stg_kafstyler__runtime_updates
     description: "Normalized Kafstyler CLI runtime update log from ~/.kafstyler/runtime-updates.jsonl"

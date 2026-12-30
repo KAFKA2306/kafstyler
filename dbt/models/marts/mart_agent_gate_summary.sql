@@ -18,9 +18,9 @@ with split_rules as (
 ),
 split_sides as (
     select r.rule_id, r.agent, r.split_at, r.reason,
-           count_if(d.event_at < r.split_at) as before_total,
+           count_if(d.event_at < r.split_at and d.outcome != 'skip') as before_total,
            count_if(d.event_at < r.split_at and d.outcome = 'pass') as before_pass,
-           count_if(d.event_at >= r.split_at) as after_total,
+           count_if(d.event_at >= r.split_at and d.outcome != 'skip') as after_total,
            count_if(d.event_at >= r.split_at and d.outcome = 'pass') as after_pass,
            coalesce((select json_group_object(outcome, event_count) from (
                select outcome, count(*) as event_count from {{ ref('int_gate_events_scoped') }} x
@@ -48,15 +48,16 @@ split_audit as (
 
 select
     agent,
-    sum(event_count) as total_events,
+    sum(case when outcome != 'skip' then event_count else 0 end) as total_events,
     sum(case when outcome = 'pass' then event_count else 0 end) as pass_events,
     sum(case when outcome = 'blocked' then event_count else 0 end) as blocked_events,
     sum(case when outcome = 'unloaded' then event_count else 0 end) as unloaded_events,
     sum(case when outcome = 'fault' then event_count else 0 end) as fault_events,
+    sum(case when outcome = 'skip' then event_count else 0 end) as skip_events,
     sum(unverified_events) as unverified_events,
     sum(violations) as violations,
     round(100.0 * sum(case when outcome = 'pass' then event_count else 0 end)
-          / nullif(sum(event_count), 0), 1) as pass_rate_pct,
+          / nullif(sum(case when outcome != 'skip' then event_count else 0 end), 0), 1) as pass_rate_pct,
     any_value(excluded_rules) as excluded_rules,
     any_value(unverified_rules) as unverified_rules,
     (select details from split_audit) as split_rules
