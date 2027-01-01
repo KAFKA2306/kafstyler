@@ -76,12 +76,12 @@ description: "人間が得る体験からゲーム・UI・サービス・創作�
 ```text
 ### Experience signals
 - actor=<bot or worker name>
-- repeat_questions=<integer>
+- repeat_questions=<nonnegative integer> | unobserved
 - proposal_outcomes:
   - <short proposal> = adopted | declined | pending | unobserved
 ```
 
 - `actor`は必須で、そのブロックの値を計測するbotまたはworker名を記す。
-- `repeat_questions`は、そのactorが、答えがmemory・Item・関連する文脈にすでにあるのに同じ情報を再度尋ねた回数だけを数える。必要な曖昧さの解消や安全確認は数えない。
+- `repeat_questions`は、そのactorが、答えがmemory・Item・関連する文脈にすでにあるのに同じ情報を再度尋ねた回数だけを非負整数で数える。必要な曖昧さの解消や安全確認は数えない。actorの行動や報告を観測できない、または対象期間の根拠が不十分な場合は`unobserved`とし、利用可能な証拠がない状態を`0`としない。`0`は対象期間を観測でき、該当する再質問がなかった場合だけ記録する。
 - `proposal_outcomes`は提案ごとに一行ずつ記録する。採用・拒否を明示されたら`adopted`・`declined`、判断待ちが続いている間は`pending`、結果を観測できない場合は`unobserved`とする。無反応だけから採否を推定しない。
 - 値の意味が誤読されそうな場合は、測定期間・方法・未知の範囲を短く添える。長い会話や未確認の推測をItemへ複製しない。
