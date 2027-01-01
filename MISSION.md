@@ -43,7 +43,7 @@ tags:
 
 - **[autocatalyze](skills/autocatalyze/SKILL.md)**: 案件の選定、状態の復元、実装、公開、次への引き継ぎを統括する。
 - **[reconceptualize](skills/reconceptualize/SKILL.md)**: 実測と利用状況から未依頼の本質的な問題を発見し、目的と完成像を再構築する。
-- **[experientialize](skills/experientialize/SKILL.md)**: 人間が得る体験から操作・反応・理解・感情の流れを設計し、実際の利用で磨く。
+- **[experientialize](skills/experientialize/SKILL.md)**: 人間が得る体験から操作・会話・反応・理解・感情の流れを設計し、実際の利用で磨く。パーソナルエージェントの会話UXとItem計測もここを共通正本とする。
 - **[canonicalize](skills/canonicalize/SKILL.md)**: 対象ID、正本、版、出典、再開状態を統一し、複数担当間の一貫性を守る。
 - **[adjudicate](skills/adjudicate/SKILL.md)**: 案件の選択肢を根拠から比較し、採否を決める。
 - **[disprove](skills/disprove/SKILL.md)**: 案件の設計・仮説の弱点を根拠と反例から考える。
