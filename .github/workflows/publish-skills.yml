@@ -44,7 +44,14 @@ jobs:
       - name: Run unified verification gate
         if: steps.release.outputs.sha != ''
         shell: bash
-        run: mise run check
+        env:
+          DBT_SEND_ANONYMOUS_USAGE_STATS: "false"
+        run: |
+          set -euo pipefail
+          # The gate runs dbt offline. Seed the clean runner before checking.
+          requirement=$(python3 -c 'from scripts.hygiene import DBT_DUCKDB_REQUIREMENT; print(DBT_DUCKDB_REQUIREMENT)')
+          uv run --no-project --python 3.12 --with "$requirement" python -c 'import dbt.adapters.duckdb'
+          mise run check
       - name: Generate and publish
         if: steps.release.outputs.sha != ''
         env:
