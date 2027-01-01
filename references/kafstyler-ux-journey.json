@@ -130,7 +130,8 @@
         "kind": "command_test",
         "ref": "run cdd-check and doctor mirror drift boundary tests",
         "argv": ["{python}", "-B", "-m", "unittest", "discover", "-s", "skills/autocatalyze/scripts", "-p", "test_orca_preflight.py", "-k", "test_doctor_plugin_mirror_states"],
-        "proven": true
+        "proven": true,
+        "timeout_seconds": 120
       }
     },
     {
