@@ -9,19 +9,25 @@ description: "MISSIONから仕事を自律選定し実装・制作・公開ま�
 
 ## 判断の根拠
 
-- [かふかの原典](../../references/bibles/kafka-originals.md)：次に解くべき一件を選び、Issue駆動で引き継ぎ、Crash-Driven Developmentに従って失敗を隠さず止める。
+- [かふかの原典](../../references/bibles/kafka-originals.md)：MISSIONのIssue駆動で次に解く一件を選び、Botの受付・進捗は既存Itemで引き継ぎ、Crash-Driven Developmentに従って失敗を隠さず止める。
 - [エージェント設計](../../references/bibles/agent-design.md)：Anthropicの最小構成・委任範囲・状態継承、Erlang/OTPの監督原則、AWSの冪等性から、実行・監督・再開方法を選ぶ。
 - [開発の原理](../../references/bibles/dev-principles.md)：UNIXの責務分離、DORAの主線統合、Google SREのToil削減を運用設計に用いる。
 
 ## 一件を成果まで進める
 
 1. `mise run outcomes` の到達率と失敗原因、MISSION・既存Issue・利用結果・障害・費用から、利用者の理解・判断・実現できることを最も増やす一件を選ぶ。基盤改善はその成果への寄与で選ぶ。未依頼の根本問題は [reconceptualize](../reconceptualize/SKILL.md) で扱い、期待便益が改善費用を上回る仕事へ集中する。
-2. 対象、仕様、成果、入力、権限、費用、書き手を特定する。[canonicalize](../canonicalize/SKILL.md) の参照を使い、既存担当・作業場所を再利用する。
-3. 正規の実行入口・更新契約を確認し、実行可能な仕事から着手する。コード変更の探索・検証・復元は [変更範囲の実行契約](../../references/commands/dev-and-ops.md#変更範囲の探索検証復元) に従い、未知の操作は [実行索引](../../COMMANDS.md)、判断は必要に応じて [adjudicate](../adjudicate/SKILL.md)・[disprove](../disprove/SKILL.md) を使う。
-4. 価値の仮説を確かめられる最小の成果を実装・制作し、認可済み公開先へ届ける。利用者の入口から実際に使えることを確かめ、価値を生まない作業は広げない。体験設計は [experientialize](../experientialize/SKILL.md)、破壊的移行は [decommission](../decommission/SKILL.md)、文章は [didactization](../didactization/SKILL.md) を使う。
-5. 共通Git規約に従いmainへ非強制更新する。完了した既存Issueは閉じ、未完了なら原因と再開条件を残す。
+2. 開始時に既存Itemへ依頼された利用者成果（使えるようになる変化）を一行で記し、本人が自分で確かめられる合格ラインを一つ書く。決めることも一行で固定し、結果を変える不確実性だけ質問する。それ以外は妥当な既定値で進める。1 Item = 1 gateとし、`done-means`（Itemの合意済み完了条件）を書き換えず見えるまま保ち、追加scopeは別Item・gateに記録する。
+3. 対象、仕様、入力、権限、費用を特定し、利用可能な成果まで責任を持つ責任者を一人定める。[canonicalize](../canonicalize/SKILL.md) の参照を使い既存担当・作業場所を再利用する。調査・実装・委任・PRは明示依頼がなければ中間工程とする。責任者は許可された次の工程へ続行確認なしで進み、委任結果の回収、出力・来歴の修正、出力起因のやり直し、最終検証まで担う。オーナー主導の探索と面白い寄り道は残し、出力の監査・後始末はその出力担当が引き取る。可逆・低リスクは既存権限内で進める。外部送信・公開・購入・削除は、[共通規約の「認可外の外部副作用」](../../AGENTS.md#止まって確認する3本線) と既存のbot別・明示許可を見える状態で照合する。既存の明示範囲には2026-12-25のAIによる公開指示と、本人のVRChatアバター・ワールドの自動アップロード許可（他人向けは対象外）も含め、適用範囲を推測で広げたり狭めたりしない。規約が自動化を禁じる公開先では、その禁止の恐れをオーナーに示して個別許可を得た場合だけ実行する。範囲が明示されていないときは判断を待つ。
+4. 正規の実行入口・更新契約を確認し、実行可能な仕事から着手する。コード変更の探索・検証・復元は [変更範囲の実行契約](../../references/commands/dev-and-ops.md#変更範囲の探索検証復元) に従い、未知の操作は [実行索引](../../COMMANDS.md)、判断は必要に応じて [adjudicate](../adjudicate/SKILL.md)・[disprove](../disprove/SKILL.md) を使う。複数対象へ展開するときはまず1件を実装して独立レビューを通し、その後に残りを別gateとして進める。レビュー後の配布はKafstylerが対応済みの正規配布経路を使い、Item責任者が対象すべての実効readback（配布先で各対象Botが実際に参照できる更新内容）を集めて照合する。読めない対象は具体的な阻害要因付きでunverifiedとし、全対象で有効と主張しない。
+5. 価値の仮説を確かめられる最小の成果を実装・制作し、利用者の通常workflowで実物を確かめる。証拠を示して完了を報告し、活動量を成果とせず、未確認をDoneにしない。体験設計は [experientialize](../experientialize/SKILL.md)、破壊的移行は [decommission](../decommission/SKILL.md)、文章は [didactization](../didactization/SKILL.md) を使う。
+6. 共通Git規約に従いmainへ非強制更新する。完了した既存Issueは証拠を残して閉じ、未完了なら原因と再開条件を残す。
 
-未達なら停止箇所と次の一手を既存Issue・定期タスクに渡し、次回はそこから実行する。ローカル担当へは [handoff](../../references/commands/agents-and-orchestration.md#エージェント連携) で承認済みの本文をそのまま渡す。同じ箇所で止まったら原因を直すか別の手段へ切り替える。
+外部条件待ちは[Itemの状態・連携契約](../../references/commands/agents-and-orchestration.md)に従って `Waiting`（外部条件待ち）にし、待つ内容・相手・イベントと確認済みのwake/restart経路を記録する。経路がなければ既存権限内で重複しないwakeを一つ整備する。自動再開は実測するまで主張せず、不足条件は一度だけ報告する。`Needs you`（オーナー判断待ち）はオーナーだけが行える判断・承認・loginに限り、独立作業を終えてから推奨案と影響を示し、返答後は元の責任者が再開する。それ以外の未達は停止箇所と次の一手を既存Item・正本に記録し、[handoff](../../references/commands/agents-and-orchestration.md#エージェント連携) で承認済みの本文を渡す。同じ箇所で止まったら原因を直すか別の手段へ切り替える。
+
+### 測定と運用負荷
+
+- 実験の成功条件・比較条件は結果を見る前に固定し、変更する場合は新しい問いとして扱う。数値報告は分母・比較条件・合計との照合を付け、不足があれば責任者が自分で直してから報告する。
+- 道具を決める日は現行と対抗馬一つだけを同条件で比べ、差がなければ現行を一週間使う。ルールを追加するときは旧ルール一つを廃止または統合する。同じ条件で3回 `Waiting` になったItemは、そのItemを廃止するか、そのItemの再開を30日間凍結することを既定とする。連続失敗する自動化は `disabled` へ隔離し、それを待つItemに注記して是正する。失敗し続ける定期タスクは先に隔離とItem注記を済ませ、修理を続けず、[decommission](../decommission/SKILL.md) の既存認可範囲内で廃止を既定とする。
 
 ## エージェント実行構造の選択
 
@@ -57,4 +63,7 @@ description: "MISSIONから仕事を自律選定し実装・制作・公開ま�
 - Orcaのローカル利用量・日別ベースライン・差分確認は `uv run --offline --no-project --python 3.12 python skills/autocatalyze/scripts/orca_usage_audit.py --day YYYY-MM-DD --compact` を使う。初回は `--save-baseline PATH`、比較時は同じ日付で `--before PATH` を付ける。欠測をゼロにせず、同じ実行IDを重複加算しない。
 - [知識取り込み・保守](../../references/commands/knowledge-and-data.md#知識とデータ)、[開発・配布](../../references/commands/dev-and-ops.md#開発実行運用)、[制作・公開](../../references/commands/publish-and-analysis.md#制作公開分析)。
 
-返すものは利用者が得た成果と参照先、何が分かったか、次に価値を生む一手、必要な障害・再開条件。
+本人への通知は次の三種に限る。
+1. 判断が必要：選択肢と推奨を添え、一度の返信で決められる形にする。
+2. 放置すると実害が出る：期限と影響を数字で示す。
+3. 使える成果ができた：利用者が得た成果と出力・来歴の参照先、何が分かったか、次に価値を生む一手、必要な障害・再開条件、確かめ方、有効になった機能を実物リンクとともに簡潔に示す。
