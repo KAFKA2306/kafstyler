@@ -16,7 +16,6 @@ from urllib.request import urlopen
 EXIT_READY = 0
 EXIT_BLOCKED = 2
 EXIT_UNVERIFIED = 3
-HTTP_TIMEOUT_SECONDS = 5
 
 
 def _windows_no_console() -> dict[str, Any]:
@@ -62,10 +61,10 @@ def read_item(item_id: str | None, fixture_path: str | None) -> dict[str, Any]:
     }
 
 
-def fetch_health(endpoint: str) -> tuple[dict[str, Any] | None, str | None]:
+def fetch_health(endpoint: str, timeout_seconds: int) -> tuple[dict[str, Any] | None, str | None]:
     url = endpoint.rstrip("/") + "/health"
     try:
-        with urlopen(url, timeout=HTTP_TIMEOUT_SECONDS) as response:
+        with urlopen(url, timeout=timeout_seconds) as response:
             status = response.status
             raw = response.read()
     except HTTPError as exc:
@@ -139,24 +138,54 @@ def evaluate(
     marker_error: str | None,
     max_active: int,
     max_queued: int,
-) -> tuple[str, str, Any]:
+) -> tuple[str, str, Any, dict[str, dict[str, str]]]:
     resume_condition = item_fields.get("wait_text") or item_fields.get("resume_condition")
     done_means = item_fields.get("done_means")
     parsed = {"resume_condition": resume_condition, "done_means": done_means}
-    if not resume_condition and not done_means:
-        return "unverified", "Item has neither a resume condition nor doneMeans", parsed
+    resume_ok = bool(resume_condition or done_means)
+    if resume_ok:
+        resume_check = {"status": "OK", "detail": "Item resume condition or doneMeans is present"}
+    else:
+        resume_check = {"status": "UNVERIFIED", "detail": "Item has neither a resume condition nor doneMeans"}
+
     if health_error:
-        return "unverified", health_error, parsed
+        health_check = {"status": "ERROR", "detail": health_error}
+        busy_reason = None
+    elif health_state is None:
+        health_check = {"status": "ERROR", "detail": "health state unavailable"}
+        busy_reason = None
+    elif health_state["active_requests"] > max_active:
+        busy_reason = f"active_requests exceeds --max-active ({health_state['active_requests']} > {max_active})"
+        health_check = {"status": "BUSY", "detail": busy_reason}
+    elif health_state["queued_requests"] > max_queued:
+        busy_reason = f"queued_requests exceeds --max-queued ({health_state['queued_requests']} > {max_queued})"
+        health_check = {"status": "BUSY", "detail": busy_reason}
+    else:
+        busy_reason = None
+        health_check = {"status": "OK", "detail": "health response is valid and request counts are within limits"}
+
     if marker_error:
-        return "unverified", marker_error, parsed
-    if markers.get("active") or markers.get("gateway_state") != "running" or markers.get("restart_requested") is True:
-        return "blocked", "Hermes update, pause, restart, or gateway state blocks resume", parsed
-    assert health_state is not None
-    if health_state["active_requests"] > max_active:
-        return "busy", f"active_requests exceeds --max-active ({health_state['active_requests']} > {max_active})", parsed
-    if health_state["queued_requests"] > max_queued:
-        return "busy", f"queued_requests exceeds --max-queued ({health_state['queued_requests']} > {max_queued})", parsed
-    return "ready", "Item condition is present; health and Hermes gates pass", parsed
+        marker_check = {"status": "ERROR", "detail": marker_error}
+        markers_blocked = False
+    elif markers.get("active") or markers.get("gateway_state") != "running" or markers.get("restart_requested") is True:
+        markers_blocked = True
+        marker_check = {"status": "BLOCKED", "detail": "Hermes update, pause, restart, or gateway state blocks resume"}
+    else:
+        markers_blocked = False
+        marker_check = {"status": "OK", "detail": "no blocking Hermes markers; gateway is running"}
+
+    checks = {"resume_condition": resume_check, "health": health_check, "markers": marker_check}
+    if not resume_ok:
+        return "unverified", resume_check["detail"], parsed, checks
+    if health_error or health_state is None:
+        return "unverified", health_check["detail"], parsed, checks
+    if marker_error:
+        return "unverified", marker_check["detail"], parsed, checks
+    if markers_blocked:
+        return "blocked", marker_check["detail"], parsed, checks
+    if busy_reason:
+        return "busy", busy_reason, parsed, checks
+    return "ready", "Item condition is present; health and Hermes gates pass", parsed, checks
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -168,7 +197,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--max-active", type=int)
     parser.add_argument("--max-queued", type=int)
     parser.add_argument("--marker-dir")
-    parser.add_argument("--config", help="JSON file supplying endpoint, max_active, max_queued, marker_dir")
+    parser.add_argument("--timeout-seconds", type=int)
+    parser.add_argument("--config", help="JSON file supplying endpoint, max_active, max_queued, marker_dir, timeout_seconds")
     return parser
 
 
@@ -183,6 +213,7 @@ def main(argv: list[str] | None = None) -> int:
     max_active = args.max_active if args.max_active is not None else config.get("max_active")
     max_queued = args.max_queued if args.max_queued is not None else config.get("max_queued")
     marker_dir = args.marker_dir or config.get("marker_dir")
+    timeout_seconds = args.timeout_seconds if args.timeout_seconds is not None else config.get("timeout_seconds")
     if not isinstance(endpoint, str) or not endpoint:
         raise ValueError("--endpoint is required unless supplied by --config")
     if not isinstance(max_active, int) or isinstance(max_active, bool) or max_active < 0:
@@ -191,6 +222,8 @@ def main(argv: list[str] | None = None) -> int:
         raise ValueError("--max-queued is required and must be a non-negative integer")
     if not isinstance(marker_dir, str) or not marker_dir:
         raise ValueError("--marker-dir is required unless supplied by --config")
+    if not isinstance(timeout_seconds, int) or isinstance(timeout_seconds, bool) or timeout_seconds <= 0:
+        raise ValueError("--timeout-seconds is required and must be a positive integer")
 
     item_id = args.item or "fixture"
     item_fields: dict[str, Any] = {"wait_text": None, "resume_condition": None, "done_means": None}
@@ -202,12 +235,18 @@ def main(argv: list[str] | None = None) -> int:
             item_id = str(fixture.get("item_id", fixture.get("id", "fixture"))) if isinstance(fixture, dict) else "fixture"
     except (OSError, UnicodeDecodeError, json.JSONDecodeError, ValueError) as exc:
         item_error = f"Item data unavailable: {exc}"
-    health_state, health_error = fetch_health(endpoint)
+    health_state, health_error = fetch_health(endpoint, timeout_seconds)
     markers, marker_error = inspect_markers(marker_dir)
     if item_error:
         decision, reason, parsed = "unverified", item_error, {"resume_condition": None, "done_means": None}
+        checks = {
+            "resume_condition": {"status": "ERROR", "detail": item_error},
+            "health": {"status": "ERROR" if health_error else "OK", "detail": health_error or "health response is valid"},
+            "markers": {"status": "ERROR" if marker_error else "OK", "detail": marker_error or "Hermes markers read"},
+        }
     else:
-        decision, reason, parsed = evaluate(item_id, item_fields, health_state, health_error, markers, marker_error, max_active, max_queued)
+        decision, reason, parsed, checks = evaluate(item_id, item_fields, health_state, health_error, markers, marker_error, max_active, max_queued)
+    exit_code = {"ready": EXIT_READY, "blocked": EXIT_BLOCKED, "busy": EXIT_BLOCKED, "unverified": EXIT_UNVERIFIED}[decision]
     result = {
         "timestamp": dt.datetime.now(dt.timezone.utc).isoformat(),
         "item_id": item_id,
@@ -216,9 +255,11 @@ def main(argv: list[str] | None = None) -> int:
         "markers": markers,
         "decision": decision,
         "reason": reason,
+        "exit_code": exit_code,
+        "checks": checks,
     }
     print(json.dumps(result, ensure_ascii=True, separators=(",", ":")))
-    return {"ready": EXIT_READY, "blocked": EXIT_BLOCKED, "busy": EXIT_BLOCKED, "unverified": EXIT_UNVERIFIED}[decision]
+    return exit_code
 
 
 if __name__ == "__main__":

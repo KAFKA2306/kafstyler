@@ -75,6 +75,8 @@ class ItemResumeGateTests(unittest.TestCase):
                 "2",
                 "--max-queued",
                 "0",
+                "--timeout-seconds",
+                "5",
                 "--marker-dir",
                 str(self.marker_dir),
             ],
@@ -88,6 +90,9 @@ class ItemResumeGateTests(unittest.TestCase):
         code, result = self.run_gate()
         self.assertEqual(code, 0)
         self.assertEqual(result["decision"], "ready")
+        self.assertEqual(result["exit_code"], 0)
+        self.assertEqual(set(result["checks"]), {"resume_condition", "health", "markers"})
+        self.assertEqual({check["status"] for check in result["checks"].values()}, {"OK"})
 
     def test_busy_active_requests(self) -> None:
         HealthHandler.payload = json.dumps({"active_requests": 3, "queued_requests": 0}).encode()
@@ -122,6 +127,14 @@ class ItemResumeGateTests(unittest.TestCase):
         self.assertEqual(code, 2)
         self.assertEqual(result["decision"], "blocked")
 
+    def test_non_running_gateway_state(self) -> None:
+        (self.marker_dir / "gateway_state.json").write_text(
+            json.dumps({"gateway_state": "starting", "restart_requested": False}), encoding="utf-8"
+        )
+        code, result = self.run_gate()
+        self.assertEqual(code, 2)
+        self.assertEqual(result["decision"], "blocked")
+
     def test_restart_requested(self) -> None:
         (self.marker_dir / "gateway_state.json").write_text(
             json.dumps({"gateway_state": "running", "restart_requested": True}), encoding="utf-8"
@@ -141,11 +154,63 @@ class ItemResumeGateTests(unittest.TestCase):
         self.assertEqual(code, 3)
         self.assertEqual(result["decision"], "unverified")
 
+    def test_http_error(self) -> None:
+        HealthHandler.status = 503
+        code, result = self.run_gate()
+        self.assertEqual(code, 3)
+        self.assertEqual(result["decision"], "unverified")
+
+    def test_missing_health_fields(self) -> None:
+        for payload in ({"queued_requests": 0}, {"active_requests": 0}):
+            with self.subTest(payload=payload):
+                HealthHandler.payload = json.dumps(payload).encode()
+                code, result = self.run_gate()
+                self.assertEqual(code, 3)
+                self.assertEqual(result["decision"], "unverified")
+
+    def test_active_paused_gateway_marker(self) -> None:
+        (self.marker_dir / ".hermes-update-paused-gateways.foo.json").touch()
+        code, result = self.run_gate()
+        self.assertEqual(code, 2)
+        self.assertEqual(result["decision"], "blocked")
+
+    def test_restart_pending_marker(self) -> None:
+        (self.marker_dir / ".restart_pending.json").touch()
+        code, result = self.run_gate()
+        self.assertEqual(code, 2)
+        self.assertEqual(result["decision"], "blocked")
+
     def test_missing_resume_condition(self) -> None:
         self.write_item(include_condition=False)
         code, result = self.run_gate()
         self.assertEqual(code, 3)
         self.assertEqual(result["decision"], "unverified")
+
+    def test_invalid_timeout_seconds(self) -> None:
+        proc = subprocess.run(
+            [
+                sys.executable,
+                "-B",
+                str(SCRIPT),
+                "--item-fixture",
+                str(self.fixture),
+                "--endpoint",
+                self.endpoint,
+                "--max-active",
+                "2",
+                "--max-queued",
+                "0",
+                "--timeout-seconds",
+                "0",
+                "--marker-dir",
+                str(self.marker_dir),
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertIn("positive integer", proc.stderr)
 
     def test_zero_queue_max_is_unknown_not_idle(self) -> None:
         HealthHandler.payload = json.dumps(
