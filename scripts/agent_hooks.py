@@ -70,8 +70,9 @@ def route_text(root: Path = ROOT) -> str:
 
 
 class Installer:
-    def __init__(self, home: Path, mode: str, cli: bool = True):
+    def __init__(self, home: Path, mode: str, cli: bool = True, runtime_updates: bool = False):
         self.home, self.mode, self.cli = home, mode, cli
+        self.runtime_updates = runtime_updates
         self.base = home / MARK
         self.text = route_text()
         self.rows: list[dict] = []
@@ -414,23 +415,31 @@ class Installer:
         An update is one row (before -> after) and one line in UPDATE_LOG, the rollback record. Node is
         held to NODE_MIN because pi needs it. A tool that is not installed has no row.
         """
+        if self.mode == "install" and not self.runtime_updates:
+            print("skipped runtime update (pass --runtime-updates to run)")
         steps = []  # (label, update argv or None, probe argv, cwd)
         if shutil.which("mise"):
             # Run from home, not the checkout: the global mise config is what every hook sees. In a checkout,
             # the project's mise.toml pin answers instead and hides a missing global Node (WSL root had none).
             # The probe asks mise for Node 22, not the first `node` on PATH: a stale PATH entry (M:\Apps\nodejs
             # 22.14) would otherwise hide the mise-managed 22.19+ that the hooks are meant to run.
-            steps += [("node", ["mise", "up", "--yes", "node"], ["mise", "exec", "node@22", "--", "node", "--version"], Path.home()),
-                      ("uv", ["mise", "up", "--yes", "uv"], ["uv", "--version"], Path.home())]
+            steps += [("node", ["mise", "up", "--yes", "node"] if self.runtime_updates else None,
+                       ["mise", "exec", "node@22", "--", "node", "--version"], Path.home()),
+                      ("uv", ["mise", "up", "--yes", "uv"] if self.runtime_updates else None,
+                       ["uv", "--version"], Path.home())]
         if shutil.which("claude"):
-            steps.append(("claude", ["claude", "update"], ["claude", "--version"], None))
+            steps.append(("claude", ["claude", "update"] if self.runtime_updates else None,
+                          ["claude", "--version"], None))
         for name, package in NPM_CLIS.items():
             if shutil.which(name) and run_tool(["npm", "ls", "-g", package, "--depth=0"], timeout=120)[0] == 0:
-                steps.append((name, ["npm", "install", "-g", f"{package}@latest"], [name, "--version"], None))
+                steps.append((name, ["npm", "install", "-g", f"{package}@latest"] if self.runtime_updates else None,
+                              [name, "--version"], None))
         if shutil.which("hermes"):
-            steps.append(("hermes", ["hermes", "update", "--yes"], ["hermes", "--version"], None))
+            steps.append(("hermes", ["hermes", "update", "--yes"] if self.runtime_updates else None,
+                          ["hermes", "--version"], None))
         if shutil.which("opencode"):
-            steps.append(("opencode", ["opencode", "upgrade"], ["opencode", "--version"], None))
+            steps.append(("opencode", ["opencode", "upgrade"] if self.runtime_updates else None,
+                          ["opencode", "--version"], None))
         for label, update, probe, cwd in steps:
             before = version_of(probe) if self.mode == "install" else ""
             code, output = run_tool(update, cwd=cwd) if self.mode == "install" and update else (0, "")
@@ -789,6 +798,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--only", help="verify only this agent")
     parser.add_argument("--json", action="store_true")
     parser.add_argument("--allow-worktree", action="store_true", help="install from a linked worktree (test only)")
+    parser.add_argument("--runtime-updates", action="store_true", help="explicitly allow installed runtime upgrades during install")
     args = parser.parse_args(argv)
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")  # Windows consoles are cp932
     real = args.home is None
@@ -799,7 +809,7 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     home = args.home or Path.home()
     mode = "check" if args.mode == "verify" else args.mode
-    rows = Installer(home, mode, cli=real).run()
+    rows = Installer(home, mode, cli=real, runtime_updates=args.runtime_updates).run()
     if real and args.mode in ("check", "verify"):
         apply_verification(rows, home, args.mode == "verify", args.only)
         if WINDOWS:

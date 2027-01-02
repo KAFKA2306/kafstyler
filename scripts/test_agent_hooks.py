@@ -7,6 +7,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 import agent_hooks
 
@@ -53,6 +54,44 @@ class AgentHooksTest(unittest.TestCase):
 
     def entries(self):
         return json.loads(self.hooks.read_text(encoding="utf-8"))["hooks"]["UserPromptSubmit"]
+
+    def runtime_update_calls(self, runtime_updates):
+        calls = []
+
+        def run_tool(argv, **kwargs):
+            calls.append(argv)
+            return 0, "v1.0.0"
+
+        with patch.object(agent_hooks.shutil, "which", return_value="/fake/tool"), \
+                patch.object(agent_hooks, "run_tool", side_effect=run_tool):
+            agent_hooks.Installer(self.home, "install", cli=True,
+                                  runtime_updates=runtime_updates).runtimes()
+        return calls
+
+    def test_runtime_updates_are_skipped_by_default_and_explicitly_opted_in(self):
+        calls = self.runtime_update_calls(False)
+        self.assertNotIn(["hermes", "update", "--yes"], calls)
+        for update in (["mise", "up", "--yes", "node"], ["mise", "up", "--yes", "uv"],
+                       ["claude", "update"], ["npm", "install", "-g", "@openai/codex@latest"],
+                       ["npm", "install", "-g", "@earendil-works/pi-coding-agent@latest"],
+                       ["opencode", "upgrade"]):
+            self.assertNotIn(update, calls)
+
+        calls = self.runtime_update_calls(True)
+        self.assertIn(["hermes", "update", "--yes"], calls)
+        self.assertIn(["mise", "up", "--yes", "node"], calls)
+        self.assertIn(["mise", "up", "--yes", "uv"], calls)
+        self.assertIn(["claude", "update"], calls)
+        self.assertIn(["npm", "install", "-g", "@openai/codex@latest"], calls)
+        self.assertIn(["npm", "install", "-g", "@earendil-works/pi-coding-agent@latest"], calls)
+        self.assertIn(["opencode", "upgrade"], calls)
+
+    def test_runtime_updates_flag_is_passed_to_installer(self):
+        with patch.object(agent_hooks, "Installer") as installer:
+            installer.return_value.run.return_value = []
+            self.assertEqual(agent_hooks.main(["install", "--home", str(self.home), "--no-wsl",
+                                               "--runtime-updates"]), 0)
+        self.assertTrue(installer.call_args.kwargs["runtime_updates"])
 
     def test_missing_mechanism_never_passes(self):
         rows = self.run_mode("check")
