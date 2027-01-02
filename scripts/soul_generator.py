@@ -13,6 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_BOTS = Path.home() / ".orca" / "bots"
 START = "<!-- BEGIN KAFSTYLER CANONICAL POLICY: {section_id} -->"
 END = "<!-- END KAFSTYLER CANONICAL POLICY: {section_id} -->"
+NEGATIVE_RE = re.compile(r"許さない|作らない|聞き直さない|しない|せず|ません|避ける|禁止")
 
 
 def digest(data: bytes) -> str:
@@ -55,6 +56,16 @@ def render(original: str, policy: dict) -> tuple[str, list[tuple[str, str, int, 
     return text, edits
 
 
+def detect_unrewritten_negatives(text: str) -> list[dict]:
+    """Report residual prohibition markers from the source text, by 1-based line."""
+    residuals = []
+    for line_number, line in enumerate(text.splitlines(), start=1):
+        matches = list(dict.fromkeys(match.group(0) for match in NEGATIVE_RE.finditer(line)))
+        if matches:
+            residuals.append({"line": line_number, "matched_phrases": matches})
+    return residuals
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--bot", required=True, help="bot directory name or 'all'")
@@ -63,6 +74,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--policy", type=Path, default=ROOT / "config" / "soul_policy.json")
     parser.add_argument("--apply", action="store_true", help="allow writing output directly under ~/.orca/bots")
     parser.add_argument("--dry-run", action="store_true", help="print diff and audit only; writes no candidate")
+    parser.add_argument("--strict-negatives", action="store_true", help="return exit 2 when residual negative forms remain")
     args = parser.parse_args(argv)
     bots_root = DEFAULT_BOTS.resolve()
     output = args.output_dir.expanduser().resolve()
@@ -87,6 +99,7 @@ def main(argv: list[str] | None = None) -> int:
         raw = source.read_bytes()
         original = raw.decode("utf-8")
         rendered, edits = render(original, policy)
+        unrewritten = detect_unrewritten_negatives(rendered.split(START.format(section_id=policy["section_id"]))[0])
         out = output / bot / "SOUL.md"
         before = digest(raw)
         after = digest(rendered.encode("utf-8"))
@@ -96,12 +109,22 @@ def main(argv: list[str] | None = None) -> int:
         print("REWRITE_AUDIT from | to | count | boundary")
         for edit in edits:
             print(" | ".join(map(str, edit)))
+        print("AUDIT_JSON " + json.dumps({
+            "bot": bot,
+            "input_sha256": before,
+            "output_sha256": after,
+            "rewrite_count": sum(x[2] for x in edits),
+            "rewrites": [{"from": x[0], "to": x[1], "count": x[2], "boundary": x[3]} for x in edits],
+            "unrewritten_negatives": unrewritten,
+        }, ensure_ascii=True, sort_keys=True))
         print("UNIFIED_DIFF\n" + (diff or "(no changes)\n"))
-        reports.append((out, rendered))
+        reports.append((out, rendered, unrewritten))
     if not args.dry_run:
-        for out, rendered in reports:
+        for out, rendered, _ in reports:
             out.parent.mkdir(parents=True, exist_ok=True)
             out.write_text(rendered, encoding="utf-8", newline="\n")
+    if args.strict_negatives and any(unrewritten for _, _, unrewritten in reports):
+        return 2
     return 0
 
 
