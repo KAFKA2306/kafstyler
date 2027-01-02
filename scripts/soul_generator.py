@@ -66,7 +66,7 @@ def detect_unrewritten_negatives(text: str) -> list[dict]:
     return residuals
 
 
-def main(argv: list[str] | None = None) -> int:
+def main(argv: list[str] | None = None, *, bots_root: Path | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--bot", required=True, help="bot directory name or 'all'")
     parser.add_argument("--input-soul", type=Path, help="single-bot source SOUL.md; defaults to ~/.orca/bots/<bot>/SOUL.md")
@@ -76,7 +76,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--dry-run", action="store_true", help="print diff and audit only; writes no candidate")
     parser.add_argument("--strict-negatives", action="store_true", help="return exit 2 when residual negative forms remain")
     args = parser.parse_args(argv)
-    bots_root = DEFAULT_BOTS.resolve()
+    bots_root = (bots_root or DEFAULT_BOTS).resolve()
     output = args.output_dir.expanduser().resolve()
     if (output == bots_root or bots_root in output.parents) and (not args.apply or args.dry_run):
         parser.error("writing under ~/.orca/bots requires --apply and cannot use --dry-run")

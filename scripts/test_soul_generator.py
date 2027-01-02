@@ -5,8 +5,6 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
-
 import soul_generator
 
 
@@ -25,15 +23,13 @@ class SoulGeneratorTests(unittest.TestCase):
         self.temp.cleanup()
 
     def invoke(self, *args):
-        with patch.object(soul_generator, "DEFAULT_BOTS", self.bots):
-            with contextlib.redirect_stdout(io.StringIO()):
-                return soul_generator.main(list(args))
+        with contextlib.redirect_stdout(io.StringIO()):
+            return soul_generator.main(list(args), bots_root=self.bots)
 
     def invoke_with_output(self, *args):
         output = io.StringIO()
-        with patch.object(soul_generator, "DEFAULT_BOTS", self.bots):
-            with contextlib.redirect_stdout(output):
-                code = soul_generator.main(list(args))
+        with contextlib.redirect_stdout(output):
+            code = soul_generator.main(list(args), bots_root=self.bots)
         return code, output.getvalue()
 
     def test_single_bot_isolation(self):
@@ -49,6 +45,86 @@ class SoulGeneratorTests(unittest.TestCase):
         self.assertEqual(hashlib.sha256(first.encode()).hexdigest(), hashlib.sha256(second.encode()).hexdigest())
         self.assertEqual(first.count("[writing_structure]"), 1)
         self.assertEqual(sum(1 for item in self.policy["policy"] if f"[{item['id']}]" in first), 5)
+
+    def test_added_rewrites_preserve_documented_boundaries_and_counts(self):
+        rules = [item for item in self.policy["rewrites"] if item.get("id", "").startswith("remaining_")]
+        self.assertEqual(len(rules), 25)
+        self.assertEqual(sum(item["expected_count"] for item in rules), 26)
+        self.assertEqual(len({item["from"] for item in rules}), len(rules))
+        for rule in rules:
+            with self.subTest(rule=rule["id"]):
+                self.assertTrue(rule["boundary"].strip())
+                self.assertGreater(rule["expected_count"], 0)
+                source = "\n".join([rule["from"]] * rule["expected_count"])
+                rendered, edits = soul_generator.render(source, self.policy)
+                self.assertEqual(sum(edit[2] for edit in edits), rule["expected_count"])
+                self.assertEqual(
+                    rendered.split(soul_generator.START.format(section_id=self.policy["section_id"]))[0].strip(),
+                    "\n".join([rule["to"]] * rule["expected_count"]),
+                )
+                self.assertEqual(
+                    soul_generator.detect_unrewritten_negatives(
+                        rendered.split(soul_generator.START.format(section_id=self.policy["section_id"]))[0]
+                    ),
+                    [],
+                )
+
+    def test_canonicalized_kafstyler_manager_is_idempotent(self):
+        source = "\n".join(rule["to"] for rule in self.policy["rewrites"][:13]) + "\n"
+        rendered, edits = soul_generator.render(source, self.policy)
+        self.assertEqual(sum(edit[2] for edit in edits), 0)
+        self.assertEqual(
+            soul_generator.detect_unrewritten_negatives(
+                rendered.split(soul_generator.START.format(section_id=self.policy["section_id"]))[0]
+            ),
+            [],
+        )
+
+    def test_reviewed_rules_keep_explicit_limits_and_sources(self):
+        required = {
+            "remaining_01": ("本人の依頼があり具体的な作業価値", "発見は共有だけで完了"),
+            "remaining_04": ("割り込み通知は判断を変える結果、期限、安全上の阻害、承認境界に限る", "低価値な途中経過は割り込み通知の対象外"),
+            "remaining_05": ("未測定の推論、実物未確認の成果、創作の気分だけの変化は通知・提案の材料から除外", "測定可能な根拠で検証済みの改善だけ"),
+            "remaining_08": ("隠れた人物像・心理プロフィールは判断材料から排除", "本人が明示した事実と利用者便益に基づくものだけ", "説得目的の通知タイミングは対象外"),
+            "remaining_09": ("割り込み通知の対象外", "各bot自身のSOULに置く"),
+            "remaining_10": ("見えている確認済みの記録と関係する差分", "履歴全体の再説明要求は対象外", "本人が明示した情報だけ"),
+            "remaining_11": ("新しい確認済み根拠が判断や再開に役立つ場合だけ", "古い/弱い場合", "完了済みの場合"),
+            "remaining_12": ("明示承認後に行う", "隠れた心理プロフィールを判断材料から排除", "説得目的の通知タイミングは対象外"),
+            "remaining_13": ("99.9%揃った", "調べれば分かる事実や瑣末な確認は先に片付け", "核心の判断・好みに絞って聞く"),
+            "remaining_14": ("定例の進捗や差分なしは通知対象外", "新しい成果・判断・期限や安全に関わる詰まりだけ"),
+            "remaining_15": ("直近のownerメッセージや`MEMORY.md`", "見えている確認済み情報だけ", "見えていない会話や作業は主張の対象外"),
+            "remaining_16": ("隠れた人物像・心理プロフィール", "説得や反応時期を狙う通知誘導", "利用者便益に基づくものだけ"),
+            "remaining_17": ("required checksとreview完了後", "`~/.claude/CLAUDE.md`"),
+            "remaining_18": ("割り込み通知は判断を変える材料、期限、安全上の阻害、承認境界に限る", "低価値な進捗は割り込み通知の対象外"),
+            "remaining_19": ("出典と日付", "出典・日付付きの本人明示情報に限り", "その場の状況に応じた暫定事項だけ", "信号数に関わらず固定的な好みや心理像の構築を排除", "説得目的のタイミングを排除"),
+            "remaining_22": ("本人が依頼した具体的タスクだけをItem化", "新しい根拠や役立つ行動がある場合だけ"),
+        }
+        boundary_required = {
+            "remaining_01": ("本人の依頼", "具体的作業価値"),
+            "remaining_04": ("割り込み通知", "低価値な途中経過"),
+            "remaining_05": ("未測定の推論", "実物未確認", "測定可能な根拠"),
+            "remaining_08": ("隠れた人物像/心理プロフィール", "説得目的の通知時点"),
+            "remaining_09": ("割り込み通知", "低価値経過は対象外"),
+            "remaining_10": ("見えている確認済み記録", "全履歴の再説明要求"),
+            "remaining_11": ("古い/弱い根拠", "完了済み"),
+            "remaining_12": ("隠れた心理プロフィール/説得目的の通知時点", "明示事実と利用者便益"),
+            "remaining_13": ("99.9%", "核心の判断/好みに限定"),
+            "remaining_14": ("定例進捗/差分なし", "新しい成果・判断・期限・安全上の詰まりだけ"),
+            "remaining_15": ("見えている確認済み情報だけ", "未表示の会話/作業"),
+            "remaining_16": ("隠れた人物像/心理プロフィール", "説得/反応時期を狙う誘導"),
+            "remaining_17": ("`~/.claude/CLAUDE.md`", "PR+required checks+review後merge"),
+            "remaining_18": ("通知割り込み", "低価値進捗は対象外"),
+            "remaining_19": ("出典/日付付き本人明示情報だけ", "その場の状況に応じた暫定事項だけ", "信号数に関わらず固定的好み/心理像の構築を排除", "隠れた心理プロフィール/説得目的のタイミング"),
+            "remaining_22": ("本人依頼の具体的タスクだけ", "新根拠/役立つ行動がある場合だけ"),
+        }
+        rules = {item["id"]: item for item in self.policy["rewrites"] if item.get("id", "").startswith("remaining_")}
+        self.assertEqual(set(required) - set(rules), set())
+        for rule_id, phrases in required.items():
+            with self.subTest(rule=rule_id):
+                for phrase in phrases:
+                    self.assertIn(phrase, rules[rule_id]["to"])
+                for phrase in boundary_required[rule_id]:
+                    self.assertIn(phrase, rules[rule_id]["boundary"])
 
     def test_full_generator_runs_are_idempotent(self):
         first_root = self.root / "first"
