@@ -443,7 +443,7 @@ class Installer:
             steps.append(("opencode", ["opencode", "upgrade"] if self.runtime_updates else None,
                           ["opencode", "--version"], None))
         for label, update, probe, cwd in steps:
-            before = tool_runner(probe, cwd=Path.home(), timeout=60)[1].splitlines()[0].strip() if self.mode == "install" else ""
+            before = version_of(probe, tool_runner=tool_runner) if self.mode == "install" else ""
             code, output = tool_runner(update, cwd=cwd) if self.mode == "install" and update else (0, "")
             probe_code, probe_text = tool_runner(probe, cwd=Path.home(), timeout=60)
             after = probe_text.splitlines()[0].strip() if probe_code == 0 and probe_text else f"exit={probe_code}"
@@ -481,8 +481,9 @@ def run_tool(argv: list[str], cwd: Path | None = None, timeout: int = RUNTIME_LI
     return done.returncode, (done.stdout + done.stderr).strip()
 
 
-def version_of(argv: list[str]) -> str:
-    code, text = run_tool(argv, cwd=Path.home(), timeout=60)
+def version_of(argv: list[str], *, tool_runner=None) -> str:
+    tool_runner = tool_runner or run_tool
+    code, text = tool_runner(argv, cwd=Path.home(), timeout=60)
     return text.splitlines()[0].strip() if code == 0 and text else f"exit={code}"
 
 
@@ -804,7 +805,7 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def main(argv: list[str] | None = None) -> int:
+def main(argv: list[str] | None = None, *, installer_factory=None) -> int:
     args = build_parser().parse_args(argv)
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")  # Windows consoles are cp932
     real = args.home is None
@@ -815,7 +816,8 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     home = args.home or Path.home()
     mode = "check" if args.mode == "verify" else args.mode
-    rows = Installer(home, mode, cli=real, runtime_updates=args.runtime_updates).run()
+    installer_factory = installer_factory or Installer
+    rows = installer_factory(home, mode, cli=real, runtime_updates=args.runtime_updates).run()
     if real and args.mode in ("check", "verify"):
         apply_verification(rows, home, args.mode == "verify", args.only)
         if WINDOWS:

@@ -84,10 +84,27 @@ class AgentHooksTest(unittest.TestCase):
         self.assertIn(["npm", "install", "-g", "@earendil-works/pi-coding-agent@latest"], calls)
         self.assertIn(["opencode", "upgrade"], calls)
 
-    def test_runtime_updates_flag_is_available_to_cli(self):
-        args = agent_hooks.build_parser().parse_args(
-            ["install", "--home", str(self.home), "--no-wsl", "--runtime-updates"])
-        self.assertTrue(args.runtime_updates)
+    def test_main_passes_runtime_updates_flag_to_installer(self):
+        received = []
+
+        class InstallerResult:
+            def run(self):
+                return []
+
+        def installer_factory(home, mode, *, cli, runtime_updates):
+            received.append((home, mode, cli, runtime_updates))
+            return InstallerResult()
+
+        self.assertEqual(agent_hooks.main(
+            ["install", "--home", str(self.home), "--no-wsl", "--runtime-updates"],
+            installer_factory=installer_factory), 0)
+        self.assertEqual(received, [(self.home, "install", False, True)])
+
+    def test_version_of_preserves_empty_and_nonzero_results(self):
+        self.assertEqual(agent_hooks.version_of(["tool", "--version"],
+                                                  tool_runner=lambda *args, **kwargs: (0, "")), "exit=0")
+        self.assertEqual(agent_hooks.version_of(["tool", "--version"],
+                                                  tool_runner=lambda *args, **kwargs: (7, "error text")), "exit=7")
 
     def test_missing_mechanism_never_passes(self):
         rows = self.run_mode("check")
