@@ -24,7 +24,7 @@ tags:
 | 体験価値と学習 | 17 | 体験からの逆算、操作・反応・演出、動機・好奇心、学習と実利用検証 | [references/bibles/experience-and-learning.md](references/bibles/experience-and-learning.md) |
 | 使命・評価・執筆 | 22 | 問題の再定義、減算による解決、根拠と判断、技術文書・日本語執筆 | [references/bibles/mission-eval-writing.md](references/bibles/mission-eval-writing.md) |
 | 知識とデータ | 14 | 知識構造（OKF/SKOS/PROV-O/DCAT）、データ設計・粒度・保守 | [references/bibles/knowledge-and-data.md](references/bibles/knowledge-and-data.md) |
-| エージェント設計 | 37 | 実行と停止、資源制約・動的配分、ハーネス・状態継承、改善判断、監督・障害 | [references/bibles/agent-design.md](references/bibles/agent-design.md) |
+| エージェント設計 | 38 | 実行と停止、資源制約・動的配分、ハーネス・状態継承、決定的な決定表（[OMG DMN 1.6](https://www.omg.org/spec/DMN/1.6/)）、改善判断、監督・障害 | [references/bibles/agent-design.md](references/bibles/agent-design.md) |
 | 開発の原理 | 20 | ビルド・テスト・分割、性能と資源管理、ドメイン・型・境界、宣言的3D | [references/bibles/dev-principles.md](references/bibles/dev-principles.md) |
 | 設計とUI | 13 | 問題探索・情報設計、色彩・OKLCH・WCAG 2.2・ARIA・デザイントークン | [references/bibles/design-and-ui.md](references/bibles/design-and-ui.md) |
 | 金融と市場 | 9 | ポートフォリオ設計、期待収益、分散、信用脆弱性、計算資源スケーリング | [references/bibles/finance-and-markets.md](references/bibles/finance-and-markets.md) |
