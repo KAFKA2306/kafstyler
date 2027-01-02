@@ -126,6 +126,8 @@ def _read_transcript(read_orca: Any, dispatch_id: str) -> tuple[Any, str | None]
         if cursor:
             command.extend(["--cursor", cursor])
         page = read_orca(command)
+        if not isinstance(page, dict) or page.get("ok") is not True:
+            raise RuntimeError("worker-read returned an unsuccessful Orca response")
         reason = _clip_reason(page)
         if reason:
             return {"result": {"transcript": {"messages": messages}}}, reason
