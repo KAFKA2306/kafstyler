@@ -1,0 +1,187 @@
+version: 2
+
+seeds:
+  - name: item631_sui_agnes_settings
+    columns:
+      - name: setting_key
+        data_type: varchar
+        tests: [not_null, unique]
+      - name: configured_value
+        data_type: varchar
+      - name: effective_value
+        data_type: varchar
+      - name: proxy_value
+        data_type: varchar
+      - name: source_status
+        data_type: varchar
+        tests: [not_null]
+      - name: model_identity_status
+        data_type: varchar
+        tests: [not_null]
+  - name: item631_sui_agnes_observations
+    columns:
+      - name: record_id
+        data_type: varchar
+        tests: [not_null, unique]
+      - name: record_type
+        data_type: varchar
+        tests: [not_null]
+      - name: source_status
+        data_type: varchar
+        tests: [not_null]
+      - name: timestamp_type
+        data_type: varchar
+        tests: [not_null]
+
+models:
+  - name: stg_item631__sui_agnes_settings
+    columns:
+      - name: setting_key
+        data_type: varchar
+        tests: [not_null, unique]
+      - name: configured_status
+        data_type: varchar
+        tests: [not_null]
+      - name: effective_status
+        data_type: varchar
+        tests: [not_null]
+      - name: configured_value
+        data_type: varchar
+      - name: effective_value
+        data_type: varchar
+      - name: proxy_value
+        data_type: varchar
+  - name: stg_item631__sui_agnes_observations
+    columns:
+      - name: record_id
+        data_type: varchar
+        tests: [not_null, unique]
+      - name: record_type
+        data_type: varchar
+        tests: [not_null]
+      - name: task_id
+        data_type: integer
+      - name: observation_at
+        data_type: timestamp with time zone
+      - name: client_latency_s
+        data_type: double
+      - name: prompt_eval_tok_s
+        data_type: double
+      - name: eval_tok_s
+        data_type: double
+      - name: gpu_used_mib
+        data_type: double
+      - name: gpu_free_mib
+        data_type: double
+      - name: source_status
+        data_type: varchar
+        tests: [not_null]
+      - name: freshness_status
+        data_type: varchar
+        tests: [not_null]
+  - name: stg_item631__pc_opt_telemetry
+    columns:
+      - name: observation_timestamp
+        data_type: varchar
+        tests: [not_null]
+      - name: observation_at
+        data_type: timestamp with time zone
+      - name: host_identity
+        data_type: varchar
+        tests: [not_null]
+      - name: host_ram_used_mb
+        data_type: double
+      - name: host_ram_available_mb
+        data_type: double
+      - name: gpu_memory_used_mb
+        data_type: double
+      - name: gpu_memory_total_mb
+        data_type: double
+      - name: gpu_utilization_percent
+        data_type: double
+      - name: source_kind
+        data_type: varchar
+        tests: [not_null]
+      - name: freshness_threshold_hours
+        data_type: integer
+      - name: freshness_status
+        data_type: varchar
+        tests: [not_null]
+  - name: stg_item631__llm_summary_freshness
+    columns:
+      - name: source_kind
+        data_type: varchar
+        tests: [not_null, unique]
+      - name: summary_generated_at
+        data_type: varchar
+      - name: summary_generated_at_utc
+        data_type: timestamp with time zone
+      - name: summary_timestamp_status
+        data_type: varchar
+      - name: latest_source_observed_at
+        data_type: timestamp with time zone
+      - name: latest_source_observed_at_raw
+        data_type: varchar
+      - name: source_row_count
+        data_type: bigint
+      - name: source_observation_after_summary_seconds
+        data_type: bigint
+      - name: freshness_status
+        data_type: varchar
+        tests: [not_null]
+  - name: mart_item631__sui_agnes_settings
+    columns:
+      - name: setting_key
+        data_type: varchar
+        tests: [not_null, unique]
+      - name: configured_effective_comparison_status
+        data_type: varchar
+        tests: [not_null]
+      - name: configured_effective_match
+        data_type: boolean
+  - name: mart_item631__sui_agnes_cases
+    columns:
+      - name: record_id
+        data_type: varchar
+        tests: [not_null, unique]
+      - name: case_label
+        data_type: varchar
+        tests: [not_null]
+      - name: task_id
+        data_type: integer
+        tests: [not_null, unique]
+      - name: client_latency_s
+        data_type: double
+      - name: prompt_eval_tok_s
+        data_type: double
+      - name: eval_tok_s
+        data_type: double
+      - name: draft_acceptance_percent
+        data_type: double
+      - name: draft_denominator_status
+        data_type: varchar
+        tests: [not_null]
+  - name: mart_item631__sui_agnes_resources
+    columns:
+      - name: record_id
+        data_type: varchar
+        tests: [not_null, unique]
+      - name: record_type
+        data_type: varchar
+        tests:
+          - accepted_values:
+              arguments:
+                values: ['gpu_snapshot', 'host_ram_snapshot']
+      - name: gpu_used_mib
+        data_type: double
+      - name: gpu_free_mib
+        data_type: double
+      - name: gpu_total_reported_mib
+        data_type: double
+      - name: gpu_used_plus_free_mib
+        data_type: double
+      - name: gpu_reported_total_minus_used_free_mib
+        data_type: double
+      - name: source_status
+        data_type: varchar
+        tests: [not_null]

@@ -1,0 +1,23 @@
+select
+    setting_key,
+    unit,
+    configured_value,
+    configured_source,
+    configured_status,
+    effective_value,
+    effective_source,
+    effective_status,
+    proxy_value,
+    proxy_source,
+    proxy_status,
+    host_identity,
+    model_alias,
+    model_canonical_id,
+    model_sha256,
+    run_id,
+    source_message_ids,
+    source_artifact,
+    source_status,
+    model_identity_status,
+    note
+from {{ ref('item631_sui_agnes_settings') }}
