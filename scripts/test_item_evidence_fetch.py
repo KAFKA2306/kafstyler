@@ -8,7 +8,6 @@ import unittest
 from contextlib import redirect_stdout
 from io import StringIO
 from pathlib import Path
-from unittest.mock import Mock
 
 SCRIPT = Path(__file__).resolve().parent / "item_evidence_fetch.py"
 sys.path.insert(0, str(SCRIPT.parent))
@@ -18,6 +17,15 @@ import item_evidence_fetch as fetcher  # noqa: E402
 def _write_json(path: Path, data: object) -> Path:
     path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
     return path
+
+
+def _reader_sequence(*responses):
+    remaining = iter(responses)
+
+    def read(_command):
+        return next(remaining)
+
+    return read
 
 
 class ItemEvidenceFetchTests(unittest.TestCase):
@@ -68,10 +76,10 @@ class ItemEvidenceFetchTests(unittest.TestCase):
         self.assertEqual(dispatch["report_body"], "full untruncated dispatch evidence")
 
     def test_truncated_worker_read_never_counts_as_complete(self) -> None:
-        reads = Mock(side_effect=[
+        reads = _reader_sequence(
             {"ok": True, "result": {"dispatchId": "ctx_a", "state": "succeeded"}},
             {"ok": True, "result": {"transcript": {"messages": [{"role": "assistant", "blocks": [{"type": "text", "text": "report… (truncated)"}]}]}}},
-        ])
+        )
         item = {"number": 4, "links": [{"kind": "dispatch", "ref": "ctx_a", "report": {"subject": "item summary", "body": "item fallback"}}]}
         result = fetcher.fetch({"ok": True, "result": {"item": item}}, orca_reader=reads)
         self.assertEqual(result["dispatches"][0]["status"], "truncated")
@@ -79,28 +87,35 @@ class ItemEvidenceFetchTests(unittest.TestCase):
         self.assertEqual(result["missing_evidence"][0]["status"], "truncated")
 
     def test_clipped_json_flag_never_counts_as_complete(self) -> None:
-        reads = Mock(side_effect=[
+        reads = _reader_sequence(
             {"ok": True, "result": {"dispatchId": "ctx_a", "state": "succeeded"}},
             {"ok": True, "clipped": True, "result": {"transcript": {"messages": []}}},
-        ])
+        )
         item = {"number": 6, "links": ["dispatch:ctx_a"]}
         result = fetcher.fetch({"ok": True, "result": {"item": item}}, orca_reader=reads)
         self.assertEqual(result["dispatches"][0]["status"], "truncated")
         self.assertFalse(result["complete"])
 
     def test_item_link_fallback_does_not_pass_when_worker_show_fails(self) -> None:
-        reads = Mock(side_effect=RuntimeError("worker-show unavailable"))
+        def reads(_command):
+            raise RuntimeError("worker-show unavailable")
+
         item = {"number": 5, "links": [{"kind": "dispatch", "ref": "ctx_a", "report": {"subject": "item summary", "body": "fallback text"}}]}
         result = fetcher.fetch({"ok": True, "result": {"item": item}}, orca_reader=reads)
         self.assertEqual(result["dispatches"][0]["status"], "unreadable")
         self.assertFalse(result["complete"])
 
     def test_live_item_show_args_do_not_forward_unsupported_bot_flag(self) -> None:
-        reads = Mock(return_value={"ok": True, "result": {"item": {"number": 33, "links": []}}})
+        calls = []
+
+        def reads(command):
+            calls.append(command)
+            return {"ok": True, "result": {"item": {"number": 33, "links": []}}}
+
         output = StringIO()
-        with unittest.mock.patch.object(fetcher, "_orca_json", reads), redirect_stdout(output):
-            self.assertEqual(fetcher.main(["--item", "33"]), 2)
-        reads.assert_called_once_with(["bot", "item", "show", "33", "--json"])
+        with redirect_stdout(output):
+            self.assertEqual(fetcher.main(["--item", "33"], orca_reader=reads), 2)
+        self.assertEqual(calls, [["bot", "item", "show", "33", "--json"]])
 
     def test_bot_flag_fails_loud_with_unsupported_message(self) -> None:
         with self.assertRaisesRegex(SystemExit, "--bot is unsupported"):

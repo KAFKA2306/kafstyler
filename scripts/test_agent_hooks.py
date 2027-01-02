@@ -7,7 +7,6 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from unittest.mock import patch
 
 import agent_hooks
 
@@ -62,10 +61,9 @@ class AgentHooksTest(unittest.TestCase):
             calls.append(argv)
             return 0, "v1.0.0"
 
-        with patch.object(agent_hooks.shutil, "which", return_value="/fake/tool"), \
-                patch.object(agent_hooks, "run_tool", side_effect=run_tool):
-            agent_hooks.Installer(self.home, "install", cli=True,
-                                  runtime_updates=runtime_updates).runtimes()
+        agent_hooks.Installer(self.home, "install", cli=True,
+                              runtime_updates=runtime_updates).runtimes(
+                                  which=lambda name: f"/fake/{name}", tool_runner=run_tool)
         return calls
 
     def test_runtime_updates_are_skipped_by_default_and_explicitly_opted_in(self):
@@ -86,12 +84,27 @@ class AgentHooksTest(unittest.TestCase):
         self.assertIn(["npm", "install", "-g", "@earendil-works/pi-coding-agent@latest"], calls)
         self.assertIn(["opencode", "upgrade"], calls)
 
-    def test_runtime_updates_flag_is_passed_to_installer(self):
-        with patch.object(agent_hooks, "Installer") as installer:
-            installer.return_value.run.return_value = []
-            self.assertEqual(agent_hooks.main(["install", "--home", str(self.home), "--no-wsl",
-                                               "--runtime-updates"]), 0)
-        self.assertTrue(installer.call_args.kwargs["runtime_updates"])
+    def test_main_passes_runtime_updates_flag_to_installer(self):
+        received = []
+
+        class InstallerResult:
+            def run(self):
+                return []
+
+        def installer_factory(home, mode, *, cli, runtime_updates):
+            received.append((home, mode, cli, runtime_updates))
+            return InstallerResult()
+
+        self.assertEqual(agent_hooks.main(
+            ["install", "--home", str(self.home), "--no-wsl", "--runtime-updates"],
+            installer_factory=installer_factory), 0)
+        self.assertEqual(received, [(self.home, "install", False, True)])
+
+    def test_version_of_preserves_empty_and_nonzero_results(self):
+        self.assertEqual(agent_hooks.version_of(["tool", "--version"],
+                                                  tool_runner=lambda *args, **kwargs: (0, "")), "exit=0")
+        self.assertEqual(agent_hooks.version_of(["tool", "--version"],
+                                                  tool_runner=lambda *args, **kwargs: (7, "error text")), "exit=7")
 
     def test_missing_mechanism_never_passes(self):
         rows = self.run_mode("check")

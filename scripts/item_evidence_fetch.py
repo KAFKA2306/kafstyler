@@ -273,7 +273,7 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def main(argv: list[str] | None = None) -> int:
+def main(argv: list[str] | None = None, *, orca_reader=None) -> int:
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
     args = build_parser().parse_args(argv)
@@ -286,8 +286,9 @@ def main(argv: list[str] | None = None) -> int:
             raw_item = _json_file(args.item_fixture)
         else:
             command = ["bot", "item", "show", str(args.item), "--json"]
-            raw_item = _orca_json(command)
-        result = fetch(raw_item, dispatch_fixture=args.dispatch_fixture, include_transcript_tail=args.include_transcript_tail)
+            raw_item = (orca_reader or _orca_json)(command)
+        result = fetch(raw_item, dispatch_fixture=args.dispatch_fixture,
+                       include_transcript_tail=args.include_transcript_tail, orca_reader=orca_reader)
     except (OSError, ValueError, KeyError, json.JSONDecodeError, RuntimeError) as exc:
         result = {"item_id": args.item, "title": None, "status": None, "evidence_refs": [], "dispatches": [], "prs": [], "automations": [], "files": [], "urls": [], "missing_evidence": [{"ref": "item", "status": "unreadable", "reason": str(exc)}], "complete": False}
     print(json.dumps(result, ensure_ascii=False, indent=2))
