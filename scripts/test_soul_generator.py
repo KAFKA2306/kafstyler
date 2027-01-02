@@ -5,8 +5,6 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
-
 import soul_generator
 
 
@@ -25,15 +23,13 @@ class SoulGeneratorTests(unittest.TestCase):
         self.temp.cleanup()
 
     def invoke(self, *args):
-        with patch.object(soul_generator, "DEFAULT_BOTS", self.bots):
-            with contextlib.redirect_stdout(io.StringIO()):
-                return soul_generator.main(list(args))
+        with contextlib.redirect_stdout(io.StringIO()):
+            return soul_generator.main(list(args), bots_root=self.bots)
 
     def invoke_with_output(self, *args):
         output = io.StringIO()
-        with patch.object(soul_generator, "DEFAULT_BOTS", self.bots):
-            with contextlib.redirect_stdout(output):
-                code = soul_generator.main(list(args))
+        with contextlib.redirect_stdout(output):
+            code = soul_generator.main(list(args), bots_root=self.bots)
         return code, output.getvalue()
 
     def test_single_bot_isolation(self):
@@ -49,6 +45,40 @@ class SoulGeneratorTests(unittest.TestCase):
         self.assertEqual(hashlib.sha256(first.encode()).hexdigest(), hashlib.sha256(second.encode()).hexdigest())
         self.assertEqual(first.count("[writing_structure]"), 1)
         self.assertEqual(sum(1 for item in self.policy["policy"] if f"[{item['id']}]" in first), 5)
+
+    def test_added_rewrites_preserve_documented_boundaries_and_counts(self):
+        rules = [item for item in self.policy["rewrites"] if item.get("id", "").startswith("remaining_")]
+        self.assertEqual(len(rules), 25)
+        self.assertEqual(sum(item["expected_count"] for item in rules), 26)
+        self.assertEqual(len({item["from"] for item in rules}), len(rules))
+        for rule in rules:
+            with self.subTest(rule=rule["id"]):
+                self.assertTrue(rule["boundary"].strip())
+                self.assertGreater(rule["expected_count"], 0)
+                source = "\n".join([rule["from"]] * rule["expected_count"])
+                rendered, edits = soul_generator.render(source, self.policy)
+                self.assertEqual(sum(edit[2] for edit in edits), rule["expected_count"])
+                self.assertEqual(
+                    rendered.split(soul_generator.START.format(section_id=self.policy["section_id"]))[0].strip(),
+                    "\n".join([rule["to"]] * rule["expected_count"]),
+                )
+                self.assertEqual(
+                    soul_generator.detect_unrewritten_negatives(
+                        rendered.split(soul_generator.START.format(section_id=self.policy["section_id"]))[0]
+                    ),
+                    [],
+                )
+
+    def test_canonicalized_kafstyler_manager_is_idempotent(self):
+        source = "\n".join(rule["to"] for rule in self.policy["rewrites"][:13]) + "\n"
+        rendered, edits = soul_generator.render(source, self.policy)
+        self.assertEqual(sum(edit[2] for edit in edits), 0)
+        self.assertEqual(
+            soul_generator.detect_unrewritten_negatives(
+                rendered.split(soul_generator.START.format(section_id=self.policy["section_id"]))[0]
+            ),
+            [],
+        )
 
     def test_full_generator_runs_are_idempotent(self):
         first_root = self.root / "first"
