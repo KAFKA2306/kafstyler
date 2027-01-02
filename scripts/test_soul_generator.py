@@ -96,7 +96,7 @@ class SoulGeneratorTests(unittest.TestCase):
             "remaining_16": ("隠れた人物像・心理プロフィール", "説得や反応時期を狙う通知誘導", "利用者便益に基づくものだけ"),
             "remaining_17": ("required checksとreview完了後", "`~/.claude/CLAUDE.md`"),
             "remaining_18": ("割り込み通知は判断を変える材料、期限、安全上の阻害、承認境界に限る", "低価値な進捗は割り込み通知の対象外"),
-            "remaining_19": ("出典と日付", "隠れた心理プロフィールは判断材料から排除", "説得目的のタイミングを排除"),
+            "remaining_19": ("出典と日付", "出典・日付付きの本人明示情報に限り", "その場の状況に応じた暫定事項だけ", "信号数に関わらず固定的な好みや心理像の構築を排除", "説得目的のタイミングを排除"),
             "remaining_22": ("本人が依頼した具体的タスクだけをItem化", "新しい根拠や役立つ行動がある場合だけ"),
         }
         boundary_required = {
@@ -114,7 +114,7 @@ class SoulGeneratorTests(unittest.TestCase):
             "remaining_16": ("隠れた人物像/心理プロフィール", "説得/反応時期を狙う誘導"),
             "remaining_17": ("`~/.claude/CLAUDE.md`", "PR+required checks+review後merge"),
             "remaining_18": ("通知割り込み", "低価値進捗は対象外"),
-            "remaining_19": ("出典/日付付き", "隠れた心理プロフィール/説得タイミングを排除"),
+            "remaining_19": ("出典/日付付き本人明示情報だけ", "その場の状況に応じた暫定事項だけ", "信号数に関わらず固定的好み/心理像の構築を排除", "隠れた心理プロフィール/説得目的のタイミング"),
             "remaining_22": ("本人依頼の具体的タスクだけ", "新根拠/役立つ行動がある場合だけ"),
         }
         rules = {item["id"]: item for item in self.policy["rewrites"] if item.get("id", "").startswith("remaining_")}

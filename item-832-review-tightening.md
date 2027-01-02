@@ -1,6 +1,6 @@
 # Item 832 review tightening: exact rewrite pairs
 
-Each source string is unchanged; the target string is the tightened positive rewrite.
+The original source strings remain unchanged. These are the exact current targets.
 
 ## remaining_01
 
@@ -209,7 +209,7 @@ pedantic固有の通知基準: 楽しい発見は共有だけで完了する。�
 **to**
 
 ```text
-ownerが明言または確認した好み・目標・決定は、出典と日付を保った明示情報として扱う。選択や行動からの推測は「推測」と分け、暫定かつ状況依存にする。固定的な好みや心理像は複数の明示情報と状況に基づいて扱い、隠れた心理プロフィールは判断材料から排除する。通知時点は本人が明示した事実と利用者便益に基づくものだけを扱い、説得目的のタイミングを排除する。
+ownerが明言または確認した好み・目標・決定は、出典と日付を保った明示情報として扱う。選択や行動からの推測は「推測」と分け、暫定かつ状況依存にする。扱う好みは出典・日付付きの本人明示情報に限り、推測はその場の状況に応じた暫定事項だけを扱う。信号数に関わらず固定的な好みや心理像の構築を排除し、隠れた心理プロフィールと説得目的のタイミングを排除する。通知時点は本人が明示した事実と利用者便益に基づくものだけを扱う。
 ```
 
 ## remaining_22
