@@ -409,16 +409,18 @@ class Installer:
                     ok = False
         self.row("hermes", plugin, ok, "routing only")
 
-    def runtimes(self) -> None:
+    def runtimes(self, *, which=None, tool_runner=None) -> None:
         """Node, uv and the agent CLIs the hooks call. `install` updates them; `check` proves each one runs.
 
         An update is one row (before -> after) and one line in UPDATE_LOG, the rollback record. Node is
         held to NODE_MIN because pi needs it. A tool that is not installed has no row.
         """
+        which = which or shutil.which
+        tool_runner = tool_runner or run_tool
         if self.mode == "install" and not self.runtime_updates:
             print("skipped runtime update (pass --runtime-updates to run)")
         steps = []  # (label, update argv or None, probe argv, cwd)
-        if shutil.which("mise"):
+        if which("mise"):
             # Run from home, not the checkout: the global mise config is what every hook sees. In a checkout,
             # the project's mise.toml pin answers instead and hides a missing global Node (WSL root had none).
             # The probe asks mise for Node 22, not the first `node` on PATH: a stale PATH entry (M:\Apps\nodejs
@@ -427,23 +429,23 @@ class Installer:
                        ["mise", "exec", "node@22", "--", "node", "--version"], Path.home()),
                       ("uv", ["mise", "up", "--yes", "uv"] if self.runtime_updates else None,
                        ["uv", "--version"], Path.home())]
-        if shutil.which("claude"):
+        if which("claude"):
             steps.append(("claude", ["claude", "update"] if self.runtime_updates else None,
                           ["claude", "--version"], None))
         for name, package in NPM_CLIS.items():
-            if shutil.which(name) and run_tool(["npm", "ls", "-g", package, "--depth=0"], timeout=120)[0] == 0:
+            if which(name) and tool_runner(["npm", "ls", "-g", package, "--depth=0"], timeout=120)[0] == 0:
                 steps.append((name, ["npm", "install", "-g", f"{package}@latest"] if self.runtime_updates else None,
                               [name, "--version"], None))
-        if shutil.which("hermes"):
+        if which("hermes"):
             steps.append(("hermes", ["hermes", "update", "--yes"] if self.runtime_updates else None,
                           ["hermes", "--version"], None))
-        if shutil.which("opencode"):
+        if which("opencode"):
             steps.append(("opencode", ["opencode", "upgrade"] if self.runtime_updates else None,
                           ["opencode", "--version"], None))
         for label, update, probe, cwd in steps:
-            before = version_of(probe) if self.mode == "install" else ""
-            code, output = run_tool(update, cwd=cwd) if self.mode == "install" and update else (0, "")
-            probe_code, probe_text = run_tool(probe, cwd=Path.home(), timeout=60)
+            before = tool_runner(probe, cwd=Path.home(), timeout=60)[1].splitlines()[0].strip() if self.mode == "install" else ""
+            code, output = tool_runner(update, cwd=cwd) if self.mode == "install" and update else (0, "")
+            probe_code, probe_text = tool_runner(probe, cwd=Path.home(), timeout=60)
             after = probe_text.splitlines()[0].strip() if probe_code == 0 and probe_text else f"exit={probe_code}"
             too_old = label == "node" and probe_code == 0 and node_too_old(probe_text)
             ok = code == 0 and probe_code == 0 and not too_old
@@ -458,7 +460,7 @@ class Installer:
                 detail += f"; {output[-200:]}"
             if too_old:
                 detail += f"; below Node {'.'.join(map(str, NODE_MIN))} (pi needs it)"
-            self.row(f"runtime:{label}", Path(shutil.which(probe[0]) or probe[0]), ok, level="self-update", detail=detail)
+            self.row(f"runtime:{label}", Path(which(probe[0]) or probe[0]), ok, level="self-update", detail=detail)
 
 
 NODE_MIN = (22, 19)  # pi's documented minimum; the hooks' Node must meet it wherever a CLI runs
@@ -790,7 +792,7 @@ def wsl_rows(mode: str, only: str | None = None) -> list[dict]:
     return rows
 
 
-def main(argv: list[str] | None = None) -> int:
+def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("mode", choices=("install", "check", "verify", "uninstall"))
     parser.add_argument("--home", type=Path, help="alternate home; file state only, no CLI or WSL calls")
@@ -799,7 +801,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--json", action="store_true")
     parser.add_argument("--allow-worktree", action="store_true", help="install from a linked worktree (test only)")
     parser.add_argument("--runtime-updates", action="store_true", help="explicitly allow installed runtime upgrades during install")
-    args = parser.parse_args(argv)
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")  # Windows consoles are cp932
     real = args.home is None
     if real and args.mode == "install" and not args.allow_worktree and is_linked_worktree(ROOT):
