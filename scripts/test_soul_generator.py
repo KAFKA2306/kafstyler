@@ -81,7 +81,7 @@ class SoulGeneratorTests(unittest.TestCase):
         self.assertIn("routineなno-diffや判断内容が現状と同一に保たれる待機状況", rendered)
         self.assertIn("チャット通知は判断を変える情報に限る", rendered)
         self.assertIn("明示された事実と利用者の便益に基づく通知タイミングだけを扱う", rendered)
-        self.assertIn("認可済み・可逆な作業は初回の認可に基づき最後までやり切る", rendered)
+        self.assertIn("認可済みかつ可逆な範囲の作業は、既存の認可内で最後までやり切る", rendered)
         self.assertIn("人間の境界（秘密・課金・法的同意・認可外副作用・不可逆破壊）だけで止まり", rendered)
         self.assertEqual(sum(edit[2] for edit in edits), 5)
         self.assertEqual(soul_generator.detect_unrewritten_negatives(rendered.split("<!-- BEGIN KAFSTYLER")[0]), [])
