@@ -5,12 +5,17 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import subprocess
 import sys
 from pathlib import Path
 from typing import Any
 
 EXIT_FAIL = 2
+CLIP_MARKER_RE = re.compile(
+    r"(?:oversized\s+(?:transcript\s+)?text\s+was\s+clipped|\.\.\.\s*\(truncated\)|…\s*\(truncated\)|(?:…|\.\.\.)\s*$)",
+    re.IGNORECASE,
+)
 
 
 def _json_file(path: str) -> Any:
@@ -93,12 +98,64 @@ def _tail_text(value: Any, lines: int) -> str:
     return "\n".join("\n".join(texts).splitlines()[-lines:])
 
 
+def _clip_reason(value: Any) -> str | None:
+    if isinstance(value, dict):
+        for key in ("clipped", "truncated"):
+            if value.get(key) is True:
+                return f"response {key} flag is true"
+        for child in value.values():
+            reason = _clip_reason(child)
+            if reason:
+                return reason
+    elif isinstance(value, list):
+        for child in value:
+            reason = _clip_reason(child)
+            if reason:
+                return reason
+    elif isinstance(value, str) and CLIP_MARKER_RE.search(value):
+        return "Orca response contains a clipping or truncation marker"
+    return None
+
+
+def _read_transcript(read_orca: Any, dispatch_id: str) -> tuple[Any, str | None]:
+    messages: list[Any] = []
+    cursor: str | None = None
+    seen_cursors: set[str] = set()
+    while True:
+        command = ["orchestration", "worker-read", "--dispatch", dispatch_id, "--limit", "100", "--json", "--full"]
+        if cursor:
+            command.extend(["--cursor", cursor])
+        page = read_orca(command)
+        reason = _clip_reason(page)
+        if reason:
+            return {"result": {"transcript": {"messages": messages}}}, reason
+        result = page.get("result", {}) if isinstance(page, dict) else {}
+        transcript = result.get("transcript", {}) if isinstance(result, dict) else {}
+        page_messages = transcript.get("messages", []) if isinstance(transcript, dict) else []
+        if not isinstance(page_messages, list):
+            return {"result": {"transcript": {"messages": messages}}}, "worker-read returned unreadable messages"
+        messages.extend(page_messages)
+        next_cursor = result.get("nextCursor") if isinstance(result, dict) else None
+        limited = result.get("limited", False) if isinstance(result, dict) else False
+        if not next_cursor:
+            if limited:
+                return {"result": {"transcript": {"messages": messages}}}, "worker-read was limited without a continuation cursor"
+            break
+        if not isinstance(next_cursor, str) or next_cursor in seen_cursors:
+            return {"result": {"transcript": {"messages": messages}}}, "worker-read continuation cursor repeated or unreadable"
+        seen_cursors.add(next_cursor)
+        cursor = next_cursor
+    return {"result": {"transcript": {"messages": messages}}}, None
+
+
 def fetch(
     item_data: Any,
     *,
     dispatch_fixture: str | None = None,
     include_transcript_tail: int = 0,
+    orca_reader: Any = None,
 ) -> dict[str, Any]:
+    read_orca = orca_reader or _orca_json
     item = _unwrap(item_data, "item")
     if not isinstance(item, dict):
         raise ValueError("Item record is not an object")
@@ -115,7 +172,7 @@ def fetch(
         evidence_refs.append(ref)
         if kind == "dispatch":
             try:
-                raw = _dispatch_fixture(dispatch_fixture, value) if dispatch_fixture else _orca_json(
+                raw = _dispatch_fixture(dispatch_fixture, value) if dispatch_fixture else read_orca(
                     ["orchestration", "worker-show", "--dispatch", value, "--json"]
                 )
                 record = raw.get("result", raw) if isinstance(raw, dict) else raw
@@ -129,16 +186,35 @@ def fetch(
                 embedded = next((x for x in item.get("links", []) if isinstance(x, dict) and x.get("kind") == "dispatch" and x.get("ref") == value), {})
                 if not embedded:
                     embedded = next((x for x in item.get("links", []) if isinstance(x, dict) and x.get("kind") == "dispatch" and x.get("latest") == value), {})
-                report = record.get("report") or (embedded.get("report") if isinstance(embedded, dict) else None)
-                report = report if isinstance(report, dict) else {}
-                subject = report.get("subject", "")
+                linked_report = embedded.get("report") if isinstance(embedded, dict) else None
+                linked_report = linked_report if isinstance(linked_report, dict) else {}
+                report = record.get("report") if isinstance(record.get("report"), dict) else {}
+                subject = report.get("subject") or linked_report.get("subject", "")
                 body = report.get("body", "")
-                if include_transcript_tail or (not subject and not body and not dispatch_fixture):
-                    transcript = _orca_json(["orchestration", "worker-read", "--dispatch", value, "--limit", "100", "--json", "--full"])
-                    tail = _tail_text(transcript, include_transcript_tail or 100000)
-                    if tail:
-                        body = tail
-                status = "ok" if isinstance(record.get("state"), str) and record.get("state") and (subject or body) else "missing"
+                status = "missing"
+                reason = "authoritative non-empty report unavailable"
+                clipped = _clip_reason(raw)
+                if clipped:
+                    status, reason = "truncated", clipped
+                elif body:
+                    clipped = _clip_reason(body)
+                    if clipped:
+                        status, reason = "truncated", clipped
+                    elif isinstance(record.get("state"), str) and record.get("state"):
+                        status = "ok"
+                elif not dispatch_fixture or include_transcript_tail:
+                    try:
+                        transcript, transcript_error = _read_transcript(read_orca, value)
+                    except (OSError, ValueError, KeyError, json.JSONDecodeError, RuntimeError) as exc:
+                        status, reason = "unreadable", f"worker-read failed: {exc}"
+                    else:
+                        tail = _tail_text(transcript, include_transcript_tail or 100000)
+                        if transcript_error:
+                            status, reason = "truncated", transcript_error
+                        elif tail and isinstance(record.get("state"), str) and record.get("state"):
+                            body, status = tail, "ok"
+                        elif not tail:
+                            reason = "worker-read returned no assistant report text"
                 dispatches.append({
                     "dispatch_id": value,
                     "state": record.get("state"),
@@ -153,7 +229,7 @@ def fetch(
                     "status": status,
                 })
                 if status != "ok":
-                    missing.append({"ref": f"dispatch:{value}", "status": "missing", "reason": "dispatch state or non-empty report unavailable"})
+                    missing.append({"ref": f"dispatch:{value}", "status": status, "reason": reason})
             except (OSError, ValueError, KeyError, json.JSONDecodeError, RuntimeError) as exc:
                 dispatches.append({"dispatch_id": value, "state": None, "agent": None, "model": None, "workspace": None, "report_subject": "", "report_body": "", "status": "unreadable"})
                 missing.append({"ref": f"dispatch:{value}", "status": "unreadable", "reason": str(exc)})
@@ -189,7 +265,7 @@ def build_parser() -> argparse.ArgumentParser:
     source = parser.add_mutually_exclusive_group(required=True)
     source.add_argument("--item", type=int)
     source.add_argument("--item-fixture")
-    parser.add_argument("--bot")
+    parser.add_argument("--bot", help="Unsupported by this Orca CLI's bot item show command.")
     parser.add_argument("--dispatch-fixture")
     parser.add_argument("--include-transcript-tail", type=int, default=0, metavar="LINES")
     return parser
@@ -201,13 +277,13 @@ def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     if args.include_transcript_tail < 0:
         raise SystemExit("--include-transcript-tail must be >= 0")
+    if args.bot:
+        raise SystemExit("--bot is unsupported by the installed `orca bot item show` CLI; Item numbers are global.")
     try:
         if args.item_fixture:
             raw_item = _json_file(args.item_fixture)
         else:
             command = ["bot", "item", "show", str(args.item), "--json"]
-            if args.bot:
-                command.extend(["--bot", args.bot])
             raw_item = _orca_json(command)
         result = fetch(raw_item, dispatch_fixture=args.dispatch_fixture, include_transcript_tail=args.include_transcript_tail)
     except (OSError, ValueError, KeyError, json.JSONDecodeError, RuntimeError) as exc:
