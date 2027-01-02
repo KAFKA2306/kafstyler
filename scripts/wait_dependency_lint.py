@@ -82,7 +82,8 @@ def _refs(item: dict[str, Any]) -> tuple[list[str], list[str]]:
             continue
         kind, ref = link.get("kind"), link["ref"].strip()
         if kind == "automation":
-            automation_ids.append(ref)
+            if link.get("active") is not False:
+                automation_ids.append(ref)
         elif kind == "item":
             match = ITEM_REF_RE.fullmatch(ref)
             if match:

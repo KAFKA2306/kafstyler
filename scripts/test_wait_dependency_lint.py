@@ -37,6 +37,24 @@ class WaitDependencyLintTests(unittest.TestCase):
         self.assertEqual(result["exit_code"], 2)
         self.assertEqual(result["items"][0]["issues"][0]["kind"], "missing_automation")
 
+    def test_inactive_missing_automation_is_ignored_beside_active_live_wake(self) -> None:
+        missing_ref = "5dd7c7b9-28db-4a79-994b-af9f3c71aa92"
+        live_ref = "8cf3c16c-861d-42c3-9f47-cad65ff51eec"
+        row = self.item(356, [
+            {"kind": "automation", "ref": missing_ref, "active": False},
+            {"kind": "automation", "ref": live_ref, "active": True},
+        ])
+        result = lint.evaluate([row], {live_ref}, {})
+        self.assertEqual(result["exit_code"], 0)
+        self.assertEqual(result["items"][0]["severity"], "ok")
+
+    def test_active_missing_automation_still_fails_loud(self) -> None:
+        missing_ref = "5dd7c7b9-28db-4a79-994b-af9f3c71aa92"
+        row = self.item(356, [{"kind": "automation", "ref": missing_ref, "active": True}])
+        result = lint.evaluate([row], set(), {})
+        self.assertEqual(result["exit_code"], 2)
+        self.assertEqual(result["items"][0]["issues"][0]["kind"], "missing_automation")
+
     def test_unreadable_dependency_is_never_safe(self) -> None:
         row = self.item(2, [{"kind": "item", "ref": "item:9"}])
         result = lint.evaluate([row], set(), {"9": ("unreadable", "permission denied")})
